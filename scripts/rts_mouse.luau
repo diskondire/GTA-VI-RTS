@@ -1,4 +1,4 @@
--- GTA VI RTS | mouse experiment 01 | VISE 1.0.0, GTA VI 1.0.2.1
+-- GTA VI RTS | mouse experiment 01.1 | VISE 1.0.0, GTA VI 1.0.2.1
 -- F7 toggles. End exits. Only frame-scoped gameplay controls and our own camera.
 local call = vise.native.call
 local ui = vise.ui
@@ -8,13 +8,16 @@ local cameraType = hash("DEFAULT_SCRIPTED_CAMERA")
 local lookX, lookY = hash("INPUT_LOOK_LR"), hash("INPUT_LOOK_UD")
 local sources = {"AUTO", "UNBOUND", "NORMAL", "PAD", "KEYS"}
 local mode, gain, flip = 1, 1, 1
+local deltaLook = false
 local session = nil
+local pending = nil
+local MAX_ATTEMPTS = 4
 local restore, releaseGuard = false, false
 local previous = {}
 local function pressed(key)
     local held, was = down(key), previous[key]
     previous[key] = held
-    return held and not was
+    return held and not was, held
 end
 
 local function axis(plus, minus)
@@ -48,25 +51,46 @@ local function summary(s)
         s.upx, s.upy, s.npx, s.npy, s.ppx, s.ppy, s.lefts, s.rights, s.drags)
 end
 
+-- Recheck ownership on EVERY attempt. An unknown answer must never cause a
+-- global camera switch. Keep the handle until it is confirmed gone.
+local function releaseCamera(cam)
+    local exists = call("CAMERA::DOES_CAM_EXIST", "i32->b", cam)
+    if exists ~= true then return exists == false end
+    local ours = call("CAMERA::IS_CAM_RENDERING", "i32->b", cam)
+    if ours == true then
+        call("CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->",
+            false, false, 0, true, false, 0)
+        ours = call("CAMERA::IS_CAM_RENDERING", "i32->b", cam)
+    end
+    if ours ~= false then return false end
+    call("CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, false)
+    call("CAMERA::DESTROY_CAM", "i32,b->", cam, false)
+    return call("CAMERA::DOES_CAM_EXIST", "i32->b", cam) == false
+end
+
+local function retryCleanup()
+    local p = pending
+    if not p or p.attempts >= MAX_ATTEMPTS then return end
+    p.attempts += 1
+    local ok, result = pcall(releaseCamera, p.cam)
+    if ok and result then
+        pending = nil
+        log("OFF " .. p.reason .. " | cleanup attempts " .. p.attempts)
+    elseif p.attempts == MAX_ATTEMPTS then
+        log("WARNING: camera cleanup pending. Tap End to retry")
+    elseif p.attempts == 1 then
+        log("Retrying camera cleanup: " .. tostring(result))
+    end
+end
+
 local function stop(reason)
     local s = session
     if not s then return end
     session = nil
     releaseGuard = down(1) or down(2)
-    local ok, exists = pcall(call, "CAMERA::DOES_CAM_EXIST", "i32->b", s.cam)
-    if not ok or exists then
-        -- Never switch off another script's rendering if it took over the view.
-        local known, ours = pcall(call, "CAMERA::IS_CAM_RENDERING", "i32->b", s.cam)
-        if s.render and (not known or ours) then
-            local restored = pcall(call, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->",
-                false, false, 0, true, false, 0)
-            if not restored then log("WARNING: gameplay camera restore failed") end
-        end
-        pcall(call, "CAMERA::SET_CAM_ACTIVE", "i32,b->", s.cam, false)
-        local destroyed = pcall(call, "CAMERA::DESTROY_CAM", "i32,b->", s.cam, false)
-        if not destroyed then log("WARNING: camera destruction failed") end
-    end
-    log("OFF " .. reason .. " | " .. sources[mode] .. " last " .. s.source .. " | " .. summary(s))
+    pending = {cam = s.cam, reason = reason, attempts = 0}
+    log(sources[mode] .. " last " .. s.source .. " | " .. summary(s))
+    retryCleanup()
 end
 
 local function playable(ped)
@@ -99,21 +123,26 @@ local function start()
         lefts = 0, rights = 0, drags = 0, ping = 0, source = "WAIT",
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
-        age = 0, hudGap = 0, render = false,
+        age = 0, hudGap = 0,
     }
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
         cameraType, cx, cy, cz, pitch, 0, 0, 50, true, 2)
-    if not cam or cam == 0 or cam == -1 then
+    if type(cam) ~= "number" or cam < 0 then
         log("Camera creation refused")
         return
     end
     s.cam = cam
     session = s
-    call("CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
     suppress(mouseControls)
+    -- A nonnegative ID (including zero) still needs an existence check.
+    if not call("CAMERA::DOES_CAM_EXIST", "i32->b", cam) then
+        session = nil
+        log("Camera creation refused")
+        return
+    end
+    call("CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
     suppress(controls)
-    s.render = true
     call("CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, false, 0, true, false, 0)
     log("ON " .. sources[mode] .. " | F7 or End to exit")
 end
@@ -138,13 +167,23 @@ local function pan(s, dt)
 end
 
 local function sample(value)
-    if type(value) ~= "number" or value ~= value or math.abs(value) > 1.01 then return 0 end
-    return value
+    if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then return nil end
+    return math.clamp(value, -1, 1)
 end
 
 local function look(name, key)
     local ok, value = pcall(call, name, "i32,u32->f32", 0, key)
     return if ok then sample(value) else nil
+end
+
+local function filtered(value, deadzone)
+    return if math.abs(value) > deadzone then value else 0
+end
+
+-- Keep both axes from one source. Retain the current source through near ties
+-- so duplicate look and virtual stick signals cannot alternate every frame.
+local function strength(s, index, x, y)
+    return math.max(math.abs(x), math.abs(y)) * (if s.pick == index then 1.2 else 1)
 end
 
 local function pointer(s, dt)
@@ -154,32 +193,40 @@ local function pointer(s, dt)
     local ny = look("PAD::GET_CONTROL_NORMAL", lookY)
     s.failedU, s.failedN = not (ux and uy), not (nx and ny)
     s.ux, s.uy, s.nx, s.ny = ux or 0, uy or 0, nx or 0, ny or 0
-    s.px = sample(vise.input.pad_axis("RX"))
-    s.py = -sample(vise.input.pad_axis("RY")) -- pad Y is positive up
+    s.px = sample(vise.input.pad_axis("RX")) or 0
+    s.py = -(sample(vise.input.pad_axis("RY")) or 0) -- pad Y is positive up
     s.upx, s.upy = math.max(s.upx, math.abs(s.ux)), math.max(s.upy, math.abs(s.uy))
     s.npx, s.npy = math.max(s.npx, math.abs(s.nx)), math.max(s.npy, math.abs(s.ny))
     s.ppx, s.ppy = math.max(s.ppx, math.abs(s.px)), math.max(s.ppy, math.abs(s.py))
+    local lookDeadzone = 0.01
+    ux, uy = filtered(s.ux, lookDeadzone), filtered(s.uy, lookDeadzone)
+    nx, ny = filtered(s.nx, lookDeadzone), filtered(s.ny, lookDeadzone)
+    local px, py = filtered(s.px, 0.04), filtered(s.py, 0.04)
     local pick = mode
     if mode == 1 then
-        if math.max(math.abs(s.ux), math.abs(s.uy)) > 0.001 then pick = 2
-        elseif math.max(math.abs(s.nx), math.abs(s.ny)) > 0.001 then pick = 3
-        elseif math.max(math.abs(s.px), math.abs(s.py)) > 0.04 then pick = 4 end
+        local best = strength(s, 2, ux, uy)
+        pick = 2
+        local normal = strength(s, 3, nx, ny)
+        if normal > best then best, pick = normal, 3 end
+        if strength(s, 4, px, py) > best then pick = 4 end
     end
     local dx, dy = 0, 0
-    if pick == 2 then dx, dy = s.ux, s.uy
-    elseif pick == 3 then dx, dy = s.nx, s.ny
-    elseif pick == 4 then dx, dy = s.px, s.py
+    if pick == 2 then dx, dy = ux, uy
+    elseif pick == 3 then dx, dy = nx, ny
+    elseif pick == 4 then dx, dy = px, py
     elseif pick == 5 then dx, dy = axis(0x4C, 0x4A), axis(0x4B, 0x49) end -- L/J, K/I
-    if math.max(math.abs(dx), math.abs(dy)) <= 0.001 then return end
-    s.source = sources[pick]
-    local distance = gain * dt * 1.35
+    if dx == 0 and dy == 0 then s.pick = nil return end
+    s.pick, s.source = pick, sources[pick]
+    -- A relative displacement already includes time. Match RATE at 60 Hz.
+    local step = if deltaLook and pick <= 3 then 1/60 else dt
+    local distance = gain * step * 1.35
     s.u = math.clamp(s.u + dx * distance / s.aspect, 0, 1)
     s.v = math.clamp(s.v + dy * distance * flip, 0, 1)
 end
 
-local function clicks(s, dt)
+-- Shared button state prevents counting a press twice when both callbacks see it.
+local function clicks(s)
     local left, right = down(1), down(2)
-    s.ping = math.max(0, s.ping - dt)
     if left and not s.left then
         s.dragU, s.dragV = s.u, s.v
         s.lefts += 1
@@ -197,29 +244,34 @@ local function clicks(s, dt)
 end
 
 local function tick(dt)
-    local toggle, exit = pressed(0x76), down(0x23) -- F7, End
+    local toggle = pressed(0x76) -- F7
+    local exit, endHeld = pressed(0x23)
     if not vise.native.available() then
         if session then restore = true end
         return
     end
     local s = session
-    if restore or exit or (toggle and s) then
+    -- Block fire before every possible exit, even player loss or a failed query.
+    if s or releaseGuard then
+        suppress(mouseControls)
+        if releaseGuard then releaseGuard = down(1) or down(2) end
+    end
+    if pending then
+        if restore or exit or toggle then pending.attempts = 0 end
         restore = false
-        stop("exit")
-        if releaseGuard then suppress(mouseControls) end
+        retryCleanup()
         return
     end
-    if releaseGuard then
-        -- Allow movement immediately, but don't turn an unfinished drag into a shot.
-        releaseGuard = down(1) or down(2)
-        suppress(mouseControls)
+    if restore or endHeld or (toggle and s) then
+        restore = false
+        stop("exit")
         return
     end
     if not s then
-        if toggle then start() end
+        if toggle and not releaseGuard then start() end
         return
     end
-    dt = math.clamp(dt, 0, 0.05)
+    dt = math.clamp(dt, 0, 0.1)
     s.age += dt
     s.hudGap += dt
     if s.hudGap > 2 then stop("HUD not drawing") return end
@@ -232,23 +284,28 @@ local function tick(dt)
         stop("player changed or unavailable")
         return
     end
-    suppress(mouseControls)
     suppress(controls)
     if pressed(0x4D) then -- M
         mode = mode % #sources + 1
-        s.source = "WAIT"
+        s.pick, s.source = nil, "WAIT"
         log("mode " .. sources[mode] .. " | " .. summary(s))
+    end
+    if pressed(0x54) then -- T
+        deltaLook = not deltaLook
+        log(if deltaLook then "Look timing DELTA" else "Look timing RATE")
     end
     if pressed(0x59) then flip = -flip end -- Y
     if pressed(0xBB) then gain = math.min(32, gain * 2) end
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
     pan(s, dt)
     pointer(s, dt)
-    clicks(s, dt)
+    s.ping = math.max(0, s.ping - dt)
+    clicks(s)
 end
 
--- Render thread: only UI calls and normalized screen coordinates, never game natives.
+-- Render thread: sample key states and draw only. No game natives.
 local function draw(s)
+    clicks(s)
     local w, h = ui.viewport_size()
     if w < 1 or h < 1 then return end
     s.aspect = w/h
@@ -259,7 +316,7 @@ local function draw(s)
     local function row(i, label, highlight)
         ui.draw_text(a+14, b+9+i*18, label, if highlight then 0.48 else 0.88, 1, 0.88, 1)
     end
-    row(0, string.format("RTS  /  MOUSE 01       %dm       F7 / END  Exit", math.floor(s.height)), true)
+    row(0, string.format("RTS / MOUSE 01.1    %dm    F7 / END  Exit", math.floor(s.height)), true)
     row(1, string.format("M  %-7s   Last %-7s  %.3gx  Y %s", sources[mode], s.source, gain,
         if flip == 1 then "+" else "-"))
     row(2, string.format("U %+.4f %+.4f   N %+.4f %+.4f", s.ux, s.uy, s.nx, s.ny))
@@ -269,7 +326,7 @@ local function draw(s)
     row(5, "WASD pan    PgUp/Dn zoom    Home reset")
     row(6, if s.failedU or s.failedN then
         "Input call failed:" .. (if s.failedU then " U" else "") .. (if s.failedN then " N" else "")
-        else "-/+ speed    Y invert    KEYS uses IJKL", true)
+        else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
@@ -293,6 +350,9 @@ local function draw(s)
 end
 
 ui.on_hud(function()
+    if pending and pending.attempts >= MAX_ATTEMPTS then
+        pcall(ui.draw_text, 24, 48, "RTS camera cleanup pending. Tap End to retry.", 1, 0.72, 0.28, 1)
+    end
     if not session or restore then return end
     local ok, err = pcall(draw, session)
     if not ok then
@@ -302,7 +362,15 @@ ui.on_hud(function()
 end)
 vise.events.on("vise.mods.restore_all", function() restore = true end)
 vise.on_unload(function(reason)
-    if reason ~= "shutdown" then stop(reason) end
+    if reason == "shutdown" then return end
+    if session or releaseGuard then pcall(suppress, mouseControls) end
+    stop(reason)
+    -- No future tick on this instance after removal or hot reload.
+    if pending then
+        pending.attempts = 0
+        retryCleanup()
+        if pending then log("WARNING: camera cleanup incomplete on " .. reason) end
+    end
 end)
 vise.on_tick(function(dt)
     if session and session.hudError then log("HUD error " .. session.hudError) end
@@ -310,6 +378,7 @@ vise.on_tick(function(dt)
     if not ok then
         log("error " .. tostring(err))
         stop("tick error")
+        if releaseGuard then pcall(suppress, mouseControls) end
     end
 end)
-log("Ready | F7 on foot to start | End to exit")
+log("01.1 ready | F7 on foot to start | End to exit")

@@ -3,6 +3,7 @@ local keys, logs, axes, blocked = {}, {}, {}, {}
 local player, vehicle, dead = 1, false, false
 local camera, rendering, creates, destroys, offCalls = nil, nil, 0, 0, 0
 local ready, overlay, refusal, fault, drawFault = true, true, false, "", false
+local cameraId, ignoreRestore, ignoreDestroy = 81, false, false
 local tick, hud, unload, restore
 local cx, cy, w, h, rows, outlines = nil, nil, 1920, 1080, {}, {}
 local inHud, calls, unexpected = false, 0, false
@@ -22,19 +23,21 @@ local function mock(name, sig, ...)
         assert(sig == "u32,v3,v3,f32,b,i32->i32" and e == math.rad(-72) and k == 2)
         creates += 1
         camera = {x=b,y=c,z=d}
-        return 81
+        return cameraId
     end
     if name == "CAMERA::DOES_CAM_EXIST" then return camera ~= nil end
     if name == "CAMERA::IS_CAM_RENDERING" then return rendering == a end
-    if name == "CAMERA::SET_CAM_ACTIVE" then assert(a == 81) return end
+    if name == "CAMERA::SET_CAM_ACTIVE" then assert(a == cameraId) return end
     if name == "CAMERA::SET_CAM_COORD" then camera = {x=b,y=c,z=d} return end
     if name == "CAMERA::RENDER_SCRIPT_CAMS" then
         if not a then offCalls += 1 end
-        rendering = if a then 81 else nil
+        if not a and ignoreRestore then return end
+        rendering = if a then cameraId else nil
         return
     end
     if name == "CAMERA::DESTROY_CAM" then
-        assert(a == 81 and camera)
+        if a ~= cameraId or not camera or rendering == a then unexpected=true error("unsafe destroy") end
+        if ignoreDestroy then return end
         camera = nil
         destroys += 1
         return
@@ -81,11 +84,11 @@ end
 local F7, END, HOME, M = 0x76, 0x23, 0x24, 0x4D
 local U, N = "PAD::GET_CONTROL_UNBOUND_NORMAL", "PAD::GET_CONTROL_NORMAL"
 local function active()
-    assert(camera and rendering == 81 and cx and #rows == 7, logs[#logs])
+    assert(camera and rendering == cameraId and cx and #rows == 7, logs[#logs])
     assert(blocked.INPUT_ATTACK and blocked.INPUT_AIM and not blocked.INPUT_LOOK_LR)
 end
 local function stopped()
-    assert(not camera and not rendering and not cx and creates==destroys)
+    assert(not camera and not rendering and not cx and creates==destroys, logs[#logs])
 end
 frame()
 assert(calls==0)
@@ -99,8 +102,10 @@ print("PASS idle, unavailable, on-foot, overlay and camera guards")
 keys[F7]=true frame() frame() keys[F7]=false frame()
 active()
 assert(cx==960 and cy==540 and camera.z==39 and creates==1)
-axes[U]={0.5,0.25} axes[N]={-1,-1} frame()
+axes[U]={0.5,0.25} axes[N]={-0.5,-0.5} frame()
 assert(cx>960 and cy>540 and rows[2]:find("UNBOUND"))
+axes[N]={-0.55,-0.55} frame() assert(rows[2]:find("UNBOUND"))
+axes[N]={-1,-1} frame() assert(rows[2]:find("NORMAL"))
 axes[U]=nil tap(HOME)
 assert(cx<960 and cy<540 and rows[2]:find("NORMAL"))
 fault=U frame() assert(rows[7]:find("failed") and rows[2]:find("NORMAL")) fault=""
@@ -117,11 +122,50 @@ assert(math.abs(cx-1720-64.8)<0.01 and cy<720)
 for _=1,80 do frame() end
 assert(cx==w and cy==0)
 axes[U]=nil tap(0x59) tap(0xBD) tap(HOME)
-print("PASS source priority, fallback, input diagnostics, keyboard, scaling, inversion and clamping")
+print("PASS strongest source, near ties, fallback, keyboard, scaling, inversion and clamping")
+axes[U]={0,0.002} axes[N]={0.5,0} frame()
+assert(cx>1720 and cy==720 and rows[2]:find("NORMAL"))
+axes[N]=nil axes.RX=0.035 tap(HOME)
+assert(cx==1720 and cy==720)
+axes.RX=nil axes[U]={1.2,0.002} frame()
+assert(math.abs(cx-1720-32.4)<0.01 and cy==720)
+axes[U]={math.huge,0/0} axes[N]={-0.25,0} frame()
+assert(rows[7]:find("failed") and rows[2]:find("NORMAL"))
+axes[U],axes[N]=nil,nil
+tap(HOME)
+print("PASS noise rejection, oversized axis saturation and invalid sample handling")
+
+-- Model a constant stick deflection and equal total relative movement.
+local function sweep(hz, relative)
+    tap(HOME)
+    axes[U]={if relative then 12/hz else 0.2,0}
+    for _=1,hz do frame(1/hz) end
+    axes[U]=nil
+    assert(math.abs(cx-w/2-h*0.2*1.35)<0.01, "inconsistent displacement at "..hz)
+end
+for _, hz in {15,30,60,120,144} do sweep(hz,false) end
+tap(0x54) assert(rows[7]:find("DELTA"))
+for _, hz in {15,30,60,120,144} do sweep(hz,true) end
+tap(HOME) axes.RX=0.25 frame(1/30)
+assert(math.abs(cx-w/2-h*0.25*1.35/30)<0.01)
+axes.RX=nil tap(0x54) tap(HOME)
+print("PASS RATE and DELTA at 15/30/60/120/144 Hz, pad timing independent")
 keys[1]=true frame() axes[U]={-1,-1} frame()
 assert(#outlines==1 and outlines[1][3]>0 and outlines[1][4]>0)
 keys[1]=false axes[U]=nil frame() tap(2)
 assert(rows[4]:find("L 1   R 1   Drag 1") and #outlines==1)
+local function renderOnly()
+    inHud=true rows={} hud() inHud=false
+    assert(not unexpected)
+end
+-- A full press and release seen by HUD only, then one held across both callbacks.
+keys[1]=true keys[2]=true renderOnly() renderOnly()
+keys[1]=false keys[2]=false renderOnly() frame()
+assert(rows[4]:find("L 2   R 2   Drag 1"))
+keys[1]=true keys[2]=true renderOnly() frame() frame()
+keys[1]=false keys[2]=false frame()
+assert(rows[4]:find("L 3   R 3   Drag 1"))
+print("PASS between-tick clicks and no duplicate HUD or tick presses")
 keys[0x44]=true keys[0x22]=true
 for _=1,200 do frame() end
 assert(camera.x==55 and camera.z==65)
@@ -139,10 +183,68 @@ tap(F7) ready=false frame() ready=true frame() stopped()
 tap(F7) drawFault=true frame() drawFault=false frame() stopped()
 tap(F7) for _=1,44 do frame(0.05,true) end stopped()
 tap(F7) fault="CAMERA::SET_CAM_COORD" tap(HOME) fault="" stopped()
-fault="CAMERA::SET_CAM_ACTIVE" tap(F7) fault="" stopped()
+fault="CAMERA::SET_CAM_ACTIVE" tap(F7)
+assert(camera and not rendering and not cx)
+fault="" frame() stopped()
 tap(F7) local before=offCalls rendering=99
 for _=1,40 do frame() end
 assert(rendering==99 and offCalls==before and not camera and creates==destroys)
 rendering=nil
+print("PASS toggle, restore bus, player swap, reload, removal, native/HUD faults and camera takeover")
+
+local function verifyExit(trigger)
+    tap(F7) active()
+    keys[1],keys[2]=true,true
+    trigger()
+    stopped()
+    assert(blocked.INPUT_ATTACK and blocked.INPUT_AIM)
+    frame() assert(blocked.INPUT_ATTACK and not blocked.INPUT_MOVE_LR)
+    keys[1]=false frame() assert(blocked.INPUT_AIM)
+    keys[2]=false frame() frame() assert(next(blocked)==nil)
+end
+verifyExit(function() player+=1 frame() end)
+verifyExit(function() vehicle=true frame() vehicle=false end)
+verifyExit(function() restore() frame() end)
+verifyExit(function() fault="CAMERA::SET_CAM_COORD" keys[HOME]=true frame() keys[HOME]=false fault="" end)
+verifyExit(function()
+    for _=1,44 do frame(0.05,true) if not camera then break end end
+end)
+print("PASS attack and aim suppressed on the exit tick and through final release")
+
+cameraId=0 tap(F7) active() tap(END) stopped() cameraId=81
+local ownerQuery="CAMERA::IS_CAM_RENDERING"
+local restoreCall="CAMERA::RENDER_SCRIPT_CAMS"
+tap(F7) before=offCalls rendering=99 fault=ownerQuery tap(END)
+assert(camera and rendering==99 and offCalls==before)
+fault="" frame() assert(not camera and rendering==99 and offCalls==before)
+rendering=nil
+tap(F7) before=offCalls fault=restoreCall tap(END)
+assert(camera and rendering==81)
+rendering=99 fault="" frame()
+assert(not camera and rendering==99 and offCalls==before)
+rendering=nil
+print("PASS zero ID, unknown ownership and foreign camera takeover during retry")
+
+for _, failure in {"CAMERA::DOES_CAM_EXIST",ownerQuery,restoreCall,
+    "CAMERA::SET_CAM_ACTIVE","CAMERA::DESTROY_CAM"} do
+    tap(F7) active() before=offCalls fault=failure tap(END)
+    assert(camera and not cx)
+    fault="" frame() stopped() assert(offCalls==before+1)
+end
+tap(F7) ignoreRestore=true tap(END)
+assert(camera and rendering==81)
+ignoreRestore=false frame() stopped()
+tap(F7) ignoreDestroy=true tap(END)
+assert(camera and not rendering)
+ignoreDestroy=false frame() stopped()
+tap(F7) fault=restoreCall tap(END)
+for _=1,6 do frame() end
+local idle=calls
+frame() assert(calls==idle and rows[1]:find("pending"))
+local count=creates
+tap(F7) assert(creates==count and camera and not cx)
+for _=1,6 do frame() end
+fault="" tap(END) stopped()
+print("PASS bounded camera cleanup, retry after native failure or no-op, lockout and manual recovery")
 tap(F7) local n=calls unload("shutdown") assert(n==calls)
-print("PASS toggle, restore bus, player swap, reload, removal, native/HUD faults, camera takeover and shutdown")
+print("PASS shutdown without native calls")
