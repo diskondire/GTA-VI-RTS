@@ -1,6 +1,7 @@
--- GTA VI RTS | mouse experiment 01.1 | VISE 1.0.0, GTA VI 1.0.2.1
+-- GTA VI RTS | terrain experiment 02 | VISE 1.0.0, GTA VI 1.0.2.1
 -- F7 toggles. End exits. Only frame-scoped gameplay controls and our own camera.
 local call = vise.native.call
+local Terrain = require("rts_terrain")
 local ui = vise.ui
 local down = vise.input.is_key_down
 local hash = vise.joaat
@@ -124,6 +125,7 @@ local function start()
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
         age = 0, hudGap = 0,
+        terrain = Terrain.new(pitch),
     }
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
@@ -238,7 +240,11 @@ local function clicks(s)
     end
     if right and not s.right then
         s.rights += 1
-        s.ping, s.pingU, s.pingV = 0.7, s.u, s.v
+        -- Snapshot the pointer the player saw, including HUD-only presses.
+        if s.displayU then
+            s.click = {u=s.displayU, v=s.displayV, w=s.width, h=s.height}
+            s.ping, s.pingU, s.pingV = 0.25, s.displayU, s.displayV
+        end
     end
     s.left, s.right = left, right
 end
@@ -297,10 +303,37 @@ local function tick(dt)
     if pressed(0x59) then flip = -flip end -- Y
     if pressed(0xBB) then gain = math.min(32, gain * 2) end
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
-    pan(s, dt)
-    pointer(s, dt)
     s.ping = math.max(0, s.ping - dt)
+    pointer(s, dt)
     clicks(s)
+    if pressed(0x2E) then -- Delete
+        s.click, s.ping = nil, 0
+        Terrain.clear(s.terrain)
+    end
+    -- Capture the world ray before this tick changes the camera pose.
+    if s.click and not call("CAMERA::IS_CAM_RENDERING", "i32->b", s.cam) then
+        s.click = nil
+        s.terrain.status = "Waiting for camera"
+    end
+    Terrain.tick(s.terrain, s.ped, s.click, dt)
+    s.click = nil
+    pan(s, dt)
+end
+
+local function drawDestination(t,w,h)
+    if not t.u then return end
+    local x,y = t.u*w,t.v*h
+    local r = math.clamp(h/70,12,30)
+    -- A hollow green diamond keeps the exact surface point visible.
+    local function diamond(red,green,blue,weight)
+        ui.draw_line(x,y-r,x+r,y,red,green,blue,1,weight)
+        ui.draw_line(x+r,y,x,y+r,red,green,blue,1,weight)
+        ui.draw_line(x,y+r,x-r,y,red,green,blue,1,weight)
+        ui.draw_line(x-r,y,x,y-r,red,green,blue,1,weight)
+    end
+    diamond(0.01,0.08,0.06,5)
+    diamond(0.48,1,0.43,2)
+    ui.draw_rect(x-2,y-2,4,4,0.48,1,0.43,1)
 end
 
 -- Render thread: sample key states and draw only. No game natives.
@@ -309,14 +342,15 @@ local function draw(s)
     local w, h = ui.viewport_size()
     if w < 1 or h < 1 then return end
     s.aspect = w/h
+    s.displayU, s.displayV, s.width, s.height = s.u, s.v, w, h
     local x, y = s.u*w, s.v*h
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
-    ui.draw_rect(a, b, 382, 139, 0.023, 0.047, 0.058, 0.91, 5)
+    ui.draw_rect(a, b, 382, 157, 0.023, 0.047, 0.058, 0.91, 5)
     ui.draw_rect(a, b+7, 3, 22, 0.4, 1, 0.77, 1)
     local function row(i, label, highlight)
         ui.draw_text(a+14, b+9+i*18, label, if highlight then 0.48 else 0.88, 1, 0.88, 1)
     end
-    row(0, string.format("RTS / MOUSE 01.1    %dm    F7 / END  Exit", math.floor(s.height)), true)
+    row(0, string.format("RTS / TERRAIN 02    %dm    F7 / END  Exit", math.floor(s.height)), true)
     row(1, string.format("M  %-7s   Last %-7s  %.3gx  Y %s", sources[mode], s.source, gain,
         if flip == 1 then "+" else "-"))
     row(2, string.format("U %+.4f %+.4f   N %+.4f %+.4f", s.ux, s.uy, s.nx, s.ny))
@@ -327,6 +361,8 @@ local function draw(s)
     row(6, if s.failedU or s.failedN then
         "Input call failed:" .. (if s.failedU then " U" else "") .. (if s.failedN then " N" else "")
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
+    row(7,s.terrain.status,true)
+    drawDestination(s.terrain,w,h)
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
@@ -381,4 +417,4 @@ vise.on_tick(function(dt)
         if releaseGuard then pcall(suppress, mouseControls) end
     end
 end)
-log("01.1 ready | F7 on foot to start | End to exit")
+log("02 ready | F7 on foot to start | End to exit")

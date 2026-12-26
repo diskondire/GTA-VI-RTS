@@ -7,6 +7,7 @@ local cameraId, ignoreRestore, ignoreDestroy = 81, false, false
 local tick, hud, unload, restore
 local cx, cy, w, h, rows, outlines = nil, nil, 1920, 1080, {}, {}
 local inHud, calls, unexpected = false, 0, false
+-- TERRAIN MOCK
 local function mock(name, sig, ...)
     calls += 1
     if inHud or not ready then unexpected = true error("wrong thread or offline") end
@@ -48,11 +49,15 @@ local function mock(name, sig, ...)
         local pair = axes[name] or {0,0}
         return if b == "INPUT_LOOK_LR" then pair[1] else pair[2]
     end
+    if terrainNatives[name] then return terrainNatives[name](sig, ...) end
     unexpected = true
     error("Unexpected native " .. name)
 end
 local vise = {
-    native = {call=mock, available=function() return ready end, handle_valid=function(p) return p > 0 end},
+    native = {call=mock, available=function() return ready end, handle_valid=function(p)
+        if type(p) == "string" then return #p==16 and p~=string.rep("\0",16) end
+        return p > 0
+    end},
     input = {is_key_down=function(k) return keys[k] == true end, pad_axis=function(k) return axes[k] or 0 end},
     joaat=function(s) return s end, log=function(s) table.insert(logs, s) end,
     on_tick=function(fn) tick=fn end, on_unload=function(fn) unload=fn end,
@@ -61,17 +66,28 @@ local vise = {
         available=function() return overlay end,
         on_hud=function(fn) hud=fn end,
         viewport_size=function() if drawFault then error("HUD failure") end return w,h end,
-        draw_rect=function() end,
+        draw_rect=function(x,y,width,height)
+            if width==4 and height==4 then world.marker={x=x+2,y=y+2} end
+        end,
         draw_text=function(_,_,str) table.insert(rows,str) end,
         draw_rect_outline=function(x,y,width,height) table.insert(outlines,{x,y,width,height}) end,
         draw_line=function(x,y,x1,y1) cx,cy = (x+x1)/2,(y+y1)/2 end,
     }
 }
+local function loadTerrain()
+-- TERRAIN LIBRARY
+end
+local Terrain = loadTerrain()
+local function require(name)
+    assert(name=="rts_terrain")
+    return Terrain
+end
 do
 -- SCRIPT UNDER TEST
 end
 
 local function frame(dt, skipDraw)
+    world.marker=nil
     rows, outlines, blocked, cx, cy = {}, {}, {}, nil, nil
     tick(dt or 1/60)
     if not skipDraw then inHud = true hud() inHud = false end
@@ -84,7 +100,7 @@ end
 local F7, END, HOME, M = 0x76, 0x23, 0x24, 0x4D
 local U, N = "PAD::GET_CONTROL_UNBOUND_NORMAL", "PAD::GET_CONTROL_NORMAL"
 local function active()
-    assert(camera and rendering == cameraId and cx and #rows == 7, logs[#logs])
+    assert(camera and rendering == cameraId and cx and #rows == 8, logs[#logs])
     assert(blocked.INPUT_ATTACK and blocked.INPUT_AIM and not blocked.INPUT_LOOK_LR)
 end
 local function stopped()
@@ -246,5 +262,8 @@ tap(F7) assert(creates==count and camera and not cx)
 for _=1,6 do frame() end
 fault="" tap(END) stopped()
 print("PASS bounded camera cleanup, retry after native failure or no-op, lockout and manual recovery")
+do
+-- TERRAIN TESTS
+end
 tap(F7) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

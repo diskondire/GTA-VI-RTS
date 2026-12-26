@@ -1,0 +1,152 @@
+-- Experiment 02. All projection and collision work runs on the script tick.
+local Terrain = {}
+local call = vise.native.call
+local RANGE, TIMEOUT = 240, 1.5
+local function finite(n)
+    return type(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+local function project(t, x, y, z)
+    local on = call("GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD", "v3,buf,buf->b",
+        x, y, z, t.bx, t.by)
+    if not on then return nil end
+    local u, v = buffer.readf32(t.bx, 0), buffer.readf32(t.by, 0)
+    if finite(u) and finite(v) then return u, v end
+    return nil
+end
+
+-- The experiment has fixed pitch, zero yaw and roll. Project three points on a
+-- plane perpendicular to the view. Invert their screen basis, including any
+-- viewport offset. This avoids assuming a vertical FOV or a 16:9 viewport.
+local function rayFor(t, click)
+    local x, y, z = call("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
+    if not (finite(x) and finite(y) and finite(z)) then return nil end
+    local c, s = math.cos(t.pitch), math.sin(t.pitch)
+    local fy, fz = y + 10*c, z + 10*s
+    local u, v = project(t, x, fy, fz)
+    local ru, rv = project(t, x+0.5, fy, fz)
+    local tu, tv = project(t, x, fy-0.5*s, fz+0.5*c)
+    if not (u and ru and tu) then return nil end
+    local a,b,d,e = ru-u, tu-u, rv-v, tv-v
+    local det = a*e - b*d
+    if math.abs(det) < 1e-6 then return nil end
+    local du, dv = click.u-u, click.v-v
+    local right = 0.5*(du*e - dv*b)/det
+    local up = 0.5*(dv*a - du*d)/det
+    -- Cross-check inside the viewport, including for clicks on its boundary.
+    local cu, cv = project(t, x+0.9*right, fy-0.9*up*s, fz+0.9*up*c)
+    if not cu or math.abs(cu-u-0.9*du)*click.w > 2 or math.abs(cv-v-0.9*dv)*click.h > 2 then
+        return nil
+    end
+    local length = math.sqrt(100 + right*right + up*up)
+    local dx, dy, dz = right/length, (10*c-up*s)/length, (10*s+up*c)/length
+    if not finite(dz) or dz >= -0.01 then return nil end
+    return {x=x,y=y,z=z, dx=dx,dy=dy,dz=dz}
+end
+
+local function read3(b)
+    return buffer.readf32(b,0), buffer.readf32(b,4), buffer.readf32(b,8)
+end
+
+local function validate(t, ray)
+    if buffer.readi32(t.hit,0) == 0 then return nil, "No surface" end
+    if vise.native.handle_valid(buffer.tostring(t.entity)) then return nil, "Entity in the way" end
+    local x,y,z = read3(t.position)
+    local nx,ny,nz = read3(t.normal)
+    if not (finite(x) and finite(y) and finite(z) and finite(nx) and finite(ny) and finite(nz)) then
+        return nil, "Invalid surface"
+    end
+    local normalLength = math.sqrt(nx*nx + ny*ny + nz*nz)
+    if normalLength < 0.9 or normalLength > 1.1 then return nil, "Invalid normal" end
+    if nz/normalLength < math.cos(math.rad(45)) then return nil, "Surface too steep" end
+    -- Confirm this hit belongs to the original click, even after a camera pan.
+    local rx,ry,rz = x-ray.x, y-ray.y, z-ray.z
+    local along = rx*ray.dx + ry*ray.dy + rz*ray.dz
+    local miss2 = (rx-along*ray.dx)^2 + (ry-along*ray.dy)^2 + (rz-along*ray.dz)^2
+    if along < 0.25 or along > RANGE+0.01 or miss2 > 0.1^2 then
+        return nil, "Hit outside ray"
+    end
+    if call("WATER::GET_WATER_HEIGHT_NO_WAVES", "v3,buf->b", x,y,z+3,t.water) then
+        local surface = buffer.readf32(t.water,0)
+        if not finite(surface) or surface >= z-0.05 then return nil, "Water" end
+    end
+    return {x=x,y=y,z=z}, "Marked"
+end
+
+function Terrain.new(pitch)
+    return {
+        pitch=pitch, status="RMB mark   Delete clear",
+        bx=buffer.create(8), by=buffer.create(8), hit=buffer.create(16),
+        position=buffer.create(16), normal=buffer.create(16),
+        entity=buffer.create(16), water=buffer.create(16),
+    }
+end
+
+-- Keep one outstanding test. A later click replaces the queued ray and the
+-- old result is drained without ever becoming a visible destination.
+function Terrain.clear(t)
+    t.queued, t.point, t.u, t.v = nil, nil, nil, nil
+    if t.probe then t.probe.discard = true end
+    t.status = "RMB mark   Delete clear"
+end
+
+local function poll(t, dt)
+    local p = t.probe
+    p.age += dt
+    buffer.fill(t.entity,0,0)
+    buffer.fill(t.hit,0,0)
+    local status = call("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->i32",
+        p.id,t.hit,t.position,t.normal,t.entity,false)
+    if status == 1 and p.age < TIMEOUT then return end
+    t.probe = nil
+    if p.discard then return end
+    if status ~= 2 then
+        t.status = if status == 1 then "Probe timeout" else "Probe expired"
+        return
+    end
+    t.point,t.status = validate(t,p)
+    if t.point then
+        vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
+    end
+end
+
+local function update(t, ped, click, dt)
+    if click then
+        Terrain.clear(t)
+        t.queued = rayFor(t,click)
+        t.status = if t.queued then "Checking surface" else "Projection unavailable"
+    end
+    if t.probe then poll(t,dt) end
+    if not t.probe and t.queued then
+        local r = t.queued
+        t.queued = nil
+        local id = call("SHAPETEST::START_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32",
+            r.x+0.25*r.dx, r.y+0.25*r.dy, r.z+0.25*r.dz,
+            r.x+RANGE*r.dx, r.y+RANGE*r.dy, r.z+RANGE*r.dz, -1,ped,4)
+        if type(id) ~= "number" or id == 0 or id == -1 then
+            t.status = "Probe refused"
+        else
+            r.id, r.age = id, 0
+            t.probe = r
+        end
+    end
+    local pt = t.point
+    if pt then
+        t.u,t.v = project(t,pt.x,pt.y,pt.z)
+        local visible = t.u and t.u >= 0 and t.u <= 1 and t.v >= 0 and t.v <= 1
+        if not visible then t.u,t.v = nil,nil end
+        t.status = string.format("%s  %.1f  %.1f  %.1f", if visible then "XYZ" else "Offscreen", pt.x,pt.y,pt.z)
+    end
+end
+
+function Terrain.tick(t, ped, click, dt)
+    local ok, err = pcall(update,t,ped,click,dt)
+    if not ok then
+        Terrain.clear(t)
+        t.probe = nil
+        t.status = "Terrain unavailable - see log"
+        vise.log("[RTS Terrain] " .. tostring(err))
+    end
+end
+
+return Terrain
