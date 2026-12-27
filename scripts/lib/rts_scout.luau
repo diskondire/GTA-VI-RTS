@@ -25,11 +25,17 @@ local function free()
         and call("STREAMING::IS_LOAD_SCENE_ACTIVE","->b")==false
 end
 
+local function focus(x,y,z)
+    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",x,y,z,0,0,0)
+    call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
+end
+
 local function launch(s,x,y)
     s.scout=true
     s.roomView,s.surfaceZ,s.travelSet=nil,nil,nil
     s.streamX,s.streamZ,s.groundTarget,s.mapWarning=nil,nil,nil,nil
     s.streamCheck,s.retryFocus,s.requestAt=nil,nil,nil
+    s.floorHint,s.orderFocus=nil,nil
     s.lastX,s.lastY,s.since,s.lastGround=nil,nil,nil,nil
     s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
     s.east,s.north=x-s.x,y-s.y
@@ -42,26 +48,29 @@ end
 
 function Scout.waypoint()
     if call("MAP::IS_WAYPOINT_ACTIVE","->b")~=true then return nil,"Set a map waypoint first" end
-    local x,y=call("MAP::_GET_WAYPOINT_COORDS","->v3")
+    local x,y,z=call("MAP::_GET_WAYPOINT_COORDS","->v3")
     if type(x)~="number" or type(y)~="number" or not (math.abs(x)<100000 and math.abs(y)<100000) then
         return nil,"No waypoint"
     end
-    return {x=x,y=y,z=65}
+    return {x=x,y=y,z=65,floor=if type(z)=="number" and z~=0 and z>-200 and z<999 then z else nil}
 end
 
 function Scout.start(s,waypoint,site)
     local x,y=s.x+s.east,s.y+s.north
+    local hint
     if site then
         x,y=site.x,site.y
+        hint=site.floor or (if site.z~=65 then site.z else nil)
     elseif waypoint then
         local p,why=Scout.waypoint()
         if not p then return why end
-        x,y=p.x,p.y
+        x,y,hint=p.x,p.y,p.floor
     end
     if not free() then return "Streaming busy" end
     if not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false then return "Focus already in use" end
     if not (math.abs(x)<100000 and math.abs(y)<100000) then return "Invalid coordinates" end
     launch(s,x,y)
+    if hint then s.floorHint={x=x,y=y,z=hint} end
     if site then s.focusZ=site.z elseif waypoint then s.focusZ=65 end
     log(string.format("Search %.1f %.1f",x,y))
 end
@@ -94,15 +103,32 @@ function Scout.home(s)
     s.surfaceZ,s.roomView,s.travelSet=nil,nil,nil
     s.streamX,s.streamY,s.groundTarget,s.mapWarning,s.streamAt=nil,nil,nil,nil,nil
     s.streamCheck,s.streamZ,s.requestAt=nil,nil,nil
+    s.floorHint,s.orderFocus=nil,nil
 end
 
-local function ground(x,y)
+local function ground(x,y,ceiling)
     local z,n=buffer.create(16),buffer.create(16)
     buffer.fill(z,0,255)
-    if not call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",x,y,1000,z,n) then return end
+    if not call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",x,y,ceiling or 1000,z,n) then return end
     local h=buffer.readf32(z,0)
     if not (h>-200 and h<999) then return end
     return h,buffer.readf32(n,8)
+end
+
+-- An overhead probe can return a roof or an overpass, even while the
+-- camera and the troops are at street level. Follow a recently verified
+-- local floor first. Never use free-flight eye altitude as a surface.
+local function localGround(s,x,y)
+    local p=s.floorHint
+    if p and (x-p.x)^2+(y-p.y)^2<=55^2 then
+        local z,n=ground(x,y,p.z+4)
+        if z and math.abs(z-p.z)<=4 then return z,n end
+    end
+    return ground(x,y)
+end
+
+local function remember(s,x,y,z)
+    s.floorHint={x=x,y=y,z=z}
 end
 
 -- A streamed river bed passes the ground and collision checks as well.
@@ -116,19 +142,56 @@ end
 -- Every retry borrows the camera's existing focus briefly. Coalesce group
 -- requests so five simultaneously loading slots cannot fight over focus.
 local function refresh(s,p)
-    if s.age<(s.requestAt or 0) or not free() or (s.x+s.east-p.x)^2+(s.y+s.north-p.y)^2>160^2 then return end
-    local z=p.z+0.9
-    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,z,0,0,0)
-    call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",p.x,p.y,z)
+    if s.age<(s.requestAt or 0) or not free() then return end
+    -- A validated ray can land well beyond the virtual camera target at
+    -- shallow pitch. Bound to the actual pick range plus formation offsets.
+    if (s.x+s.east-p.x)^2+(s.y+s.north-p.y)^2>830^2 then return end
+    s.orderFocus=nil
+    focus(p.x,p.y,p.z+0.9)
     s.retryFocus,s.requestAt=true,s.age+0.14
+end
+
+function Scout.transient(why)
+    return why=="Terrain still loading" or why=="Ground not loaded"
+end
+
+-- The centre and its formation slots share one deadline. A successful
+-- centre sample never clears that budget or grants a slot permission.
+function Scout.retryMove(s,p,slot)
+    if not s.ownsFocus or not slot then return false end
+    p.started=p.started or s.age
+    if s.age-p.started>=retrySeconds then return false end
+    p.retryAt=s.age+0.15
+    refresh(s,slot)
+    return true
+end
+
+-- On a long oblique pick, immediately restoring the virtual camera anchor
+-- can unload the street before creation or the first step. Give a recovered
+-- order a short stationary window. Panning, reset and travel take priority.
+function Scout.confirm(s,p,recovered)
+    if not s.ownsFocus then return end
+    local x,y=s.x+s.east,s.y+s.north
+    local d=(x-p.x)^2+(y-p.y)^2
+    if d<=55^2 and s.streamZ and math.abs(s.streamZ-p.z-0.9)>4 then
+        s.streamX,s.streamZ,s.streamAt=nil,p.z+0.9,0
+    end
+    if s.orderFocus and (s.orderFocus.x-p.x)^2+(s.orderFocus.y-p.y)^2>55^2 then
+        s.orderFocus=nil
+    end
+    if recovered and d>80^2 and free() then
+        focus(p.x,p.y,p.z+0.9)
+        s.orderFocus={x=p.x,y=p.y,z=p.z+0.9,eyeX=x,eyeY=y,expires=s.age+15,check=s.age+1}
+        s.retryFocus=true
+        log(string.format("Following recovered destination %.1f %.1f",p.x,p.y))
+    end
 end
 
 -- A ray can hit loaded ground and the clicked centre can be resident,
 -- while the subsequent model load or a neighbouring nav slot loses it.
 -- Spend one shared budget for this deployment, never 2.4 s per attempt.
-function Scout.retrySlot(s,job,reason)
-    if not s.ownsFocus or job.responder or not job.point.manual or
-        (reason~="Terrain still loading" and reason~="Ground not loaded") then return false end
+function Scout.retrySlot(s,job,reason,missing)
+    if not s.ownsFocus or job.responder or not job.point.manual or not Scout.transient(reason) then return false end
     local plan=if job.slot then job.slot.plan else job
     if not plan.waitUntil then
         plan.waitUntil=s.age+retrySeconds
@@ -139,7 +202,7 @@ function Scout.retrySlot(s,job,reason)
         return false
     end
     job.waiting=true
-    refresh(s,job.point)
+    refresh(s,missing or job.point)
     return true
 end
 
@@ -148,6 +211,20 @@ end
 -- continually rewriting focus when the cached ground is still resident.
 function Scout.track(s,dt)
     if s.scout or s.awaitGround then return end
+    local f=s.orderFocus
+    if f then
+        if s.age<f.expires and s.ownsFocus and (s.x+s.east-f.eyeX)^2+(s.y+s.north-f.eyeY)^2<8^2 then
+            if s.age>=f.check then
+                f.check=s.age+1
+                if free() and (call("STREAMING::_IS_FOCUS_SET","->b")~=true
+                    or call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",f.x,f.y,f.z)~=true) then
+                    focus(f.x,f.y,f.z)
+                end
+            end
+            return
+        end
+        s.orderFocus=nil
+    end
     if s.retryFocus then
         if s.requestAt and s.age<s.requestAt then return end
         -- The stream cache describes the view, not the temporary click.
@@ -195,13 +272,16 @@ function Scout.track(s,dt)
     if not s.ownsFocus then log("Free travel") end
     s.ownsFocus=true
     s.streamX,s.streamY=x,y
-    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",x,y,z,0,0,0)
-    call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
-    local height=ground(x,y)
+    focus(x,y,z)
+    local height=localGround(s,x,y)
     if height and call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,height+0.9) then
         if not moved and s.mapWarning=="LOADING TERRAIN" then
             log(string.format("Camera ground restored after %.2fs",wait))
         end
+        -- The last successful read may have used the previous cell's
+        -- height or a search band. Actually move focus before caching it.
+        if math.abs(height+0.9-z)>0.25 then focus(x,y,height+0.9) end
+        remember(s,x,y,height)
         s.streamZ,s.streamCheck=height+0.9,s.age+1
         s.mapWarning=nil
         -- Ground belongs to placement and door probes. Free flight never
@@ -220,6 +300,14 @@ end
 -- Keep its original world point, never relocate an actor or alter the camera.
 function Scout.destination(s,p)
     if not p or p.parked then return true end
+    if p.moveBatch then
+        if not s.ownsFocus or s.age-p.started>=retrySeconds then
+            log(string.format("Formation expired with %d/%d accepted",#p.moveBatch.assigned,p.moveBatch.total))
+            p.moveBatch=nil
+            return nil
+        end
+        return s.age>=p.retryAt
+    end
     if p.started and (not s.ownsFocus or s.age-p.started>=retrySeconds) then
         log(string.format("Collision unavailable - order expired at %.1f %.1f %.1f",p.x,p.y,p.z))
         return nil
@@ -232,6 +320,8 @@ function Scout.destination(s,p)
     if p.retryAt and s.age<p.retryAt then return false end
     if resident() then
         if p.started then log(string.format("Collision recovered after %.2fs",s.age-p.started)) end
+        remember(s,p.x,p.y,p.z)
+        Scout.confirm(s,p,p.started)
         return true
     end
     if not p.started then
@@ -262,15 +352,16 @@ function Scout.update(s)
     if band>0 and s.samples==0 then z=({40,8,140})[1+(band-1)%3] end
     if moved or not s.ownsFocus or s.samples<3 then
         s.ownsFocus=true
-        call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",x,y,z,0,0,0)
-        call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
+        focus(x,y,z)
     end
-    local h,nz=ground(x,y)
+    local h,nz=localGround(s,x,y)
     local ready=h and call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,h+0.9)
     if h and ready then
         if s.lastGround and math.abs(h-s.lastGround)>0.45 then s.samples=0 end
         s.lastGround=h
         s.samples+=1
+        if s.samples<=3 and math.abs(z-h-0.9)>0.25 then focus(x,y,h+0.9) end
+        remember(s,x,y,h)
         s.surfaceZ=h+0.9
         if not s.freeCamera or (not s.travelSet and s.samples>=3) then
             if math.abs(s.surfaceZ-(s.focusZ or s.z))>0.1 then
@@ -302,7 +393,7 @@ end
 function Scout.anchor(s)
     local p=s.collision
     if not p or (p.x-s.x-s.east)^2+(p.y-s.y-s.north)^2>0.6^2 or not free() then return false end
-    local h,nz=ground(p.x,p.y)
+    local h,nz=localGround(s,p.x,p.y)
     if not h or not (nz>=0.71) or math.abs(h+0.9-p.z)>0.5 or not call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z) then return false end
     if submerged(p.x,p.y,h) then return false end
     s.x,s.y,s.z=p.x,p.y,p.z
@@ -311,7 +402,8 @@ function Scout.anchor(s)
     s.pitch,s.yaw,s.scroll,s.mapMoved=math.rad(-72),0,0,true
     s.scout,s.remote,s.lastX=nil,true,nil
     s.streamX,s.streamY,s.streamAt,s.mapWarning=p.x,p.y,0,nil
-    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,p.z,0,0,0)
+    s.streamZ=p.z
+    focus(p.x,p.y,p.z)
     log(string.format("Field %.2f %.2f %.2f distance %.0f m",p.x,p.y,p.z,
         math.sqrt((p.x-s.origin.x)^2+(p.y-s.origin.y)^2)))
     return true

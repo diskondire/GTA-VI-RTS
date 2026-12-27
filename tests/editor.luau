@@ -387,6 +387,286 @@ do
         assert(not fake.focus and not session.retryFocus)
         print("PASS idle remote focus recovery, model-load collision loss, shared squad retry deadline and reset")
     end
+    -- Synthetic city surfaces and native reads driven through the editor.
+    do
+        local check="ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION"
+        local ground="MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD"
+        local request="STREAMING::REQUEST_COLLISION_AT_COORD"
+        local saved=actorNatives[check]
+        local oldGround=actorNatives[ground]
+        local oldRequest=actorNatives[request]
+        local oldZ,oldFloor,oldLoaded=world.z,fake.ground,fake.loaded
+        fake.loaded=true
+        fake.ground,world.z=1.22,1.22
+        local function travel()
+            tap(0x4F) frames(25)
+            assert(session.scout and session.collision)
+        end
+        local function done()
+            actorNatives[ground],actorNatives[check],actorNatives[request]=oldGround,saved,oldRequest
+            reset() tap(HOME) frames(5)
+            assert(not r.cleaning and not fake.focus and not session.awaitGround and not next(fake.requests))
+        end
+        local function street()
+            return fake.focus and math.abs(fake.focus.z-2.12)<0.05
+        end
+
+        -- Survey and idle recovery must write confirmed surface Z to the
+        -- native focus, not just update the local record and dismiss warnings.
+        travel()
+        assert(street())
+        tap(0x31) frames(12)
+        fake.loaded=false frames(33)
+        fake.loaded=true frames(24)
+        assert(street() and not session.mapWarning)
+        done()
+
+        -- A stationary street becomes the lower of two loaded floors during
+        -- panning. The next ordinary command also executes from street level.
+        travel()
+        tap(0x31) frames(12)
+        actorNatives[ground]=function(sig,x,y,z,b,n)
+            signature(sig,"v3,buf,buf->b")
+            buffer.writef32(b,0,if z>70 then 70 else 1.22)
+            write3(n,0,0,1)
+            return true
+        end
+        actorNatives[check]=function(sig,x,y,z)
+            return z>60 or (fake.focus and fake.focus.z<10)
+        end
+        keys[0x44]=true frames(10) keys[0x44]=nil frames(14)
+        assert(street())
+        click(0.55,0.46) frames(25)
+        assert(street() and #r.units==1 and r.units[1].ready)
+        done()
+
+        -- Centre remains loaded, but each of the four actual formation
+        -- slots briefly rejects. Recheck without a second click or extra walk.
+        travel()
+        choose(3) click(0.46,0.46) frames(50)
+        assert(#r.units==5 and #modules.rts_battle.squad(r)==5)
+        r.units[5].selected=false
+        local rejected=0
+        actorNatives[check]=function(sig,x,y,z)
+            if t.point and t.point.squad and #t.point.squad>0 then
+                local d=(t.point.x-x)^2+(t.point.y-y)^2
+                if d>0.01 and d<=4 then rejected+=1 return false end
+            end
+            return true
+        end
+        local before=fake.moves
+        click(0.55,0.46,true) frames(3)
+        assert(rejected>=1 and fake.moves==before)
+        actorNatives[check]=saved
+        frames(24)
+        assert(fake.moves==before+4 and not r.units[5].move)
+        done()
+
+        -- An oblique camera invalidates a distance assumption about the
+        -- virtual anchor. Loading HUD feedback needs a real request or an
+        -- immediate explanatory refusal. The expected fix here sends a
+        -- bounded request on deliberate terrain clicks only.
+        travel()
+        tap(0x31) frames(12)
+        keys[4]=true
+        motion({dx=0,dy=-289})
+        frames(3) keys[4]=false
+        frames(10)
+        local requests,seen=0,false
+        actorNatives[check]=function(sig,x,y,z)
+            return (session.x+session.east-x)^2+(session.y+session.north-y)^2<=120^2
+        end
+        actorNatives[request]=function(sig,x,y,z)
+            if (session.x+session.east-x)^2+(session.y+session.north-y)^2>160^2 then requests+=1 end
+        end
+        local issued=fake.issued
+        click(0.5,0.5) frames(4)
+        if t.point then seen=(t.point.x-session.x-session.east)^2+(t.point.y-session.y-session.north)^2>160^2 end
+        frames(32)
+        assert(seen and fake.issued==issued and not session.awaitGround)
+        assert(requests>0 and requests<23)
+        done()
+        world.z,fake.ground,fake.loaded=oldZ,oldFloor,oldLoaded
+        print("PASS survey and recovered focus height, street below roof, formation slot loss and oblique focus")
+    end
+    -- Additional tests for cases where a high overhead surface exists from
+    -- the first GPS sample. A valid GPS altitude is only a search hint.
+    do
+        local ground="MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD"
+        local wp="MAP::_GET_WAYPOINT_COORDS"
+        local oldGround,oldWp=actorNatives[ground],actorNatives[wp]
+        local oldZ,oldFloor,oldLoaded=world.z,fake.ground,fake.loaded
+        local function check(label)
+            local ok=fake.focus and math.abs(fake.focus.z-2.12)<0.05 and math.abs(session.surfaceZ-2.12)<0.05
+            assert(ok,label)
+        end
+        local function done()
+            actorNatives[ground],actorNatives[wp]=oldGround,oldWp
+            reset() tap(HOME) frames(5)
+            assert(not fake.focus and not session.awaitGround and not r.cleaning and not next(fake.requests))
+        end
+        local function travel(gpsZ)
+            actorNatives[ground]=function(sig,x,y,z,b,n)
+                signature(sig,"v3,buf,buf->b")
+                buffer.writef32(b,0,if z>70 then 70 else 1.22)
+                write3(n,0,0,1)
+                return true
+            end
+            actorNatives[wp]=function(sig)
+                signature(sig,"->v3")
+                return 1796.16,146.60,gpsZ
+            end
+            fake.ground,world.z,fake.loaded=1.22,1.22,true
+            tap(0x4F) frames(25)
+            assert(session.scout and session.collision)
+        end
+        travel(2.12)
+        check("street GPS under roof")
+        done()
+        travel(0)
+        tap(0x31) click(0.5,0.5) frames(20)
+        assert(#r.units==1 and r.units[1].ready)
+        check("confirmed street placement after unknown GPS height")
+        done()
+        fake.ground,world.z=1.22,1.22
+        tap(0x4F) frames(25)
+        tap(0x4E) frames(3)
+        assert(session.remote)
+        tap(0x31) frames(12)
+        local before=fake.issued
+        fake.loading=true
+        click(0.55,0.46) frames(5)
+        assert(r.job)
+        fake.loaded=false fake.loading=false
+        frames(12)
+        assert(fake.issued==before and r.job and r.job.waiting)
+        fake.loaded=true frames(14)
+        assert(fake.issued==before+1 and #r.units==1 and r.units[1].ready)
+        done()
+        world.z,fake.ground,fake.loaded=oldZ,oldFloor,oldLoaded
+        print("PASS GPS under roof, street click after unknown GPS height, remote N collision loss")
+    end
+    -- The valid safe coordinate lies across a cell edge from the resident
+    -- click. A stream request on the correct side of the edge restores it.
+    do
+        local check="ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION"
+        local request="STREAMING::REQUEST_COLLISION_AT_COORD"
+        local oldCheck,oldRequest=actorNatives[check],actorNatives[request]
+        local oldSnap,oldLoaded,oldG=fake.snap,fake.loaded,fake.ground
+        fake.loaded,fake.ground=true,world.z
+        tap(0x4F) frames(25)
+        tap(0x31) frames(12)
+        local before=fake.issued
+        fake.loading=true
+        click(0.55,0.46) frames(5)
+        assert(r.job)
+        local x,y=r.job.point.x,r.job.point.y
+        fake.snap=1.25
+        local incoming,rejected,wrong=0,0,0
+        actorNatives[check]=function(sig,px,py,pz)
+            signature(sig,"v3->b")
+            if (px-x-1.25)^2+(py-y)^2<0.1^2 and incoming==0 then rejected+=1 return false end
+            return true
+        end
+        actorNatives[request]=function(sig,px,py,pz)
+            signature(sig,"v3->")
+            if (px-x-1.25)^2+(py-y)^2<0.1^2 then incoming+=1 end
+            if (px-x)^2+(py-y)^2<0.1^2 then wrong+=1 end
+            oldRequest(sig,px,py,pz)
+        end
+        fake.loading=false frames(38)
+        assert(rejected>=1 and incoming>=1 and fake.issued==before+1 and #r.units==1 and r.units[1].ready and wrong==0)
+        print("PASS creation retry requests the rejected navigation snap and validates the original click")
+        actorNatives[check],actorNatives[request],fake.snap=oldCheck,oldRequest,oldSnap
+        reset() tap(HOME) frames(5)
+        fake.loaded,fake.ground=oldLoaded,oldG
+        assert(not fake.focus and not session.awaitGround)
+    end
+    do
+        local oldZ,oldFloor,oldLoaded=world.z,fake.ground,fake.loaded
+        local function recovered()
+            fake.ground,world.z,fake.loaded=1.22,1.22,true
+            tap(0x4F) frames(25)
+            tap(0x31) frames(12)
+            keys[4]=true motion({dx=0,dy=-289})
+            frames(3) keys[4]=false
+            frames(10)
+            fake.loaded=false
+            click(0.5,0.5) frames(4)
+            assert(session.awaitGround)
+            fake.loaded=true frames(16)
+            assert(#r.units==1 and session.orderFocus and fake.focus)
+            return fake.focus.x,fake.focus.y
+        end
+        local function done()
+            reset() tap(HOME) frames(5)
+            assert(not fake.focus and not next(fake.requests) and not session.orderFocus)
+        end
+        local x,y=recovered()
+        fake.focus=nil
+        frames(18)
+        local ok=fake.focus and (fake.focus.x-x)^2+(fake.focus.y-y)^2<1
+        assert(ok)
+        done()
+        x,y=recovered()
+        tap(0x31) frames(4)
+        fake.loaded=false
+        click(0.33,0.6) frames(4)
+        assert(session.awaitGround)
+        local bx,by=fake.focus.x,fake.focus.y
+        assert((bx-x)^2+(by-y)^2>55^2)
+        tap(27) fake.loaded=true frames(15)
+        assert(not session.awaitGround)
+        local moved=(fake.focus.x-bx)^2+(fake.focus.y-by)^2>1
+        assert(moved and not session.orderFocus)
+        done()
+        world.z,fake.ground,fake.loaded=oldZ,oldFloor,oldLoaded
+        print("PASS oblique order focus lost or superseded during stationary hold")
+    end
+    do
+        -- Only the cold half should dispatch on refresh. Replacing the
+        -- order or resetting the field must invalidate the pending slots.
+        local check="ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION"
+        local saved,oldLoaded,oldG=actorNatives[check],fake.loaded,fake.ground
+        fake.loaded,fake.ground=true,world.z
+        tap(0x4F) frames(25)
+        choose(3) click(0.46,0.46) frames(50)
+        assert(#r.units==5)
+        r.units[5].selected=false
+        local function half()
+            actorNatives[check]=function(sig,x,y,z)
+                return not (t.point and t.point.squad and #t.point.squad>0 and x>t.point.x+0.5 and x<t.point.x+1.5)
+            end
+        end
+        half()
+        local moves=fake.moves
+        click(0.55,0.46,true) frames(4)
+        assert(session.awaitGround and #session.awaitGround.moveBatch.pending==2 and fake.moves==moves+2)
+        actorNatives[check]=saved
+        frames(8)
+        assert(not session.awaitGround and fake.moves==moves+4)
+        half()
+        click(0.42,0.41,true) frames(4)
+        assert(session.awaitGround and fake.moves==moves+6)
+        actorNatives[check]=saved
+        click(0.6,0.5,true) frames(9)
+        assert(fake.moves==moves+10 and not session.awaitGround)
+        half()
+        click(0.43,0.4,true) frames(5)
+        assert(session.awaitGround and fake.moves==moves+12)
+        r.units[2].selected=false
+        actorNatives[check]=saved frames(5)
+        assert(fake.moves==moves+13 and not session.awaitGround)
+        r.units[2].selected=true
+        half()
+        click(0.51,0.37,true) frames(5)
+        assert(session.awaitGround and fake.moves==moves+15)
+        reset() actorNatives[check]=saved frames(15)
+        assert(not session.awaitGround and fake.moves==moves+15 and #r.units==0)
+        tap(HOME) frames(5)
+        fake.loaded,fake.ground=oldLoaded,oldG
+        print("PASS partial formation retries dispatch once, drop stale selections and cancel on replacement and reset")
+    end
     tap(0x54) frames(6)
     assert(session.map.waypoint and not fake.focus and has("M   GTA MAP"))
     use("region5")

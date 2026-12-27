@@ -1219,6 +1219,7 @@ local function commands(s,dt)
         log("Roster selected "..#Battle.squad(field))
     end
     if reset or field.cleaning then
+        s.orderFocus=nil
         s.pages,s.teamPage,s.rosterBank={1,1,1,1},nil,1
         if reset then
             if s.roomView then focusSelection(s) s.mapMoved=true end
@@ -1573,7 +1574,8 @@ local function tick(dt)
             else Roster.note(field,"Wait for placement") end
         else
             point.manual=point.side~=nil and (not s.layout or s.layout.group)
-            Battle.point(field,s,point)
+            local _,_,waiting=Battle.point(field,s,point)
+            if waiting then s.awaitGround=point end
             if point.side and s.fromDrawer and not point.add and not s.layout then modeChange(s) end
         end
     end

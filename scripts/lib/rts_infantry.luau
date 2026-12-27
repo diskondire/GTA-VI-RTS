@@ -144,7 +144,8 @@ Infantry.ground=ground
 -- residency in addition to the usual surface and occupancy checks.
 function Infantry.loaded(origin,p)
     if not p or not (math.abs(p.x)<100000 and math.abs(p.y)<100000 and math.abs(p.z)<10000) then return false end
-    if origin and origin.z and Infantry.distance2(origin,p)<=30^2 and math.abs(p.z-origin.z)<=6 then return true end
+    local player=origin and (origin.origin or origin)
+    if player and player.z and Infantry.distance2(player,p)<=30^2 and math.abs(p.z-player.z)<=6 then return true end
     return call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z+0.9)==true
 end
 
@@ -160,7 +161,7 @@ function Infantry.destination(origin,p,spawn)
     if not q then q,reason=ground(p) end
     if not q then return nil,reason end
     if (q.x~=p.x or q.y~=p.y or math.abs(p.z-q.z)>0.15) and not Infantry.loaded(origin,q) then
-        return nil,"Terrain still loading"
+        return nil,"Terrain still loading",q
     end
     if spawn then
         if Infantry.distance2(origin.origin or origin,q)<2^2 then return nil,"Too close to player" end

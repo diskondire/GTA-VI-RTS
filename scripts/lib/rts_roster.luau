@@ -332,13 +332,18 @@ local function advance(r,origin,j)
         elseif r.now-j.start>10 then
             error("Creation timeout, draining")
         end
-    elseif r.now-j.start>6 then
+    elseif j.waiting and origin.age>=(j.slot and j.slot.plan or j).waitUntil then
+        local plan=if j.slot then j.slot.plan else j
+        if not plan.expired then vise.log("[RTS Scout] Placement collision budget expired") plan.expired=true end
+        Roster.note(r,"Terrain still loading")
+        finish(r,j)
+    elseif r.now-j.start>6 and not j.waiting then
         Roster.note(r,"Model timeout")
         finish(r,j)
     elseif call("STREAMING::HAS_MODEL_LOADED","u64->b",j.model) then
-        local p,reason
+        local p,reason,missing
         if j.vehicle then p,reason=Motor.position(origin,j.point)
-        else p,reason=I.destination(origin,j.point,true) end
+        else p,reason,missing=I.destination(origin,j.point,true) end
         if p and j.slot then
             -- Pending peds may still be absent from the native occupancy
             -- query. Reject nav snaps into an already dispatched slot.
@@ -350,7 +355,7 @@ local function advance(r,origin,j)
             end
         end
         if not p then
-            if Scout.retrySlot(origin,j,reason) then
+            if Scout.retrySlot(origin,j,reason,missing) then
                 j.poll=r.now+0.15
                 r.status="Loading destination"
                 return
@@ -359,9 +364,13 @@ local function advance(r,origin,j)
             finish(r,j)
             return
         end
-        if j.waiting then vise.log("[RTS Scout] Placement ground recovered before creation") end
+        if j.waiting then
+            Scout.confirm(origin,p,true)
+            vise.log("[RTS Scout] Placement ground recovered before creation")
+        end
         if not j.vehicle and not r.groups[j.side] then I.register(r.groups,r.sides,if j.responder then 9 else nil,r) end
-        r.center={x=origin.x,y=origin.y,z=origin.z}
+        local player=origin.origin or origin
+        r.center={x=player.x,y=player.y,z=player.z}
         local id
         if j.vehicle then
             id=call("VISE::_CREATE_VEHICLE_TRACKED","u64,v3,f32->u32",j.model,p.x,p.y,p.z,p.heading)

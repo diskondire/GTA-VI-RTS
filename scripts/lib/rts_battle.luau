@@ -4,6 +4,7 @@ local I=require("rts_infantry")
 local Motor=require("rts_transport")
 local Entry=require("rts_entry")
 local R=require("rts_roster")
+local Scout=require("rts_scout")
 local Factions=require("rts_factions")
 local Response=require("rts_response")
 local Loadout=require("rts_loadout")
@@ -335,9 +336,7 @@ local function footOffset(formation,i,count,a,b)
     return (a*right-b*forward)*1.9,(b*right+a*forward)*1.9
 end
 
-function Battle.point(r,origin,p)
-    if r.cleaning then return end
-    if p.side then R.enqueue(r,p.side,p) return end
+local function moveBatch(r,origin,p)
     local squad=p.squad
     if not squad or #squad==0 then return end
     local driven,vans,foot={},{},{}
@@ -362,49 +361,101 @@ function Battle.point(r,origin,p)
         Motor.drive(r,v,{x=p.x+a*offset,y=p.y+b*offset,z=p.z},R.note)
     end
     if #foot==0 then return end
-    squad=foot
-    if #vans>0 then p={x=p.x+7*b,y=p.y-7*a,z=p.z} end
-    local n,reason=0,nil
-    local formation,pace=footSettings(squad)
-    local assigned={}
-    for i,u in squad do
-        if not alive(u) or not I.live(u) then
-            reason=reason or (if u.vehicleWait then "Vehicle check" else "Unit unavailable")
+    local formation,pace=footSettings(foot)
+    local batch={pending={},assigned={},total=#foot,pace=pace}
+    local gap=if #vans>0 then 7 else 0
+    for i,u in foot do
+        local dx,dy=footOffset(formation,i,#foot,a,b)
+        table.insert(batch.pending,{unit=u,id=u.id,handle=u.handle,side=u.side,index=i,
+            slot={x=p.x+dx+gap*b,y=p.y+dy-gap*a,z=p.z},radius=math.sqrt(dx*dx+dy*dy)})
+    end
+    return batch
+end
+
+local function overlaps(q,assigned)
+    for _,other in assigned do
+        if I.distance2(q,other)<1 then return true end
+    end
+    return false
+end
+
+local function destination(origin,task,assigned,reform)
+    local slot,radius=task.slot,task.radius
+    if reform then
+        slot=I.ground(slot,math.min(3,0.9+radius*0.42)) or slot
+    end
+    local q,why,cold=I.destination(origin,slot,false)
+    if not q and radius>0 and not reform and why=="Ground height mismatch" then
+        -- Outer formation slots can differ in elevation on slopes.
+        local floor=I.ground(slot,math.min(2.25,0.8+radius*0.42))
+        if floor then
+            slot=floor
+            q,why,cold=I.destination(origin,slot,false)
+        end
+    end
+    if q and overlaps(q,assigned) then
+        -- Two nav snaps can converge on a kerb. Check the actual requested
+        -- ground under the ordinary slope, water and collision constraints.
+        q,why=I.ground(slot)
+        if q and not I.loaded(origin,q) then return nil,"Terrain still loading",q end
+        if q and overlaps(q,assigned) then return nil,"Overlapping slots" end
+    end
+    return q,why,cold
+end
+
+function Battle.point(r,origin,p)
+    if r.cleaning then return end
+    if p.side then R.enqueue(r,p.side,p) return end
+    local batch=p.moveBatch or moveBatch(r,origin,p)
+    if not batch then return end
+    local pending,cold={},nil
+    local pace=batch.pace
+    for _,task in batch.pending do
+        local u=task.unit
+        if not alive(u) or u.ride or u.vehicleWait or u.outSince or u.equipping
+            or (p.moveBatch and (not u.selected or u.id~=task.id or u.handle~=task.handle or u.side~=task.side
+                or not table.find(r.units,u))) or not I.live(u) then
+            batch.reason=batch.reason or (if u.vehicleWait then "Vehicle check" else "Unit unavailable")
             continue
         end
-        local dx,dy=footOffset(formation,i,#squad,a,b)
-        local slot={x=p.x+dx,y=p.y+dy,z=p.z}
-        if p.reform then
-            -- A squad on a slope can span several metres of elevation.
-            -- Re-sample each slot, then use the ordinary strict destination.
-            slot=I.ground(slot,math.min(3,0.9+math.sqrt(dx*dx+dy*dy)*0.42)) or slot
-        end
-        local q,why=I.destination(origin,slot,false)
-        -- A formation on sloped terrain may exceed the centre click's
-        -- height tolerance. Only adjust the outer slots on loaded ground.
-        if not q and #squad>1 and not p.reform and (dx~=0 or dy~=0) and why=="Ground height mismatch" then
-            local floor=I.ground(slot,math.min(2.25,0.8+math.sqrt(dx*dx+dy*dy)*0.42))
-            if floor then q,why=I.destination(origin,floor,false) end
-        end
-        if not q then reason=reason or why or "No valid ground" continue end
-        for _,other in assigned do
-            if I.distance2(q,other)<1 then q=nil reason=reason or "Overlapping slots" break end
-        end
-        if q then
-            local prior=u.move
-            if not prior or prior.entry or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
-                I.move(u,q,r.now,pace)
+        local q,why,missing=destination(origin,task,batch.assigned,p.reform)
+        if not q then
+            if not p.reform and origin.ownsFocus and Scout.transient(why) then
+                cold=cold or missing or task.slot
+                table.insert(pending,task)
+            else
+                batch.reason=batch.reason or why or "No valid ground"
             end
-            u.advance=if p.attackMove then {point=q,pace=pace,next=r.now+0.04*(i%5)} else nil
-            table.insert(assigned,q)
-            n+=1
+            continue
         end
+        local prior=u.move
+        if not prior or prior.entry or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
+            I.move(u,q,r.now,pace)
+        end
+        u.advance=if p.attackMove then {point=q,pace=pace,next=r.now+0.04*(task.index%5)} else nil
+        table.insert(batch.assigned,q)
     end
+    local n,total=#batch.assigned,batch.total
+    if cold and Scout.retryMove(origin,p,cold) then
+        if not p.moveBatch then
+            vise.log(string.format("[RTS Orders] Waiting on %d/%d slots at %.1f %.1f %.1f",#pending,total,cold.x,cold.y,cold.z))
+        end
+        batch.pending,p.moveBatch=pending,batch
+        r.status="Loading destination"
+        return n,nil,true
+    elseif cold then
+        batch.reason=batch.reason or "Terrain still loading"
+    elseif p.moveBatch then
+        if n>0 then Scout.confirm(origin,p,true) end
+        vise.log(string.format("[RTS Orders] Formation rechecked after %.2fs",origin.age-p.started))
+    end
+    p.moveBatch=nil
+    local reason=batch.reason
     if reason then
         vise.log(string.format("[RTS Orders] Rejected %d/%d at %.1f %.1f %.1f - %s",
-            #squad-n,#squad,p.x,p.y,p.z,reason))
+            total-n,total,p.x,p.y,p.z,reason))
     end
-    local msg=string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,#squad)
+    local msg=string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,total)
     R.note(r,if n==0 and reason then msg.." - "..reason else msg)
     return n,if n==0 then reason else nil
 end
