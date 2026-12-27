@@ -272,9 +272,17 @@ assert(one.order=="move" and one.goal.y<25,rows[11])
 tapDoor() frames(3) assert(rows[11]:find("Crossing in progress"))
 one.x,one.y=one.goal.x,one.goal.y
 frames(4) assert(one.order=="move","outside position alone is insufficient")
-one.area,one.room=0,0
-frames(6) assert(one.order=="hold" and rows[11]:find("Exited"),rows[11])
-print("PASS confirmed exit through the same door, duplicate command suppression and room readback")
+do
+    local attempts=fake.moves
+    one.area,one.room,one.y=0,0,25.4
+    fake.loaded=true
+    frames(55)
+    assert(fake.moves==attempts+1 and one.order=="move" and one.goal.y<24.4,rows[11])
+    fake.loaded=nil
+    one.x,one.y=one.goal.x,one.goal.y
+end
+frames(9) assert(one.order=="hold" and rows[11]:find("Exited"),rows[11])
+print("PASS confirmed exit through the same door, duplicate command suppression and automatic sill retry")
 tap(RESET) frames(4) assert(fake.actors[fake.door].door)
 fake.actors[fake.door]=nil fake.door=nil
 empty() tap(END) stopped()
@@ -343,7 +351,12 @@ do
     E.order(r,s,{u},R.note)
     assert(u.move.entry.exiting and u.move.point.y<25)
     a.area,a.room,u.pos=0,0,u.move.point
-    assert(E.check(u,r.now)=="Exited" and not u.inside)
+    assert(not E.check(u,r.now) and u.inside==10)
+    a.room=99
+    assert(not E.check(u,r.now+0.3) and u.inside==10)
+    a.room=0
+    assert(not E.check(u,r.now+0.6) and u.inside==10)
+    assert(E.check(u,r.now+0.9)=="Exited" and not u.inside)
     u.move=nil
 
     -- A wide search-and-enter order survives the asynchronous sweep,
@@ -464,11 +477,59 @@ do
     assert(not u.move and not r.door)
     fake.locked=false
     r.survey=nil scan(10)
-    E.order(r,s,{u},R.note)
+    -- Raid team at the station. The rear rank must not be sent to
+    -- the same exterior points as the soldiers already standing there.
+    for i=1,4 do R.enqueue(r,1,{x=s.x+i*2.5,y=s.y+3,z=s.z}) end
+    for _=1,40 do R.tick(r,s,0.1) end
+    assert(#r.units==5)
+    local raid={}
+    for i=2,5 do
+        local member=r.units[i]
+        member.inside,member.insideDoorId,member.insideYaw=525825,"station",0
+        member.pos={x=s.x,y=s.y+3,z=s.z+1}
+        local ped=actor(member.handle)
+        ped.area,ped.room=525825,22
+        table.insert(raid,member)
+    end
+    table.insert(raid,u)
+    E.order(r,s,raid,R.note)
     assert(u.move and u.move.entry.exiting)
-    u.pos,a.area,a.room=u.move.point,0,0
-    assert(E.check(u,r.now)=="Exited")
+    assert(raid[4].move.point.y<raid[1].move.point.y-1 and raid[5].move.point.y<raid[2].move.point.y-1)
+    local start,attempts=u.move.start,fake.moves
+    for i=1,4 do
+        local member=raid[i]
+        local ped=actor(member.handle)
+        member.pos,ped.area,ped.room=member.move.point,0,0
+        assert(not E.check(member,start+1) and E.check(member,start+1.3)=="Exited")
+        member.move=nil
+    end
+    u.pos,a.area,a.room={x=s.x,y=s.y-0.6,z=s.z+1},0,0
+    fake.loaded=true
+    assert(not E.check(u,start+1) and not E.retry(u,start+1))
+    assert(not E.check(u,start+1.3) and not E.retry(u,start+5))
+    assert(not E.check(u,start+5) and not E.check(u,start+5.3))
+    u.pos.x=s.x+6
+    assert(not E.retry(u,start+5.3))
+    u.pos.x=s.x
+    u.insideDoorId="office"
+    assert(not E.retry(u,start+5.3))
+    u.insideDoorId="station"
+    a.room=22
+    assert(not E.retry(u,start+5.3))
+    a.room=0
+    fake.locked=true
+    assert(not E.retry(u,start+5.3))
+    fake.locked=false
+    assert(fake.moves==attempts and u.inside==525825)
+    assert(E.retry(u,start+5.3) and u.move.start==start and u.inside==525825)
+    assert(fake.moves==attempts+1 and u.move.point.y<s.y-1.6 and not E.retry(u,start+10))
+    assert(not E.check(u,start+5.6) and u.inside==525825)
+    u.pos=u.move.point
+    assert(not E.check(u,start+6) and u.inside==525825)
+    assert(E.check(u,start+6.3)=="Exited" and not u.inside and not u.insideYaw and not u.insideDoorId)
+    fake.loaded=nil
     u.move=nil E.clear(r)
+    print("PASS five station exits use separate ranks and one verified retry from 0.6 m without assuming clearance")
     fake.actors[handle]=prop
     print("PASS confirmed entrance resolves the same newly streamed unlocked door on exit")
     actorNatives[collision],actorNatives["INTERIOR::IS_VALID_INTERIOR"]=sample,valid

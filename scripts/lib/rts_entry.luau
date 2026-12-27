@@ -328,6 +328,20 @@ local function usable(d)
             and call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)==true)
 end
 
+local function outsideTarget(origin,e,reach)
+    local d=e.door
+    local p={x=d.x+e.nx*reach-e.ny*e.lane,y=d.y+e.ny*reach+e.nx*e.lane,z=d.z}
+    local q=I.destination(origin,p,false)
+    if q and depth(e,q)>=1.6
+        and call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",q.x,q.y,q.z+1)==0 then return q end
+end
+
+local exitClearance=1.4
+local function aligned(e,p,width)
+    local d=e.door
+    return math.abs((p.x-d.x)*e.ny-(p.y-d.y)*e.nx)<width and math.abs(p.z-d.z)<2
+end
+
 function Entry.order(r,s,squad,note,refresh)
     local d=r.door
     if d and d.checked and #squad>0 and r.now-d.checked>0.75 then
@@ -367,9 +381,11 @@ function Entry.order(r,s,squad,note,refresh)
         if exiting then
             if not u.insideYaw or call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)~=d.room then continue end
             m.nx,m.ny=math.sin(u.insideYaw),-math.cos(u.insideYaw)
-            local outside={x=d.x+m.nx*3.6-m.ny*m.lane,y=d.y+m.ny*3.6+m.nx*m.lane,z=d.z}
-            q=I.destination(s,outside,false)
-            if not q or depth(m,q)<1.6 then continue end
+            -- Give the second rank its own landing points. Two soldiers
+            -- sent to the same spot can leave one wedged in the doorway.
+            q=outsideTarget(s,m,3.6+math.min(3,m.rank)*1.6)
+            if not q and m.rank>0 then q=outsideTarget(s,m,3.6) end
+            if not q then continue end
         else
             if u.inside==d.room then continue end
             if d.both and depth(m,u.pos)>0 then m.nx,m.ny=-m.nx,-m.ny end
@@ -392,7 +408,7 @@ end
 
 -- A crowded entrance can reject the wide formation slots. Try one
 -- narrower crossing without resetting the original deadline. No second
--- push once the actor is already in the room or its lock has changed.
+-- push into a room already reached or through a changed lock.
 function Entry.retry(u,now)
     local old=u.move
     local e=old and old.entry
@@ -400,14 +416,23 @@ function Entry.retry(u,now)
         or not usable(e.door) or not I.live(u) then return false end
     local d=e.door
     local id=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)
-    if id~=(if e.exiting then d.room else 0) then return false end
+    if e.exiting and id==0 then
+        -- A crowded exit can report street area and room while the ped
+        -- is still on the sill. Require repeated, recent readings and a
+        -- live unlocked door before trying a short outward walk.
+        local forward=depth(e,u.pos)
+        if not (forward>0 and forward<=exitClearance and aligned(e,u.pos,4.5))
+            or not e.stableStreet or now-e.street>0.5
+            or d.checked or u.inside~=d.room or u.insideDoorId~=d.id
+            or call("INTERIOR::GET_ROOM_KEY_FROM_ENTITY","h->u32",u.handle)~=0 then return false end
+    elseif id~=(if e.exiting then d.room else 0) then return false end
     e.retry=true
     e.lane,e.rank=e.lane*0.25,0
     local q
     if e.exiting then
-        local outside={x=d.x+e.nx*2.8-e.ny*e.lane,y=d.y+e.ny*2.8+e.nx*e.lane,z=d.z}
-        q=I.destination(nil,outside,false)
-        if not q or depth(e,q)<1.6 then return false end
+        q=outsideTarget(nil,e,2.8)
+        if not q then return false end
+        e.street,e.stableStreet,e.clear=nil,nil,nil
     else
         q=insideTarget(e)
         if not I.loaded(nil,q) then return false end
@@ -429,18 +454,28 @@ function Entry.check(u,now)
         local id=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)
         local room=call("INTERIOR::GET_ROOM_KEY_FROM_ENTITY","h->u32",u.handle)
         local forward=depth(e,p)
-        local lateral=math.abs((p.x-e.door.x)*e.ny-(p.y-e.door.y)*e.nx)
         if e.room~=room or e.interior~=id or not e.started then
             e.started,e.room,e.interior=true,room,id
             vise.log(string.format("[RTS Entry] #%d area %d room %u depth %.1f",u.id,id,room,forward))
         end
         if e.exiting then
-            if id==0 and forward>1.4 and lateral<4.5 and math.abs(p.z-e.door.z)<2 then
-                u.inside,u.insideYaw,u.insideDoorId=nil,nil,nil
-                return "Exited"
+            if id==0 and room==0 and forward>0 and aligned(e,p,4.5) then
+                local clear=forward>exitClearance
+                e.stableStreet=e.street and now-e.street<=1
+                if e.stableStreet and e.clear and clear then
+                    u.inside,u.insideYaw,u.insideDoorId=nil,nil,nil
+                    vise.log(string.format("[RTS Entry] Outside #%d depth %.1f",u.id,forward))
+                    return "Exited"
+                end
+                -- Give a newly cleared threshold one more observation
+                -- before a stale route result can stop the crossing.
+                if clear and not e.clear then m.changed,m.blocked=now,nil end
+                e.street,e.clear=now,clear
+            else
+                e.street,e.stableStreet,e.clear=nil,nil,nil
             end
-        elseif id>0 and id==e.door.room and room~=0 and forward>1 and lateral<3.5
-            and math.abs(p.z-e.door.z)<2 and (forward>=1.8 or I.distance2(p,m.point)<1) then
+        elseif id>0 and id==e.door.room and room~=0 and forward>1 and aligned(e,p,3.5)
+            and (forward>=1.8 or I.distance2(p,m.point)<1) then
             -- Let the first rank clear the doorway before stopping. A
             -- verified crossing still succeeds if furniture blocks the slot.
             e.crossed=e.crossed or now
