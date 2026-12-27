@@ -160,6 +160,40 @@ function Scout.track(s,dt)
     end
 end
 
+-- A remote cell can lose collision *after* the successful travel samples,
+-- even with an idle camera. A ray hit is not evidence of resident collision.
+-- Retry only a deliberate world command, only while we own streaming focus.
+-- Keep its original world point, never relocate an actor or alter the camera.
+function Scout.destination(s,p)
+    if not s.ownsFocus or not p or p.parked then return true end
+    local z=p.z+0.9
+    local function resident()
+        return call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,z)==true
+    end
+    if p.retryAt and s.age<p.retryAt then return false end
+    if resident() then
+        if p.started then log(string.format("Collision recovered after %.2fs",s.age-p.started)) end
+        return true
+    end
+    if not p.started then
+        p.started=s.age
+        log("Destination collision absent - requesting ground")
+    end
+    if s.age-p.started>=2.4 then
+        log("Collision unavailable - order expired")
+        return nil
+    end
+    p.retryAt=s.age+0.15
+    if free() and (s.x+s.east-p.x)^2+(s.y+s.north-p.y)^2<=160^2 then
+        -- Refresh the existing focus at street height. High free-flight
+        -- altitude and a stale roof sample must not dictate collision Z.
+        call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,z,0,0,0)
+        call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",p.x,p.y,z)
+        call("STREAMING::REQUEST_ADDITIONAL_COLLISION_AT_COORD","v3->",p.x,p.y,z)
+    end
+    return false
+end
+
 function Scout.update(s)
     if not s.scout or s.age<s.nextFocus then return end
     s.nextFocus=s.age+0.11

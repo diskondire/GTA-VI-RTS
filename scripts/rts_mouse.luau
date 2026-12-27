@@ -718,10 +718,28 @@ end
 
 local function placeNext(s)
     local plan=s.layout
-    if not plan or s.age<plan.settle or not s.viewportWidth or terrain.probe or terrain.queued or Roster.busy(field) then return end
+    if not plan or s.age<plan.settle or not s.viewportWidth or terrain.probe or terrain.queued then return end
+    if plan.group then
+        local click,made=Roster.groupStep(field,plan,Preview.offset)
+        s.click=click
+        if not made then return end
+        s.layout=nil
+        local tag=if #made>=2 then Battle.group(field,false,made) else made[1]
+        if not plan.repeatPlace then
+            Battle.roster(field,tag)
+            s.spawn,s.placeIndex,s.menu,s.fromDrawer=nil,nil,nil,nil
+            s.teamPage=nil
+            Terrain.clear(terrain)
+        end
+        Roster.note(field,if #made==plan.n then "Group deployed" elseif plan.skipped then
+            string.format("Blocked slots - deployed %d/%d",#made,plan.n)
+            else "Deployment under fire - "..#made.." remain")
+        return
+    end
+    if Roster.busy(field) then return end
     -- A preset requested straight after a jump may arrive before the first
     -- collision sample. Keep its horizontal target fixed while the view settles.
-    if not plan.group and plan.index==1 and not plan.pending and plan.tries==0 and s.origin then
+    if plan.index==1 and not plan.pending and plan.tries==0 and s.origin then
         if s.mapWarning or (s.groundTarget and math.abs(s.groundTarget-(s.focusZ or s.z))>0.5) then
             if s.age-plan.settle>6 then
                 s.layout=nil
@@ -733,55 +751,23 @@ local function placeNext(s)
     end
     if plan.pending then
         plan.pending=false
-        if #field.units>=(plan.base or 0)+plan.index-(plan.skipped or 0) then
+        if #field.units>=plan.index then
             plan.tries=0
             plan.index+=1
         elseif plan.tries>=(if plan.n>10 then 9 else 7) then
-            if not plan.group then
-                s.layout=nil
-                Roster.note(field,"Blocked - finish with 1 / 2")
-                return
-            end
-            -- Keep successfully deployed members together even on a narrow
-            -- site. A subsequent role may still have a clear slot.
-            plan.index,plan.tries=plan.index+1,0
-            plan.skipped=(plan.skipped or 0)+1
+            s.layout=nil
+            Roster.note(field,"Blocked - finish with 1 / 2")
+            return
         end
     end
-    if plan.index>(if plan.group then plan.n else plan.n*plan.factions) then
+    if plan.index>plan.n*plan.factions then
         s.layout=nil
-        if plan.group then
-            local made={}
-            -- A live reinforcement may take casualties before the last spawn.
-            for i=plan.base+1,plan.base+plan.n do
-                local u=field.units[i]
-                if u and Factions.alive(u) then table.insert(made,u) end
-            end
-            local tag=if #made>=2 then Battle.group(field,false,made) else made[1]
-            if not plan.repeatPlace then
-                Battle.roster(field,tag)
-                s.spawn,s.placeIndex,s.menu,s.fromDrawer=nil,nil,nil,nil
-                s.teamPage=nil
-                Terrain.clear(terrain)
-            end
-            Roster.note(field,if #made==plan.n then "Group deployed" elseif plan.skipped then
-                string.format("Blocked slots - deployed %d/%d",#made,plan.n)
-                else "Deployment under fire - "..#made.." remain")
-        else Roster.note(field,if field.automatic then "Squads ready" else "Squads ready - Space") end
+        Roster.note(field,if field.automatic then "Squads ready" else "Squads ready - Space")
         return
     end
-    local side=plan.side or (plan.index-1)%plan.factions+1
+    local side=(plan.index-1)%plan.factions+1
     local dx,dy
-    if plan.group then
-        -- Capture one immutable world slot per attempt. Changing the view
-        -- while the model loads cannot redirect the following members.
-        dx,dy=Preview.offset(plan.yaw,plan.index,plan.tries)
-        s.click={side=Roster.code(side,false),groupSlot={x=plan.x+dx,y=plan.y+dy,z=plan.z-0.8},
-            recipe=if plan.members then plan.members[plan.index] else plan.recipe}
-        plan.pending=true
-        plan.tries+=1
-        return
-    elseif plan.factions>2 then
+    if plan.factions>2 then
         local i=math.floor((plan.index-1)/plan.factions)
         local theta=math.pi*2*(side-1)/plan.factions
         local radius=8.5+math.floor(i/5)*2.5+(plan.tries%3)*2.2
@@ -873,7 +859,7 @@ local function modeChange(s,keepSearch)
     if not keepSearch and field.search and field.search.order then Entry.clear(field) end
     releasePress(s)
     if s.layout and s.layout.group then s.layout=nil end
-    if not s.layout then Terrain.clear(terrain) end
+    if not s.layout then s.awaitGround=nil Terrain.clear(terrain) end
     s.spawn,s.placeIndex,s.pointOrder,s.ping,s.typing,s.edit=nil,nil,nil,0,nil,nil
     s.crewVan,s.pickNotice,s.lastPick,s.fromDrawer=nil,nil,nil,nil
 end
@@ -1050,6 +1036,10 @@ end
 local function commands(s,dt)
     local action=s.action
     s.action=nil
+    if s.awaitGround and (s.pickLeft or s.click or action~=nil) then
+        s.awaitGround=nil
+        Terrain.clear(terrain)
+    end
     if field.search and field.search.order and (s.pickLeft or s.click
         or (action~=nil and action~=19)) then Entry.clear(field) end
     if action~=nil then releasePress(s) end
@@ -1224,6 +1214,7 @@ local function commands(s,dt)
                 if Motor.hit(left) or Battle.hit(left.screen,left.u,left.v,left.w,left.h) then
                     Roster.note(field,"Choose clear ground")
                 else
+                    s.groupClick=Roster.clock(field)
                     s.click=left
                 end
             end
@@ -1412,12 +1403,31 @@ local function tick(dt)
         Terrain.clear(terrain)
         terrain.status = "Waiting for camera"
     end
+    if s.click or field.cleaning then s.awaitGround=nil end
     local checking=terrain.probe or s.click
     local point=Terrain.tick(terrain, s.ped, s.click, dt)
     if checking and not terrain.probe and not terrain.queued then
         s.pickNotice=if not point and terrain.status~="RMB mark   Delete clear" then s.age+2.25 else nil
     end
     s.click = nil
+    -- Terrain.clear(), a fresh click or a changed selection invalidates
+    -- any deferred command. Do not hold the queue on a streaming failure.
+    if s.awaitGround and s.awaitGround~=terrain.point then s.awaitGround=nil end
+    point=point or s.awaitGround
+    if point and not s.layout and (point.side or (point.squad and #point.squad>0)) then
+        local ready=Scout.destination(s,point)
+        if ready==false then
+            s.awaitGround=point
+            point=nil
+        else
+            s.awaitGround=nil
+            if not ready then
+                point=nil
+                Terrain.clear(terrain)
+                Roster.note(field,"Ground unavailable - retry")
+            end
+        end
+    end
     if point then
         local item=s.placeIndex and Hud.templates[s.placeIndex]
         if point.parked then
@@ -1426,7 +1436,7 @@ local function tick(dt)
             Terrain.clear(terrain)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
-                s.layout={group=true,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
+                s.layout={group=true,clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
                     n=item[4],base=#field.units,x=point.x,y=point.y,
                     z=point.z+0.8,yaw=s.yaw,index=1,tries=0,settle=s.age,repeatPlace=point.add}
                 Roster.note(field,"Deploying group")
@@ -1439,6 +1449,10 @@ local function tick(dt)
     end
     field.staging=s.layout~=nil
     Roster.tick(field,s,dt)
+    if field.cleaning and s.layout then
+        s.layout=nil
+        modeChange(s)
+    end
     Motor.tick(field,s,Roster.note)
     Entry.survey(field,s)
     Entry.tick(field,s,Roster.note)

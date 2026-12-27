@@ -544,6 +544,7 @@ end
 
 local function notice(s,r,t)
     if r.cleaning then return r.status end
+    if s.awaitGround then return "Loading destination" end
     if s.layout then
         local p=s.layout
         return string.format("Deploying   %d / %d",math.max(0,#r.units-(p.base or 0)),if p.group then p.n else p.n*p.factions)

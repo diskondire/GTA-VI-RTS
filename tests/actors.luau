@@ -59,7 +59,12 @@ end)
 api("ITEMSETS::GET_ITEMSET_SIZE","i32->i32",function(id) assert(id==71) return fake.near end)
 api("ITEMSETS::DESTROY_ITEMSET","i32->",function() fake.sets-=1 end)
 api("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",function(model,x,y,z)
-    assert(fake.models[model] and not next(fake.requests) and not fake.loading)
+    local n=0
+    for _,other in fake.requests do
+        assert(not other.vehicle and (other.x-x)^2+(other.y-y)^2>=1.4^2)
+        n+=1
+    end
+    assert(fake.models[model] and n<5 and not fake.loading)
     if fake.refuse then return 0 end
     fake.issued+=1
     fake.requests[fake.issued]={model=model,x=x+(fake.drift or 0),y=y,z=z,hp=150,mission=false,owned=false}
@@ -128,6 +133,8 @@ ped("PED::IS_PED_IN_COMBAT","h,h->b",function(a,h) return a.target==h and a.orde
 ped("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",function(a) return a.group end)
 setter("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->")
 setter("ENTITY::SET_ENTITY_VISIBLE","h,b->",function(a,on) a.visible=on end)
+ped("ENTITY::IS_ENTITY_VISIBLE","h->b",function(a) return a.visible==true end)
+ped("ENTITY::IS_ENTITY_ON_SCREEN","h->b",function(a) return not a.offscreen end)
 setter("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",function(a,alpha) a.alpha=alpha end)
 setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return not fake.float end)
 setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",function(a,key,value)
@@ -141,6 +148,14 @@ setter("PED::_SET_PED_BLEEDOUT_TIME","h,f32->",function(a,v) a.bleedTime=v end)
 ped("PED::_IS_PED_DYING","h->b",function(a) return a.dying==true end)
 setter("PED::SET_PED_COMBAT_MOVEMENT","h,i32->",function(a,v) a.combatMove=v end)
 setter("PED::SET_PED_COMBAT_RANGE","h,i32->",function(a,v) a.combatRange=v end)
+ped("PED::GET_COMBAT_FLOAT","h,i32->f32",function(a,index)
+    assert(index==30)
+    return a.maxShooting or 25
+end)
+setter("PED::SET_COMBAT_FLOAT","h,i32,f32->",function(a,index,value)
+    assert(index==30 and value>=25 and value<=75 and not a.seated)
+    if not a.refuseRange then a.maxShooting=value end
+end)
 ped("PED::GET_PED_COMBAT_MOVEMENT","h->i32",function(a) return a.combatMove end)
 ped("PED::GET_PED_COMBAT_RANGE","h->i32",function(a) return a.combatRange end)
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->",function(a,value) a.ability=value end)
@@ -217,6 +232,7 @@ api("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",function() return fak
 api("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",function(from,to)
     assert(actor(from) and actor(to))
     fake.sightChecks=(fake.sightChecks or 0)+1
+    actor(from).sightChecks=(actor(from).sightChecks or 0)+1
     return not actor(to).hidden
 end)
 api("MAP::IS_WAYPOINT_ACTIVE","->b",function() return true end)

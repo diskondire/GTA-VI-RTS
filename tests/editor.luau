@@ -226,6 +226,43 @@ do
     assert(fake.focus and math.abs(fake.focus.x+5280.29)<0.5 and session.scout)
     tap(HOME) frames(2) assert(not fake.focus)
     print("PASS tactical map projection, travel, zoom, pan, cancel and held-key capture")
+
+    do
+        local extra=0
+        local key="STREAMING::REQUEST_ADDITIONAL_COLLISION_AT_COORD"
+        actorNatives[key]=function(sig,x,y,z)
+            assert(sig=="v3->" and fake.focus and fake.focus.x==x and fake.focus.y==y and fake.focus.z==z)
+            extra+=1
+        end
+        tap(M) use("region5") frames(10)
+        tap(0x31) frames(2)
+        fake.loaded=false
+        local issued=fake.issued
+        click(0.45,0.45) frames(6)
+        assert(session.awaitGround and extra>=1 and fake.issued==issued)
+        tap(27) fake.loaded=true frames(9)
+        assert(not session.awaitGround and fake.issued==issued)
+        tap(0x31) fake.loaded=false click(0.45,0.45) frames(31)
+        assert(not session.awaitGround and fake.issued==issued and extra<23 and not modules.rts_roster.busy(r))
+        click(0.45,0.45) frames(4)
+        assert(session.awaitGround)
+        fake.loaded=true frames(14)
+        assert(#r.units==1 and r.units[1].ready)
+        tap(0x33)
+        modules.rts_battle.roster(r,1)
+        local before=fake.moves
+        fake.loaded=false click(0.55,0.46,true) frames(5)
+        assert(session.awaitGround and fake.moves==before)
+        fake.loaded=true frames(6)
+        assert(fake.moves==before+1 and not session.awaitGround)
+        fake.loaded=false click(0.54,0.44,true) frames(4)
+        assert(session.awaitGround)
+        reset() fake.loaded=true frames(4)
+        assert(not session.awaitGround and fake.moves==before+1 and fake.issued==issued+1)
+        tap(HOME) frames(2)
+        actorNatives[key]=nil
+        print("PASS remote collision loss after travel, cancellation, bounded timeout, spawn, move and reset")
+    end
     tap(M) frames(6)
     assert(session.map.waypoint and not fake.focus and has("V   GTA MAP"))
     use("region5")
