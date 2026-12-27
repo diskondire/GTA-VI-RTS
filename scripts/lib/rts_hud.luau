@@ -24,12 +24,30 @@ function Hud.hit(s,u,v)
 end
 
 local function hint(s,r,terrain,n)
+    if s.scout then
+        if r.noticeUntil and r.now<r.noticeUntil then return r.status,amber end
+        return s.mapMessage,if s.collision then mint else amber
+    end
+    if r.search then return "SCANNING FOR UNLOCKED DOORS",amber end
     if r.cleaning then return r.status,amber end
     if s.layout then return string.format("DEPLOYING     %02d / %02d",#r.units,s.layout.n*2),mint end
+    if r.noticeUntil and r.now<r.noticeUntil and r.status~=r.result then return r.status,white end
     if r.result then return r.result,if r.result=="Blue wins" then blue elseif r.result=="Red wins" then red else white end
-    if r.noticeUntil and r.now<r.noticeUntil then return r.status,white end
     if terrain.status~="RMB mark   Delete clear" and not terrain.point then return terrain.status,amber end
-    if n>0 then return string.format("%02d SELECTED     RMB ORDER     C FOCUS",n),mint end
+    if s.spawn==3 or s.spawn==4 then
+        return if s.spawn==3 then "PLACE BLUE VAN" else "PLACE RED VAN",marks[s.spawn-2]
+    end
+    for _,u in r.units do
+        if u.selected and u.ride then
+            return if u.ride.phase=="aboard" then "RMB DRIVE    U UNLOAD" else "BOARDING",mint
+        end
+    end
+    if n==1 and not s.spawn then
+        for _,u in r.units do
+            if u.selected and u.inside then return "INSIDE     C  ROOM VIEW     HOME  OVERHEAD",amber end
+        end
+    end
+    if n>0 and not s.spawn then return string.format("%02d SELECTED     RMB ORDER     C FOCUS",n),mint end
     if s.spawn then
         return "CLICK GROUND TO PLACE "..(if s.spawn==1 then "BLUE" else "RED"),if s.spawn==1 then blue else red
     end
@@ -84,7 +102,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         label(name,x+wid-pad,y+14,19,fg,2,true)
     end
     local time=math.floor(r.duration or 0)
-    local state=if r.result then "FINAL" elseif r.fighting then "LIVE" elseif (r.duration or 0)>0 then "HOLD" else "SETUP"
+    local state=if s.scout then "SCOUT" elseif r.result then "FINAL" elseif r.fighting then "LIVE" elseif (r.duration or 0)>0 then "HOLD" else "SETUP"
     local accent=if r.fighting then amber else mint
     hit(mid-296,26,592,78,0)
     box(mid-296,26,592,78,ink,0.95)
@@ -113,11 +131,39 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
     label(string.format("%s  %03d",dir,math.floor(heading+0.5)%360),mid-53,112,17,white,1,true)
     box(mid-2,112,2,18,line)
     label(string.format("%02d M",math.floor(s.height+0.5)),mid+54,112,17,dim,1,true)
+    for _,van in r.vehicles do
+        if not van.ready or not van.u then continue end
+        local px,py=van.u*mid*2,van.v*bottom
+        local key=if van.side==1 then "car1" else "car2"
+        if not ui.badge or not ui.badge(key,px*scale,py*scale,52*scale) then
+            box(px-25,py-16,50,32,ink)
+            label("VAN",px,py-12,17,marks[van.side],1,true)
+        end
+        if next(van.seats) then
+            box(px-21,py-41,42,21,ink)
+            label(tostring(van.aboard or 0),px,py-40,16,white,1,true)
+        end
+    end
+    if s.origin and (s.remote or s.scout) then
+        local km=math.sqrt((s.x+s.east-s.origin.x)^2+(s.y+s.north-s.origin.y)^2)/1000
+        hit(mid-100,141,200,32,0)
+        box(mid-100,141,200,32,ink,0.83)
+        label(string.format("%s    %.2f KM",if s.scout then "SCOUT" else "FIELD",km),mid,147,15,mint,1,true)
+    end
+    local d=r.door
+    if d and d.u then
+        local px,py=d.u*mid*2,d.v*bottom
+        box(px-18,py-18,36,36,ink,0.94)
+        if not ui.badge or not ui.badge("building",px*scale,py*scale,29*scale,{255,195,80,1}) then
+            label("G",px,py-13,21,amber,1,true)
+        end
+        box(px-18,py+16,36,3,amber)
+    end
     local compact=#r.units>14
     if not s.hide then
         local x=right+12
-        hit(right,26,260,714,0)
-        box(right,82,260,658,ink,0.86)
+        hit(right,26,260,884,0)
+        box(right,82,260,828,ink,0.86)
         title(right,"CREATE")
         label("INFANTRY",x+6,99,15,dim,0,true)
         button(1,x,128,114,"1","BLUE",blue,s.spawn==1,r.fighting)
@@ -134,12 +180,24 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         local name=if r.fighting then "HOLD" elseif (r.duration or 0)>0 and not r.result then "RESUME" else "FIGHT"
         button(7,x,505,236,"SPACE",name,accent,r.fighting or (blues>0 and reds>0 and not s.layout))
         button(8,x,565,236,"BS","RESET",red)
-        button(9,x,673,236,"V","HIDE UI",dim)
+        button(19,x,641,236,"G",if r.search then "CANCEL" elseif d then "ENTER" else "FIND DOOR",amber,d~=nil,r.fighting)
+        button(20,x,722,236,"N",if s.scout then "SET FIELD" else "SCOUT",mint,s.scout,#r.units>0)
+        button(21,x,782,236,"O","WAYPOINT",mint,false,#r.units>0)
+        button(9,x,842,236,"V","HIDE UI",dim)
 
+        hit(right,916,260,111,0)
+        box(right,916,260,111,ink,0.88)
+        label("TRANSPORT",x+6,927,15,dim,0,true)
+        label("VAN   /   6",x+40,927,15,dim,0,true)
+        button(22,x,960,114,if s.side~=2 then "0" else " ","BLUE",blue,s.spawn==3,r.fighting)
+        button(23,x+122,960,114,if s.side==2 then "0" else " ","RED",red,s.spawn==4,r.fighting)
         local showHelp=s.help or #r.units==0
         local y=82
         if showHelp then
-            local rows=if compact then {
+            local rows=if s.help and #r.units==0 then {
+                "1 / 2   Infantry","0   Transport","3   Select","Drag   Select","RMB   Order",
+                "G   Find door","G   Enter","U   Unload","N   Scout","N   Set field","O   Waypoint"
+            } elseif compact then {
                 "Wheel   Zoom","MMB   Orbit","WASD   Pan","RMB   Order","F2   Exit"
             } else {
                 "WASD   Pan","Shift   Fast","Wheel   Zoom","MMB   Orbit","Q E   Rotate","R F   Tilt",
@@ -195,6 +253,9 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
                         box(px+99,y+16,119,5,line)
                     end
                     label(string.format("%02d",unit.id),px+32,y+6,18,if unit.selected then mint else white,0,true)
+                    if unit.inside then label("IN",px+80,y+8,14,amber,1,true)
+                    elseif unit.ride then label(if unit.ride.seat==-1 then "D" else "P",px+80,y+8,14,mint,1,true)
+                    elseif unit.holstered then label("H",px+80,y+8,14,amber,1,true) end
                     box(px+99,y+16,119*hp,5,fill)
                     y+=37
                 end
@@ -202,7 +263,21 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
             button(15,left+12,y+14,236,"C","FOCUS",mint,false,selected==0 and not t.point)
             y+=74
         end
-        button(16,left+12,y,236,"H",if showHelp and #r.units>0 then "ROSTER" else "HELP",dim)
+        button(16,left+12,y,236,"H",if s.help then (if #r.units>0 then "ROSTER" else "CAMERA") else "HELP",dim)
+        if #r.units==0 and #r.vehicles==0 and not s.layout and not r.cleaning and s.sites then
+            local top=y+78
+            hit(left,top,260,310,0)
+            box(left,top,260,310,ink,0.86)
+            box(left,top,260,3,mint)
+            label("LOCATIONS",left+17,top+15,17,mint,0,true)
+            for i,site in s.sites do
+                local active=(s.x+s.east-site.x)^2+(s.y+s.north-site.y)^2<4
+                button(24+i,left+12,top+48+60*(i-1),236,"0"..i,site.name,dim,active)
+            end
+            button(28,left+12,top+235,114,"+","PIN",mint)
+            button(29,left+134,top+235,114,">","GO",mint,false,not s.pin)
+        end
+        if #r.vehicles>0 then button(24,left+12,y+72,236,"U","UNLOAD",amber) end
     end
     local message,tint=hint(s,r,t,selected)
     local length=math.clamp(#message*11+62,296,650)

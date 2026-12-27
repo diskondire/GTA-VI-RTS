@@ -76,6 +76,9 @@ local function ground(p)
     return {x=p.x,y=p.y,z=z}
 end
 
+Infantry.near=near
+Infantry.ground=ground
+
 function Infantry.destination(origin,p,spawn)
     if not (Infantry.distance2(origin,p)<=45^2 and math.abs(p.z-origin.z)<=6) then return nil,"Outside field" end
     local b = buffer.create(16)
@@ -89,7 +92,7 @@ function Infantry.destination(origin,p,spawn)
     if not q then return nil,reason end
     if Infantry.distance2(origin,q)>45^2 or math.abs(q.z-origin.z)>6 then return nil,"Outside field" end
     if spawn then
-        if Infantry.distance2(origin,q)<2^2 then return nil,"Too close to player" end
+        if Infantry.distance2(origin.origin or origin,q)<2^2 then return nil,"Too close to player" end
         if near(q,1,1.4) then return nil,"Pedestrian in the way" end
         if near(q,2,2.8) then return nil,"Vehicle in the way" end
     end
@@ -108,7 +111,7 @@ function Infantry.identity(u)
     local model=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
     if model ~= u.model then return "unsafe","model "..tostring(model) end
     if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
-        return "unsafe","vehicle"
+        if not u.ride or not u.ride.check(u.ride,u) then return "unsafe","vehicle" end
     end
     local mission = call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
     if mission == false and not u.claimed then return "new" end
@@ -199,6 +202,7 @@ function Infantry.arm(u)
 end
 
 function Infantry.move(u,p,now)
+    u.inside=nil
     -- Inline 0x80-byte task struct. A positive engine timeout can warp a ped.
     local b=buffer.create(0x80)
     buffer.writef32(b,0x08,p.x)

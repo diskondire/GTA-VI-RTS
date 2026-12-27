@@ -1,10 +1,12 @@
 -- One tracked creation at a time. The roster survives camera exit until drained.
 local I = require("rts_infantry")
 local call = vise.native.call
+local Entry=require("rts_entry")
+local Motor=require("rts_transport")
 local Roster = {}
 
 function Roster.new()
-    return {units={},queue={},groups={},serial=0,now=0,status="Ready",attempts=0}
+    return {units={},vehicles={},queue={},groups={},serial=0,now=0,status="Ready",attempts=0}
 end
 
 function Roster.note(r,message)
@@ -19,9 +21,14 @@ end
 
 function Roster.enqueue(r,side,p)
     if r.cleaning or r.fighting then return end
+    if side==3 or side==4 then
+        table.insert(r.queue,{side=side-2,vehicle=true,point=p,model=Motor.model})
+        r.status="Van queued"
+        return
+    end
     local count=0
     for _,list in {r.units,r.queue} do
-        for _,u in list do if u.side==side then count+=1 end end
+        for _,u in list do if not u.vehicle and u.side==side then count+=1 end end
     end
     if r.job and not r.job.unit and r.job.side==side then count+=1 end
     r.result=nil
@@ -55,24 +62,32 @@ local function collect(r,j)
     assert(state==2 and type(h)=="string" and #h==16 and vise.native.handle_valid(h),
         "Unresolved tracked result")
     for _,u in r.units do assert(u.handle~=h,"Duplicate tracked handle") end
+    for _,v in r.vehicles do assert(v.handle~=h,"Duplicate vehicle") end
     r.serial+=1
     j.unit={id=r.serial,side=j.side,handle=h,model=j.model}
-    table.insert(r.units,j.unit)
+    if j.vehicle then
+        j.unit.seats={}
+        table.insert(r.vehicles,j.unit)
+    else
+        table.insert(r.units,j.unit)
+    end
     j.terminal=true
     return true
 end
 
 local function advance(r,origin,j)
     if not j.loading then
-        if not call("STREAMING::IS_MODEL_A_PED","u64->b",j.model) then
-            Roster.note(r,"Invalid infantry model")
+        local valid=if j.vehicle then call("STREAMING::IS_MODEL_A_VEHICLE","u64->b",j.model)
+            else call("STREAMING::IS_MODEL_A_PED","u64->b",j.model)
+        if not valid then
+            Roster.note(r,"Invalid unit model")
             finish(r,j)
             return
         end
         call("STREAMING::REQUEST_MODEL","u64->",j.model)
         j.loading=true
         j.start=r.now
-        r.status="Loading infantry"
+        r.status=if j.vehicle then "Loading vehicle" else "Loading infantry"
     elseif j.unit then
         local u=j.unit
         if not u.ammo then
@@ -82,6 +97,15 @@ local function advance(r,origin,j)
             end
         elseif not I.drawn(u) then
             if r.now-j.equipTime>1.25 then
+                -- In firearm-restricted areas a manually placed soldier may
+                -- still walk, drive and enter buildings. Never bypass the zone.
+                if j.point.manual and I.live(u)
+                    and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)>0 then
+                    u.ready,u.holstered=true,true
+                    finish(r,j)
+                    Roster.note(r,"Holstered #"..u.id.." - transport ready")
+                    return
+                end
                 -- Rejected placement, not a usable unit. Preserve the rest
                 -- of the formation. A failed delete uses normal recovery.
                 assert(r.units[#r.units]==u and I.remove(u),"Rejected spawn pending")
@@ -102,6 +126,12 @@ local function advance(r,origin,j)
     elseif j.request then
         if collect(r,j) then
             if not j.unit then finish(r,j) return end
+            if j.vehicle then
+                Motor.prepare(j.unit,j.point)
+                Roster.note(r,"Van ready - RMB to board")
+                finish(r,j)
+                return
+            end
             I.prepare(j.unit,r.groups[j.side],j.point)
             j.start=r.now
             r.status="Equipping K17"
@@ -112,21 +142,29 @@ local function advance(r,origin,j)
         Roster.note(r,"Model timeout")
         finish(r,j)
     elseif call("STREAMING::HAS_MODEL_LOADED","u64->b",j.model) then
-        local p,reason=I.destination(origin,j.point,true)
+        local p,reason
+        if j.vehicle then p,reason=Motor.position(origin,j.point)
+        else p,reason=I.destination(origin,j.point,true) end
         if not p then
             Roster.note(r,reason)
             finish(r,j)
             return
         end
-        if not r.groups[1] then I.register(r.groups) end
+        if not j.vehicle and not r.groups[1] then I.register(r.groups) end
         r.center={x=origin.x,y=origin.y}
-        local id=call("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",
-            j.model,p.x,p.y,p.z,if j.side==1 then 0 else math.pi)
+        local id
+        if j.vehicle then
+            id=call("VISE::_CREATE_VEHICLE_TRACKED","u64,v3,f32->u32",j.model,p.x,p.y,p.z,p.heading)
+        else
+            id=call("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",
+                j.model,p.x,p.y,p.z,if j.side==1 then 0 else math.pi)
+        end
         if not id or id<=0 then
             Roster.note(r,"Spawn refused")
             finish(r,j)
             return
         end
+        p.manual=j.point.manual
         j.request,j.start,j.point=id,r.now,p
         r.status="Creating #"..(r.serial+1)
     end
@@ -134,11 +172,13 @@ end
 
 function Roster.reset(r)
     table.clear(r.queue)
+    Entry.clear(r)
     r.duration,r.peak,r.result=0,0,nil
     r.neutralize=r.neutralize or r.fighting
     r.fighting=false
     r.cleaning=true
     r.attempts,r.retry=0,0
+    for _,v in r.vehicles do v.drainStart=nil end
     r.status="Resetting"
 end
 
@@ -160,13 +200,27 @@ function Roster.drain(r,dt)
     if pending and (not r.job or r.job.terminal) then r.attempts=0 end
     if r.attempts>=5 then r.retry=0.5 return end
     local waiting=ok and r.job~=nil
+    local exiting=false
+    for i=#r.vehicles,1,-1 do
+        local v=r.vehicles[i]
+        local safe,removed,waitForSeat=pcall(Motor.drain,r,v)
+        if safe and removed then table.remove(r.vehicles,i)
+        elseif not safe then err=removed
+        elseif waitForSeat then exiting=true end
+    end
     for i=#r.units,1,-1 do
         local u=r.units[i]
+        if u.ride then continue end
         local removed,gone=pcall(I.remove,u)
         if removed and gone then table.remove(r.units,i)
         elseif not removed then err=gone end
     end
-    if #r.units==0 and not r.job then
+    if exiting then
+        r.status="Waiting for passengers"
+        r.retry=0.15
+        return
+    end
+    if #r.units==0 and #r.vehicles==0 and not r.job then
         ok,err=pcall(I.unregister,r.groups)
         if ok and not next(r.groups) then
             r.center=nil

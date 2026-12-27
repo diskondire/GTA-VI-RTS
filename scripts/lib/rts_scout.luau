@@ -1,0 +1,147 @@
+-- Move streaming focus with the empty editor. Once deployed, keep the focus
+-- stationary until every owned entity has been removed. Never move the player.
+local Scout={}
+-- Only camera destinations. Always resample streamed terrain even at a site
+-- that has worked before. Pins live in this F2 session and never touch GPS.
+Scout.sites={
+    {name="WEST LAWN",x=-5393.4,y=3493.4,z=66.8},
+    {name="NORTH FIELD",x=-5584.05,y=4623.88,z=7.39},
+    {name="MOTEL",x=-5334.55,y=3499.60,z=66.6},
+}
+function Scout.pin(s)
+    local p=if s.scout then s.collision else s
+    if not p or (s.scout and (p.x-s.x-s.east)^2+(p.y-s.y-s.north)^2>0.5^2) then
+        return "Wait for loaded ground"
+    end
+    s.pin={x=p.x,y=p.y,z=p.z}
+    return "Location pinned"
+end
+local call=vise.native.call
+local function log(text) vise.log("[RTS Scout] "..text) end
+local function free()
+    return call("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS","->b")==false
+        and call("STREAMING::IS_LOAD_SCENE_ACTIVE","->b")==false
+end
+
+local function launch(s,x,y)
+    s.scout=true
+    s.lastX,s.lastY,s.since,s.lastGround=nil,nil,nil,nil
+    s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
+    s.east,s.north=x-s.x,y-s.y
+    s.pitch,s.yaw,s.height=math.rad(-72),0,65
+    s.focusZ=math.clamp(s.focusZ or s.z,3,1200)
+    s.scroll,s.u,s.v=0,0.5,0.5
+    s.mapMoved,s.samples,s.nextFocus,s.collision=true,0,0,nil
+    s.mapMessage="LOADING TERRAIN"
+end
+
+function Scout.start(s,waypoint,site)
+    local x,y=s.x+s.east,s.y+s.north
+    if site then
+        x,y=site.x,site.y
+    elseif waypoint then
+        if call("MAP::IS_WAYPOINT_ACTIVE","->b")~=true then return "Set a map waypoint first" end
+        x,y=call("MAP::_GET_WAYPOINT_COORDS","->v3")
+        if not (math.abs(x)<100000 and math.abs(y)<100000) then return "No waypoint" end
+    end
+    if not free() then return "Streaming busy" end
+    if not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false then return "Focus already in use" end
+    if x < -10156 or x > 4712 or y < -8574 or y > 10742 then return "Outside map" end
+    launch(s,x,y)
+    if site then s.focusZ=site.z elseif waypoint then s.focusZ=65 end
+    log(string.format("Search %.1f %.1f",x,y))
+end
+
+function Scout.release(s)
+    if s.ownsFocus then
+        call("STREAMING::CLEAR_FOCUS","->")
+        if call("STREAMING::_IS_FOCUS_SET","->b")~=false then return false end
+        s.ownsFocus=nil
+        log("Focus cleared")
+    end
+    return true
+end
+
+function Scout.home(s)
+    if not s.origin then return end
+    assert(Scout.release(s),"Streaming focus pending")
+    s.x,s.y,s.z=s.origin.x,s.origin.y,s.origin.z
+    s.origin,s.scout,s.mapMoved,s.collision,s.remote=nil,nil,nil,nil,nil
+end
+
+local function ground(x,y)
+    local z,n=buffer.create(16),buffer.create(16)
+    buffer.fill(z,0,255)
+    if not call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",x,y,1000,z,n) then return end
+    local h=buffer.readf32(z,0)
+    if not (h>-200 and h<999) then return end
+    return h,buffer.readf32(n,8)
+end
+
+function Scout.update(s)
+    if not s.scout or s.age<s.nextFocus then return end
+    s.nextFocus=s.age+0.11
+    local x,y=s.x+s.east,s.y+s.north
+    if not free() or (not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false) then
+        s.collision,s.samples,s.mapMessage=nil,0,"STREAMING BUSY"
+        return
+    end
+    local moved=not s.lastX or (x-s.lastX)^2+(y-s.lastY)^2>0.5^2
+    if moved then
+        s.samples,s.collision,s.since=0,nil,s.age
+        s.lastX,s.lastY=x,y
+    end
+    local start=s.since or s.age
+    local band=math.floor((s.age-start)/1.5)
+    local z=s.focusZ or s.z
+    if band>0 and s.samples==0 then z=({40,8,140})[1+(band-1)%3] end
+    if moved or not s.ownsFocus or s.samples<3 then
+        s.ownsFocus=true
+        call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",x,y,z,0,0,0)
+        call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
+    end
+    local h,nz=ground(x,y)
+    local ready=h and call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,h+0.9)
+    if h and ready then
+        if s.lastGround and math.abs(h-s.lastGround)>0.45 then s.samples=0 end
+        s.lastGround=h
+        s.samples+=1
+        if math.abs(h+0.9-(s.focusZ or s.z))>0.1 then
+            s.focusZ=h+0.9
+            s.mapMoved=true
+        end
+        if s.samples>=3 and s.age-start>=0.2 and nz>=0.71 then
+            if not s.collision then
+                log(string.format("Ground %.2f %.2f %.2f after %.2fs",x,y,h,s.age-start))
+            end
+            s.collision={x=x,y=y,z=h+0.9}
+            s.mapMessage="READY    N  SET FIELD"
+            s.nextFocus=s.age+0.45
+            return
+        end
+    else
+        s.samples=0
+    end
+    s.collision=nil
+    s.mapMessage=if h and nz<0.71 then "STEEP GROUND" elseif s.age-start>7 then "NO GROUND    MOVE OR HOME" else "LOADING TERRAIN"
+end
+
+function Scout.anchor(s)
+    local p=s.collision
+    if not p or (p.x-s.x-s.east)^2+(p.y-s.y-s.north)^2>0.6^2 or not free() then return false end
+    local h,nz=ground(p.x,p.y)
+    if not h or not (nz>=0.71) or math.abs(h+0.9-p.z)>0.5 or not call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z) then return false end
+    local water=buffer.create(16)
+    if call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",p.x,p.y,math.max(0,p.z)+40,water)
+        and buffer.readf32(water,0)>=h-0.05 then return false end
+    s.x,s.y,s.z=p.x,p.y,p.z
+    s.east,s.north,s.height,s.focusZ=0,0,34,nil
+    s.pitch,s.yaw,s.scroll,s.mapMoved=math.rad(-72),0,0,true
+    s.scout,s.remote,s.lastX=nil,true,nil
+    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,p.z,0,0,0)
+    log(string.format("Field %.2f %.2f %.2f distance %.0f m",p.x,p.y,p.z,
+        math.sqrt((p.x-s.origin.x)^2+(p.y-s.origin.y)^2)))
+    return true
+end
+
+return Scout

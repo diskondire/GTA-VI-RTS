@@ -32,7 +32,7 @@ api("STREAMING::REQUEST_MODEL","u64->",function(m) fake.models[m]=true end)
 api("STREAMING::HAS_MODEL_LOADED","u64->b",function(m) return fake.models[m] and not fake.loading end)
 api("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",function(m) fake.models[m]=nil end)
 api("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",function(x,y,z,on,b,flags)
-    assert(on and flags==12)
+    assert(on and (flags==12 or flags==8))
     write3(b,x+(fake.snap or 0),y,z)
     return not fake.noMesh
 end)
@@ -46,6 +46,7 @@ api("ITEMSETS::CREATE_ITEMSET","b->i32",function() fake.sets+=1 return 71 end)
 api("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",function(x,y,z,r,set,kind)
     assert(set==71)
     fake.near=if fake.occupied==kind then 1 else 0
+    if kind==3 and fake.door then fake.near=1 end
     if kind==1 then
         for _,a in fake.actors do if (a.x-x)^2+(a.y-y)^2<r*r then fake.near+=1 end end
     end
@@ -160,3 +161,26 @@ setter("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",function(a,h,flags,respon
     a.target,a.order=h,"attack"
     fake.attacks+=1
 end)
+api("ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET","i32,i32->u64",function() return "0x0000000000000001" end)
+api("MISC::_GET_ENTITY_FROM_ITEM","u64->h",function() return fake.door end)
+ped("ENTITY::IS_ENTITY_AN_OBJECT","h->b",function(a) return a.door==true end)
+ped("OBJECT::_IS_PROP_A_DOOR","h->b",function(a) return a.door==true end)
+ped("ENTITY::GET_ENTITY_HEADING","h->f32",function() return 0 end)
+ped("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",function(a) assert(a.door) return "0x0000000000000009" end)
+api("OBJECT::_IS_LOCKED_DOOR","u64->b",function() return fake.locked==true end)
+api("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",function(_,y) return if y>26 then 10 else 0 end)
+api("INTERIOR::IS_VALID_INTERIOR","i32->b",function(id) return id==10 end)
+api("INTERIOR::IS_INTERIOR_READY","i32->b",function() return not fake.unloaded end)
+ped("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",function(a) return a.area or 0 end)
+ped("INTERIOR::GET_ROOM_KEY_FROM_ENTITY","h->u32",function(a) return a.room or 0 end)
+api("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS","->b",function() return fake.switch==true end)
+api("STREAMING::IS_LOAD_SCENE_ACTIVE","->b",function() return false end)
+api("STREAMING::_IS_FOCUS_SET","->b",function() return fake.focus~=nil end)
+api("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",function(x,y,z)
+    fake.focus={x=x,y=y,z=z}
+end)
+api("STREAMING::CLEAR_FOCUS","->",function() fake.focus=nil end)
+api("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",function() end)
+api("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",function() return fake.loaded==true end)
+api("MAP::IS_WAYPOINT_ACTIVE","->b",function() return true end)
+api("MAP::_GET_WAYPOINT_COORDS","->v3",function() return -2000,800,0 end)

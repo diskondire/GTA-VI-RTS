@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 const { LuauState } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : 'luau-web')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const script = read('../scripts/rts_mouse.luau')
-const modules = ['rts_terrain', 'rts_infantry', 'rts_roster', 'rts_battle', 'rts_symbols', 'rts_hud']
+const modules = ['rts_terrain', 'rts_infantry', 'rts_entry', 'rts_transport', 'rts_roster', 'rts_battle', 'rts_symbols', 'rts_scout', 'rts_hud']
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)
@@ -15,9 +15,9 @@ try {
   })
   const harness = read('mock.luau')
     .replace('-- LIBRARIES', () => loaders.join('\n'))
-    .replace('-- UNIT MOCK', () => read('actors.luau'))
+    .replace('-- UNIT MOCK', () => read('actors.luau') + '\n' + read('mock_transport.luau'))
     .replace('-- UNIT TESTS', () => read('roster.luau'))
-    .replace('-- BATTLE TESTS', () => read('battle.luau'))
+    .replace('-- BATTLE TESTS', () => read('battle.luau') + '\nend\ndo\n' + read('transport.luau'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- TERRAIN TESTS', () => read('terrain.luau'))

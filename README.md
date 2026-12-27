@@ -1,29 +1,44 @@
 # GTA VI RTS · Experiment 03
 
-Single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Create infantry, command either faction and watch native AI fight through the free camera. [Live evidence, current issues and rollback](HANDOFF.md).
+Single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Find a battlefield, deploy Blue and Red infantry, move them by shuttle or on foot and watch Rockstar AI fight from the free camera. [Live evidence, current issues and rollback](HANDOFF.md).
 
 ## First battle
 
 Stand on foot well away from traffic and other characters. Press **F2**. Put the center of the view over open ground. Press **5** to place five per side. Wait for **Squads ready** and press **Space**. Backspace clears the field. End returns to gameplay.
 
-Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
+Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. For a remote start, click **North Field** in Locations, wait for **Ready**, then press **N** to use the site. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
 
 ## Editor
 
 | Input | Action |
 |---|---|
 | 1 / 2 | Blue / Red placement. Left-click clear ground for each soldier during setup |
+| 0 | Place a shuttle for the last chosen side. The van buttons choose Blue or Red directly |
+| U | Unload selected crews or all crews if no troops are selected |
+| G | Find an unlocked door around the view, then order selected troops inside |
 | 3 | Select mode. Click a marker or drag a box. A mixed box prefers Blue |
 | Left panel | Select one soldier or the entire faction. Use the arrow to page through the roster |
 | Right-click | Move selected troops in formation or attack a marked enemy. With no selection, mark terrain |
 | 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field. Larger sizes are stress tests |
 | Space | Fight / hold / resume |
 | Backspace | Remove script-owned armies including casualties and pending spawns |
-| Delete | Discard terrain clicks and stop staging. Already issued orders continue |
+| Delete | Clear the marked door and terrain clicks and stop staging. Already issued orders continue |
 | V / H / B | Toggle editor panels / help / legacy diagnostics |
 | F2 / End | Toggle RTS / exit and recover |
 
 Use the top number row. The score counts active fighters. Abilities, paths and damage come from the game. Manual placement has no fixed faction cap. VISE requests, available space and game performance still limit what can spawn. Each placement checks terrain, ownership and equipment. If a slot stays blocked, reposition and place the remaining units manually. Never force a reset by unloading a busy script.
+
+## Finding a battlefield
+
+With an empty field, press **N** and fly with **WASD**. Hold **Shift** to cover long distances. **O** jumps the view to an existing in-game map waypoint. The **Locations** panel also has three shortcuts. None of these moves the player. Wait for stable ground, then press **N** again to anchor the field. The distance under the compass is measured from the player’s starting position.
+
+**Pin** remembers the current scout point or deployed field center for the current F2 session. **Go** revisits it. **Home** on an empty field returns the streaming focus to the player. Reset existing units before changing sites. Streaming, local geometry, water, traffic, weapon restrictions and the navmesh all matter. A ready anchor cannot guarantee a valid spawn at every click.
+
+## Shuttles and entrances
+
+- Face along a clear road with Q or E. Place a van in an open area, then select up to six same-side infantry. Right-click its badge to board. Wait for the driver and passenger count. Click the van to reselect the crew and right-click clear road ahead to drive. Use **U** to unload before starting a fight. Long detours and blocked routes can interrupt a trip.
+- Center the view on a building, press **G** and look for a gold door. Select troops outside and press **G** again or right-click the door. An **IN** row means the game reported a room beyond the threshold. Select just that soldier and press **C** for a room-level view. **Home** restores the overhead camera. Right-click open ground outside to leave. A locked or inaccessible entrance is never forced.
+- **H** beside a soldier means holstered. Troops can move, board and enter buildings in some restricted areas. They need a drawn weapon to fight. **D** and **P** indicate driver and passenger assignments.
 
 ## Camera and pointer controls
 
@@ -38,7 +53,7 @@ Use the top number row. The score counts active fighters. Abilities, paths and d
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | M / T / Y / minus and equals | Input source / timing / invert Y / adjust gain |
 
-The center stays within 45 m of the entry point. Close inspection reaches 3.5 m at the default pitch. Shallow angles have a shorter boom. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
+Each active field has a 45 m command radius around its chosen center. Scout mode can travel across the map. Close inspection reaches 3.5 m at the default pitch. Shallow angles have a shorter boom. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
 
 ## Installation
 
@@ -52,7 +67,7 @@ Backspace should show **Field clear** after deletion is confirmed. F2, End and c
 
 If no HUD appears, use **End**. The script also requests exit after about two seconds of active ticks without a successful HUD draw. During normal operation it suppresses attack and aim on the exit tick and until both buttons are released. Exit and release the buttons before reloading scripts or changing saves.
 
-Camera cleanup checks which camera is rendering before switching back to gameplay. An unknown result defers cleanup. After four unsuccessful attempts, the script blocks new sessions and requests a manual retry. Release the mouse buttons and **tap End** again. The script cannot retry once unloaded or while native calls are unavailable. It never freezes or teleports the player or changes streaming focus.
+Camera cleanup checks which camera is rendering before switching back to gameplay. An unknown result defers cleanup. After four unsuccessful attempts, the script blocks new sessions and requests a manual retry. Release the mouse buttons and **tap End** again. The script cannot retry once unloaded or while native calls are unavailable. The editor never hides, freezes or teleports the player. Scout mode temporarily sets streaming focus. Home on an empty field and RTS exit clear the editor's focus.
 
 ## Offline checks
 

@@ -1,6 +1,8 @@
 -- Commands use displayed screen positions and stable unit references. Only the
 -- script tick may turn them into native calls. The HUD consumes cached state.
 local I=require("rts_infantry")
+local Motor=require("rts_transport")
+local Entry=require("rts_entry")
 local R=require("rts_roster")
 local Battle={}
 local call=vise.native.call
@@ -64,9 +66,21 @@ function Battle.squad(r)
 end
 
 local function begin(r)
-    if r.cleaning or R.busy(r) then r.status="Wait for preparation" return false end
+    if r.cleaning or R.busy(r) then R.note(r,"Wait for preparation") return false end
+    for _,v in r.vehicles do
+        if next(v.seats) then R.note(r,"U - unload before combat") return false end
+    end
+    for _,u in r.units do
+        if alive(u) and u.holstered then
+            if not I.live(u) or not I.arm(u) or not I.drawn(u) then
+                R.note(r,"Move #"..u.id.." to open ground")
+                return false
+            end
+            u.holstered=nil
+        end
+    end
     local blue,red=counts(r)
-    if blue==0 or red==0 then r.status="Both sides required" return false end
+    if blue==0 or red==0 then R.note(r,"Both sides required") return false end
     if not r.fighting then
         r.fighting=true
         r.result=nil
@@ -109,6 +123,14 @@ function Battle.point(r,origin,p)
     if p.side then R.enqueue(r,p.side,p) return end
     local squad=p.squad
     if not squad or #squad==0 then return end
+    local driven={}
+    for _,u in squad do
+        if u.ride and not driven[u.ride.v] then
+            driven[u.ride.v]=true
+            Motor.drive(r,u.ride.v,p,R.note)
+        end
+    end
+    if next(driven) then return end
     local n=0
     local cols=math.ceil(math.sqrt(#squad))
     local rows=math.ceil(#squad/cols)
@@ -137,7 +159,10 @@ local function progress(r,u)
     local m=u.move
     if not m then return end
     local why
-    if I.distance2(u.pos,m.point)<1.25^2 and math.abs(u.pos.z-m.point.z)<2 then
+    if m.entry then why=Entry.check(u,r.now) end
+    if why then
+        -- A confirmed room crossing or an expired entry attempt is terminal.
+    elseif not m.entry and I.distance2(u.pos,m.point)<1.25^2 and math.abs(u.pos.z-m.point.z)<2 then
         why="Arrived"
     else
         if I.distance2(u.pos,m.anchor)>0.5^2 then m.anchor,m.changed=u.pos,r.now end
@@ -203,6 +228,7 @@ local function observe(r,u)
     end
     if r.now>=(u.audit or 0) then
         local state,why=I.identity(u)
+        if u.ride and why=="vehicle" then u.audit=r.now+0.2 return end
         assert(state=="owned","Unit identity changed #"..u.id.." "..tostring(why or state))
         u.audit=r.now+1
     end
@@ -305,16 +331,17 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics)
     local screen={}
     if r.cleaning then return screen,blue,red,selected end
     local budget=if ui.budget then ui.budget() else math.huge
-    local detail=blue+red<=math.floor(budget/3)
+    local population=blue+red
+    local detail=population<=math.floor(budget/3)
     for _,u in r.units do
-        if not alive(u) or not u.x then continue end
+        if not alive(u) or not u.x or (u.ride and u.ride.phase~="boarding") then continue end
         table.insert(screen,{u=u.x,v=u.y,unit=u})
         local x,y=u.x*w,u.y*h
         local red,green,blue=1,0.26,0.2
         if u.side==1 then red,green,blue=0.15,0.6,1 end
         local health=math.clamp(u.hp/math.max(1,u.maxHp),0,1)
         if budget<=0 then continue end
-        if diagnostics and (not ui.budget or blue+red<=15) then
+        if diagnostics and (not ui.budget or population<=15) then
             ui.draw_rect(x-5,y-5,10,10,red,green,blue,1,5)
             ui.draw_rect(x-15,y-18,30,6,0.04,0.04,0.04,1)
             ui.draw_rect(x-14,y-17,28*health,4,red,green,blue,1)
@@ -328,7 +355,7 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics)
                 if u.selected and not ui.budget then ui.draw_rect_outline(x-14*k,y-14*k,28*k,28*k,0.56,1,0.75,1,14,3*k) end
             end
             budget-=1
-            if detail or (health<0.9 and budget>blue+red-#screen+1) then
+            if detail or (health<0.9 and budget>population-#screen+1) then
                 ui.draw_rect(x-20*k,y-24*k,40*k,7*k,0.02,0.03,0.05,0.92)
                 ui.draw_rect(x-18*k,y-22*k,36*k*health,3*k,red,green,blue,1)
                 budget-=2
