@@ -830,6 +830,12 @@ for _,name in {"FRONTEND_ACCEPT","GAME_MENU_ACCEPT","OPEN_WHEEL_MENU","CHARACTER
     "PHONE","CELLPHONE_CANCEL","HUD_SPECIAL","SPECIAL_ABILITY","NEXT_CAMERA","LOOK_BEHIND","CONTEXT_Y"} do
     table.insert(textControls,hash("INPUT_"..name))
 end
+-- This runner also opens the native map from physical M. Keep V
+-- available for GPS editing outside text entry.
+local mapControls={0x0F39B3D4,0xE8342FF2}
+for _,name in {"MAP","OPEN_MAP","FRONTEND_MAP","GAME_MENU_MAP","FRONTEND_PAUSE","FRONTEND_PAUSE_ALTERNATE"} do
+    table.insert(mapControls,hash("INPUT_"..name))
+end
 local function blockMenu(list)
     for _,id in list do
         call("PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,id,true)
@@ -847,6 +853,10 @@ local function keyboard(s)
     if capture or s.escHeld then
         blockMenu(escapeControls)
         s.escHeld=physical(27)
+    end
+    if s.typing or physical(0x4D) or s.mapKeyHeld then
+        blockMenu(mapControls)
+        s.mapKeyHeld=physical(0x4D)
     end
     if s.typing or s.keys then
         blockMenu(textControls)
