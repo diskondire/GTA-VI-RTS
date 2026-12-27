@@ -268,8 +268,11 @@ local function attack(r,u,v,sight)
     local previous=u.fire
     I.attack(u,v,r.now)
     local f=u.fire
+    -- A fresh order can explicitly focus the same enemy during an approach.
+    f.approach=nil
     if f==previous then return end
     u.retries=0
+    f.separation,f.progress=math.sqrt(I.distance2(u.pos,v.pos)),r.now
     if not r.automatic or #r.units>10 or u.responder or v.responder then return end
     local gun=Loadout.guns[u.gun or 1]
     f.gun=if gun then gun.name else "Unknown"
@@ -565,6 +568,64 @@ local function firstFire(r,u,shot)
     end
 end
 
+-- Only replace a repeatedly dropped mobile pursuit. Keep the exact contact
+-- and ammo sample during navigation. Ordinary orders discard the fire record,
+-- so there is no independent route or target to resume after cancellation.
+local function approach(r,u,sight)
+    local f,v=u.fire,u.target
+    local range=contactRange(u)
+    local distance=math.sqrt(I.distance2(u.pos,v.pos))
+    local leg=f.approach
+    if leg then
+        local arrived=I.distance2(u.pos,leg.point)<1.25^2 and math.abs(u.pos.z-leg.point.z)<2
+        if I.distance2(u.pos,leg.anchor)>0.5^2 then leg.anchor,leg.changed=u.pos,r.now end
+        if call("TASK::GET_NAVMESH_ROUTE_RESULT","h->u32",u.handle)==2 then
+            leg.blocked=leg.blocked or r.now
+        else
+            leg.blocked=nil
+        end
+        local blocked=(leg.blocked and r.now-leg.blocked>=1) or r.now-leg.changed>=4 or r.now-leg.start>=10
+        -- A clear in-range contact may interrupt the walk. A false LOS
+        -- read is common even in the open. Return to native pursuit near
+        -- contact range, leaving actual sight and firing to Rockstar.
+        if distance<=range-(if sight then 0 else 2) or blocked then
+            if f.gun then trace(r,u,if blocked then "approach blocked" else "approach contact") end
+            f.progress,f.separation=r.now,distance
+            return false
+        end
+        if not arrived then
+            u.checkCombat=r.now+0.45
+            return true
+        end
+    elseif (u.retries or 0)<1 or r.now-f.progress<5 then return false end
+    if distance<=range+2 or (f.steps or 0)>=3 or math.abs(u.pos.z-v.pos.z)>8 then return false end
+    local h=u.handle
+    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true
+        or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false
+        or call("PED::IS_PED_SHOOTING","h->b",h)~=false
+        or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
+        or call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)~=false then return false end
+    -- Cap terrain probes as well as walks. Never pull collision focus
+    -- away from the player or snap to a different floor or distant path.
+    if #r.units>10 and r.now<(r.nextApproach or 0) then return false end
+    r.nextApproach=r.now+0.2
+    f.steps=(f.steps or 0)+1
+    local fraction=math.min(18,distance-range+3)/distance
+    local p={x=u.pos.x+(v.pos.x-u.pos.x)*fraction,y=u.pos.y+(v.pos.y-u.pos.y)*fraction,z=u.pos.z}
+    local floor=I.ground(p,2)
+    local q=floor and I.destination(nil,floor,false)
+    if not q or I.near(q,1,1.3) or I.near(q,2,1.8) then
+        if f.gun then trace(r,u,"approach unavailable") end
+        return false
+    end
+    I.walk(u,q,false)
+    f.approach={point=q,anchor=u.pos,start=r.now,changed=r.now}
+    u.checkCombat=r.now+0.45
+    if f.gun then trace(r,u,string.format("approach %d leg=%.1f",f.steps,math.sqrt(I.distance2(u.pos,q)))) end
+    return true
+end
+
 local function reviewFire(r,u)
     local old=u.target
     u.checkCombat=r.now+2.5
@@ -578,9 +639,17 @@ local function reviewFire(r,u)
     end
     local state=I.fireCheck(u,r.now)
     firstFire(r,u,false)
+    local f=u.fire
+    if f and f.separation then
+        local d=math.sqrt(I.distance2(u.pos,old.pos))
+        if d<f.separation-1.5 then f.progress,f.separation=r.now,d
+        else f.separation=math.max(f.separation,d) end
+        if state~="quiet" then f.approach=nil end
+    end
     if state=="busy" or state=="missing" then return end
     if state=="redraw" then u.checkCombat=r.now+1 return end
     local active=call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)
+    if active~=false and f then f.approach=nil end
     if active and state~="quiet" and not old.outSince then return end
     local sight=fixed or (not old.outSince and visible(u,old))
     if not u.manual and not u.responder and (not sight or state=="quiet") then
@@ -593,6 +662,9 @@ local function reviewFire(r,u)
         end
     end
     if old.outSince or (u.advance and not sight) then return end
+    if active==false and state=="quiet" and f and f.separation and not fixed and not u.manual and not u.advance
+        and not u.move and not u.ride and not u.street and not u.rampage and not u.responder and not old.responder
+        and not u.holstered and approach(r,u,sight) then return end
     -- A false combat result occurs briefly during cover transitions. Retry
     -- only a dropped task or a prolonged dry spell with a clear sightline.
     if active==false or (state=="quiet" and sight) then

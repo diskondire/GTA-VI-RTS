@@ -1259,6 +1259,141 @@ do
         print("PASS six supported weapons, occluded and open Attack Move, first shot or ammo, HP loss, retry and separation traces")
     end
 
+    do
+        -- Reproduce the 90.4 m FRA standoff. Only the test changes native
+        -- positions, combat readback, LOS, shots and damage independently.
+        local gun=require("rts_loadout").guns[3]
+        local function pair(both)
+            local units=field(2)
+            local u,v=units[1],units[2]
+            local a,b=actor(u.handle),actor(v.handle)
+            for _,p in units do
+                local native=actor(p.handle)
+                p.gun,p.weapon,p.contact=3,gun.hash,gun.contact
+                native.gun,native.ammo,native.upright,native.hidden=gun.hash,gun.ammo,true,true
+            end
+            b.x,v.pos.x=a.x+90.4,a.x+90.4
+            v.holding=not both
+            fake.loaded,fake.ground=true,5
+            r.automatic=true
+            step(3)
+            assert(u.target==v and not u.manual and u.fire and not u.fire.first)
+            return u,v,a,b
+        end
+        local function dropped(a,b,n)
+            for _=1,n do
+                if a.order=="attack" then a.order="dropped" end
+                if b and b.order=="attack" then b.order="dropped" end
+                step(1)
+            end
+        end
+        local u,v,a,b=pair(true)
+        local fa,fb=u.fire,v.fire
+        local moves=fake.moves
+        dropped(a,b,42)
+        assert(fake.moves==moves and not fa.first and not fb.first)
+        b.x+=5 -- The live pair drifted apart before the second retry.
+        dropped(a,b,36)
+        assert(a.order=="move" and b.order=="move" and fake.moves==moves+2)
+        assert(a.goal.x==a.x+18 and math.abs(b.goal.x-b.x+18)<0.01 and not u.move and not v.move)
+        assert(fa.approach and fb.approach and u.target==v and v.target==u)
+        a.x,b.x=a.goal.x,b.goal.x
+        step(10)
+        assert(a.order=="attack" and b.order=="attack" and not fa.approach and not fb.approach)
+        assert(fa==u.fire and fb==v.fire and not fa.first and not fb.first and fa.initial==90.4)
+        local line=#logs
+        a.firing,b.ammo=true,gun.ammo-1
+        step(4)
+        b.hp=130 step(3)
+        assert(fa.first=="shot" and fb.first=="ammo" and fa.damage and u.retries==2)
+        local measured=false
+        for j=line+1,#logs do
+            if logs[j]:find("FRA shot",1,true) and logs[j]:find("initial=90.4 range=59.4 closed=31.0 retries=2",1,true) then
+                measured=true
+            end
+        end
+        assert(measured)
+        clear()
+        print("PASS dropped 90 m pursuits recover on both sides and retain first shot, ammo, HP, range and retries")
+
+        u,v,a,b=pair(false)
+        dropped(a,nil,78)
+        assert(u.fire.approach and v.holding and b.order=="hold")
+        a.x=a.goal.x step(7)
+        assert(u.fire.steps==2 and a.order=="move" and a.goal.x-a.x<11)
+        a.x,b.hidden=b.x-64,false
+        step(9)
+        assert(a.order=="attack" and u.target==v and v.holding and b.order=="hold")
+        clear()
+        print("PASS one mobile fighter can close a second leg while the defender holds, then react to fresh sight")
+
+        u,v,a,b=pair(false)
+        moves=fake.moves
+        step(110)
+        assert(a.order=="attack" and fake.moves==moves,"active combat")
+        for _=1,85 do b.x-=0.2 dropped(a,nil,1) end
+        assert(fake.moves==moves,"native closure")
+        for _,flag in {"reloading","firing","ragdoll","entering","down"} do
+            a[flag]=true
+            dropped(a,nil,96)
+            a[flag]=nil
+            assert(fake.moves==moves,flag)
+        end
+        a.inside=string.rep("V",16)
+        dropped(a,nil,90)
+        assert(fake.moves==moves,"conflicting vehicle read")
+        a.inside=nil
+        B.target(r,{u},v)
+        dropped(a,nil,120)
+        assert(u.manual and fake.moves==moves)
+        clear()
+        print("PASS no automatic walk for active combat, native closure, bursts, reload, injury, transition or manual focus")
+
+        u,v,a,b=pair(false)
+        moves=fake.moves
+        fake.loaded=false dropped(a,nil,78)
+        fake.loaded,fake.occupied=true,2 dropped(a,nil,48)
+        fake.occupied,fake.nz=nil,0.4 dropped(a,nil,58)
+        fake.nz=nil dropped(a,nil,160)
+        assert(fake.moves==moves and u.fire.steps==3 and not u.fire.approach)
+        clear()
+        u,v,a,b=pair(false)
+        fake.route=2
+        dropped(a,nil,78)
+        assert(u.fire.approach)
+        step(18)
+        assert(not u.fire.approach and a.order=="attack")
+        fake.route=nil
+        dropped(a,nil,360)
+        assert(fake.moves==moves+3 and not u.fire.approach,"blocked or stationary walks must end")
+        clear()
+        print("PASS unloaded, occupied, steep, blocked and stalled approaches stay within the per-contact budget")
+
+        for _,order in {"focus","hold","move","attackMove","board","truce"} do
+            u,v,a,b=pair(false)
+            dropped(a,nil,78)
+            assert(u.fire.approach)
+            if order=="focus" then B.target(r,{u},v)
+            elseif order=="hold" then B.roster(r,u) assert(B.hold(r)==1)
+            elseif order=="board" then v.ride={}
+            elseif order=="truce" then assert(F.set(r,1,2,3)) r.policyChanged=true
+            else assert(B.point(r,origin,{x=20,y=21,z=5,squad={u},attackMove=order=="attackMove"})==1) end
+            moves=fake.moves
+            step(1)
+            local attacks=fake.attacks
+            local moving=order=="move" or order=="attackMove"
+            step(if moving then 40 else 120)
+            assert(fake.moves==moves and fake.attacks==attacks and not (u.fire and u.fire.approach),order)
+            if order=="focus" then assert(u.manual and a.order=="attack")
+            elseif moving then assert(a.order=="move" and u.move and a.goal.x==20)
+            else assert(a.order=="hold" and not u.target) end
+            v.ride=nil
+            clear()
+        end
+        fake.loaded,fake.ground=nil,nil
+        print("PASS focus, Hold, new movement, boarding and diplomacy cancel pursuit without a stale re-engagement")
+    end
+
     -- Profile the automatic path separately from the legacy B session.
     -- Half the actors shoot continuously, the rest need a dry-fire review.
     r=R.new()
