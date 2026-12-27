@@ -119,12 +119,23 @@ $words += @(
     'Inside    /    Exit to leave','Walk-in route    /    Garrison','Door found    /    Garrison',
     'Stopping and unloading','Waiting for crew    /    U to cancel','Boarding    /    RMB to queue drive','Crew on foot - reissue drive'
 )
+$words += @(
+    'Park ranger','Trail ranger','Bodyguard','Bank guard','Kingfisher','Crew guard',
+    'Rangers','Kingfishers','Search Rangers','Search Kingfishers','Search groups',
+    'SWAT pair (2)','VIP escort (3)','Bank detail (4)','Mafia escort (3)','Cartel squad (4)',
+    'Lookouts (2)','Ranger pair (2)','Trail patrol (4)','River crew (4)','River patrol (3)',
+    '2 SWAT','2 Bodyguards + 1 Security','2 Bank guards + 2 Security','2 Mafia + 1 Bodyguard','4 Cartel',
+    '2 Dealers','2 Park rangers','2 Park + 2 Trail rangers','2 Kingfishers + 2 Guards','2 Kingfishers + 1 Guard',
+    'PRESETS','SAVED','BUILD','SQUAD BUILDER','MEMBERS','SAVE AS','SAVE','REPLACE','Squad saved',
+    'Alpha','Bravo','Charlie','SIZE','No saved squads','No matching groups','Build a squad to save it here',
+    'Choose a group above','Edit a copy. Deployed troops keep their kit.','Saved until script reload',
+    'Select again to replace','MEMBER','Custom squad','No matching modules','Choose a preset above'
+)
 $words += @(0..99 | ForEach-Object { '{0:D2}' -f $_ })
 $symbols = @('dot1','dot2','dot3','dot4','sel1','sel2','sel3','sel4','car1','car2','car3','car4','down1','down2','down3','down4',
              'squad1','squad2','squad3','squad4','pickedsquad1','pickedsquad2','pickedsquad3','pickedsquad4','ring','person','transport','building','eye','group',
              'pin','lens','collapse','right','battle','move','target','leave','placecursor','arrow','cross','squad','hold','follow','board','drive')
-# Use the space next to the second icon row and after the last caption.
-# Keeping these out of the original sort preserves every previous UV.
+# Keep the section headings in the gap beside the second row of icons.
 $headings=@('CATALOGUE','TEAMS','GROUPS','MODULES','FACTION','All factions')
 $extra=@(
     'PERSONNEL','VEHICLES','GROUP TEMPLATES','Search modules','Search vehicles',
@@ -151,7 +162,8 @@ $x=4
 $y=4
 $row=0
 # Fit long captions first, then fill the remaining space with short ones.
-# Keep icons first and preserve the same gutters around every atlas cell.
+# Keep 60px icons in their original cells. Use 5px horizontal and
+# 2px vertical gutters for the 40px labels. Draw at y=-4 to retain descenders.
 $lines = [System.Collections.Generic.List[object]]::new()
 $captions = $words | Select-Object -Unique | ForEach-Object {
     [PSCustomObject]@{Label=$_; Width=[int][math]::Ceiling($g.MeasureString($_,$font,1850,$fmt).Width)+6}
@@ -159,13 +171,13 @@ $captions = $words | Select-Object -Unique | ForEach-Object {
 foreach ($caption in $captions) {
     $line = $null
     foreach ($candidate in $lines) {
-        if ($candidate.Used+$caption.Width+6 -le 2048) { $line=$candidate; break }
+        if ($candidate.Used+$caption.Width+5 -le 2048) { $line=$candidate; break }
     }
     if (-not $line) {
         $line=[PSCustomObject]@{Used=4; Labels=[System.Collections.Generic.List[string]]::new()}
         $lines.Add($line)
     }
-    $line.Used+=$caption.Width+8
+    $line.Used+=$caption.Width+5
     $line.Labels.Add($caption.Label)
 }
 $ordered = @($lines | ForEach-Object { $_.Labels })
@@ -174,15 +186,15 @@ foreach($text in @($symbols+$headings+$ordered+$extra)) {
     if ($text -ceq $ordered[0] -and $x -gt 4) { $x=4; $y+=$row+5; $row=0 }
     $icon = $symbols -ccontains $text
     $width = if ($icon) {60} elseif ($text -ceq $travelHint) {1025} else {[int][math]::Ceiling($g.MeasureString($text,$font,1850,$fmt).Width)+6}
-    $height=if ($icon) {60} else {42}
-    if ($x+$width+6 -gt 2048) { $x=4; $y+=$row+5; $row=0 }
+    $height=if ($icon) {60} else {40}
+    if ($x+$width+5 -gt 2048) { $x=4; $y+=$row+$(if ($row -eq 60) {5} else {2}); $row=0 }
     $row=[math]::Max($row,$height)
     if ($y+$height+2 -gt 2048) {throw "Atlas overflow at $text"}
     $g.ResetTransform()
     $g.TranslateTransform($x,$y)
     if ($icon) { $icons[$text]=[Drawing.Rectangle]::new($x,$y,60,60) }
     if (-not $icon) {
-        $g.DrawString($text,$font,$paper,3.0,4.0,$fmt)
+        $g.DrawString($text,$font,$paper,3.0,-4.0,$fmt)
     } elseif (-not $art.ContainsKey($text)) {
         if ($text -cnotmatch '^(dot|sel|car)[34]$|^(down|squad|pickedsquad)[1234]$') {
             throw "No artwork for $text"
@@ -221,7 +233,7 @@ foreach($text in @($symbols+$headings+$ordered+$extra)) {
         $paint.Dispose()
     }
     $layout.Add(('    ["{0}"]={{{1},{2},{3},{4}}},' -f $text,$x,$y,$width,$height))
-    $x+=$width+8
+    $x+=$width+$(if ($icon -or $headings -ccontains $text) {8} else {5})
 }
 $layout.Add('}')
 $g.Dispose()

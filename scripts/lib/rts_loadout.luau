@@ -27,6 +27,36 @@ Loadout.compositions={
     {name="Street crew (5)",detail="2 Mafia + 2 Cartel + 1 Dealer",members={
         {role=4,gun=2},{role=4,gun=1},{role=6,gun=3},{role=6,gun=1},{role=5,gun=1},
     }},
+    {name="SWAT pair (2)",detail="2 SWAT",members={
+        {role=3,gun=3,armor=50},{role=3,gun=4,armor=50},
+    }},
+    {name="VIP escort (3)",detail="2 Bodyguards + 1 Security",members={
+        {role=9,gun=2},{role=1,gun=1},{role=9,gun=2},
+    }},
+    {name="Bank detail (4)",detail="2 Bank guards + 2 Security",members={
+        {role=10,gun=1},{role=10,gun=1},{role=1,gun=2},{role=1,gun=3},
+    }},
+    {name="Mafia escort (3)",detail="2 Mafia + 1 Bodyguard",members={
+        {role=4,gun=4},{role=9,gun=1},{role=4,gun=2},
+    }},
+    {name="Cartel squad (4)",detail="4 Cartel",members={
+        {role=6,gun=3},{role=6,gun=2},{role=6,gun=1},{role=6,gun=5},
+    }},
+    {name="Lookouts (2)",detail="2 Dealers",members={
+        {role=5,gun=1},{role=5,gun=2},
+    }},
+    {name="Ranger pair (2)",detail="2 Park rangers",members={
+        {role=7,gun=1},{role=7,gun=3},
+    }},
+    {name="Trail patrol (4)",detail="2 Park + 2 Trail rangers",members={
+        {role=8,gun=4},{role=7,gun=1},{role=7,gun=2},{role=8,gun=6},
+    }},
+    {name="River crew (4)",detail="2 Kingfishers + 2 Guards",members={
+        {role=11,gun=2},{role=11,gun=1},{role=12,gun=4},{role=12,gun=3},
+    }},
+    {name="River patrol (3)",detail="2 Kingfishers + 1 Guard",members={
+        {role=11,gun=2},{role=12,gun=6},{role=11,gun=1},
+    }},
 }
 
 local gunNatives={

@@ -4,12 +4,14 @@ local I=require("rts_infantry")
 local L=require("rts_loadout")
 local Catalogue={}
 Catalogue.collections={
-    {name="All factions",roles={1,2,3,4,5,6}},
+    {name="All factions",roles={1,2,3,4,5,6,7,8,9,10,11,12}},
     {name="Police",roles={2,3}},
     {name="Mafia",roles={4}},
-    {name="Security",roles={1}},
+    {name="Security",roles={1,9,10}},
     {name="Cartel",roles={6}},
     {name="Dealer",roles={5}},
+    {name="Rangers",roles={7,8}},
+    {name="Kingfishers",roles={11,12}},
 }
 Catalogue.tabs={"UNITS","GROUPS","MODULES"}
 Catalogue.sizes={3,5,10,20,30,40}
@@ -72,7 +74,7 @@ function Catalogue.rows(c,kit)
             local match=false
             for _,m in mixed.members do
                 if supports(c,m.role) then match=true end
-                tags..=" "..L.guns[m.gun].name
+                tags..=" "..I.roles[m.role].name.." "..L.guns[m.gun].name
             end
             if not match then return end
         elseif index==2 or index==3 then

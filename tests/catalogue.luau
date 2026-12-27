@@ -5,7 +5,7 @@ do
     for _,query in {"PD90","PD 90","PD-90"} do
         c.query=query
         local matches,chosen=C.rows(c,kit)
-        assert(#matches==6 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
+        assert(#matches==12 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
     end
     C.browse(c,2,2) -- Police groups, including secondary weapons
     kit.gun=1
@@ -15,10 +15,10 @@ do
     c.index=12
     c.query="DUKE556"
     matches,chosen=C.rows(c,kit)
-    assert(#matches==1 and chosen==matches[1] and chosen.name=="Raid team (5)")
-    C.browse(c,2,3) -- The street crew also carries a PD-90, but no Duke.
+    assert(#matches==2 and chosen==matches[1] and chosen.name=="Raid team (5)" and matches[2].index==14)
+    C.browse(c,2,3) -- The escort has a Duke. The street crew has a PD-90.
     c.query="DUKE 556"
-    assert(#C.rows(c,kit)==0)
+    assert(#C.rows(c,kit)==1 and C.rows(c,kit)[1].index==17)
     c.query="PD90"
     assert(C.rows(c,kit)[1].index==13)
     C.browse(c,3)

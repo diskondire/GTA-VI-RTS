@@ -67,7 +67,7 @@ function sprites.draw_text_px(x,y,label,size,r,g,b,a,weight,align)
     local word=symbols[label]
     if word and atlas then
         local width=word[3]*size/29
-        return symbol(label,x-(align or 0)*width/2,y-4*size/29,width,word[4]*size/29,color(r,g,b,a))
+        return symbol(label,x-(align or 0)*width/2,y+4*size/29,width,word[4]*size/29,color(r,g,b,a))
     end
     kit.text(label,x,y,{size=size,color=color(r,g,b,a),
         face=if weight==2 then "bold" else "plain",
@@ -87,7 +87,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue3")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue4")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)

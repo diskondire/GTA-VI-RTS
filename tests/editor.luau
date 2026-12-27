@@ -39,7 +39,9 @@ do
         local tab=if index==2 or index==3 or index>10 then 2 elseif index>=5 then 3 else 1
         if c.tab~=tab then use("tab"..tab) end
         if tab==1 and c.vehicles~=(index==4) then use(if index==4 then "vehicles" else "personnel") end
-        if role==6 and c.offset==0 then use("down") elseif c.offset~=0 then use("up") end
+        local row=role or (if index>10 then index-8 else 1)
+        while row>c.offset+5 do use("down") end
+        while row<=c.offset do use("up") end
         use(if role and role>1 then "role"..role else "pick"..index)
         assert(not session.spawn and c.index==index and (not role or role==c.role))
         if tab~=3 then use("placeChoice") end
@@ -546,7 +548,7 @@ do
     fake.ground=nil
     print("PASS vehicle inspector, board and drive controls, delayed driver and preserved U unload")
 
-    for i=1,6 do
+    for i=1,#modules.rts_infantry.roles do
         use("side1") choose(1,i)
         assert(session.spawn==1 and session.kits[1].role==i and not has("PLACE UNIT"))
         if i==3 then use("kit") use("apply") assert(session.spawn==1) end
@@ -556,7 +558,7 @@ do
         assert(not session.spawn and #r.units==2 and r.units[2].role==i)
         reset()
     end
-    print("PASS direct catalogue deployment across all six roles, template return and Shift repeat")
+    print("PASS direct catalogue deployment across every infantry role, template return and Shift repeat")
     do
         local R,L=modules.rts_roster,modules.rts_loadout
         local enqueue,resolve=R.enqueue,vise.native.resolve

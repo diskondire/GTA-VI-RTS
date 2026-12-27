@@ -201,9 +201,9 @@ function Editor.draw(g,s,r,q,colors,names)
         g.icon("collapse",left+width-24,Y+22,21,color,"v")
         if not expanded then return end
         popup=function()
-            local row=41
+            local row=if #values>8 then 36 else 41
             local height=#values*row+8
-            local top=if Y+47+height<=y+h-6 then Y+47 else Y-height-3
+            local top=if Y+47+height<=g.h-12 then Y+47 else math.max(12,Y-height-3)
             g.hit(0,0,g.w,g.h,"foldList")
             g.box(left-2,top-2,width+4,height+4,ink)
             g.box(left,top,width,height,gold)

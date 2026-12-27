@@ -32,6 +32,27 @@ Infantry.roles={
     {name="Cartel",models={
         "0x052C28DD4E645BE0", -- vise-validate: model-hash (g_m_m_coa_cartel_00)
     }},
+    {name="Park ranger",models={
+        "0xA5624D7F943BF2D0", -- vise-validate: model-hash (s_m_x_aa_parkranger_00)
+        "0x9B6F23983ACBEF8A", -- vise-validate: model-hash (s_f_x_aa_parkranger_00)
+    }},
+    {name="Trail ranger",models={
+        "0x4CF70D905763200F", -- vise-validate: model-hash (s_m_x_aa_wildernessranger_00)
+    }},
+    {name="Bodyguard",models={
+        "0x4C526F3BBA2D8444", -- vise-validate: model-hash (s_m_x_privatesecuritybodyguard_00)
+    }},
+    {name="Bank guard",models={
+        "0x7A0560E1931C1ECE", -- vise-validate: model-hash (s_m_x_aa_securityguardbank_00)
+        "0x19C1DCF503E4D576", -- vise-validate: model-hash (s_f_x_aa_securityguardbank_00)
+    }},
+    {name="Kingfisher",models={
+        "0xC6781EFA67D2DAE7", -- vise-validate: model-hash (g_m_m_kingfishers_00)
+        "0xE04258F0C2377648", -- vise-validate: model-hash (g_f_m_kingfishers_00)
+    }},
+    {name="Crew guard",models={
+        "0x9BF5447492AEEFE2", -- vise-validate: model-hash (g_m_m_kingfishers_grd_00)
+    }},
 }
 local names = {"VI_RTS_E03_BLUE","VI_RTS_E03_RED","VI_RTS_E03_GREEN","VI_RTS_E03_VIOLET"}
 
