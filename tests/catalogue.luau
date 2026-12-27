@@ -27,6 +27,60 @@ do
     print("PASS catalogue finds spaced and hyphenated weapons, preserves faction filters and exact choices")
 end
 
+do
+    local C,P=modules.rts_catalogue,modules.rts_preview
+    local shelf={}
+    local c,kit=C.new(shelf),{gun=1,armor=0}
+    C.browse(c,2,1)
+    assert(#C.rows(c,kit)==15)
+    c.index=11
+    local d=C.draft(c,kit)
+    assert(d.count==3 and d.members[2].role==3 and d.members[2].armor==25)
+    d.members[2].role=12
+    assert(C.templates[11].composition.members[2].role==3)
+    d.count=6 assert(not C.save(c,d))
+    d.count=3 d.members[3].gun=7 assert(not C.save(c,d))
+    d.members[3].gun=6 d.members[3].armor=15 assert(not C.save(c,d))
+    d.members[3].armor=0 d.formation="Wedge"
+    d.slot=3 assert(C.save(c,d))
+    d.members[3].gun=1
+    assert(c.saved[3].composition.members[3].gun==6 and not c.saved[1])
+    c=C.new(shelf)
+    C.browse(c,2,8,nil,true)
+    c.query="GOODWIN"
+    local rows,chosen=C.rows(c,kit)
+    assert(#rows==1 and rows[1].name=="Charlie" and not chosen)
+    c.index=rows[1].index
+    d=C.draft(c,kit)
+    assert(d.slot==3 and d.members[3].armor==0 and d.formation=="Wedge")
+    C.browse(c,nil,3)
+    assert(#C.rows(c,kit)==0 and c.library)
+    assert(C.save(c,d) and c.collection==1 and c.side==1)
+    assert(not next(C.new().saved))
+    print("PASS saved squad slot gaps, selection, copy isolation, validation and secondary faction or weapon filtering")
+    for _,shape in C.formations do
+        for count=2,5 do
+            for i=1,count do
+                local x,y=P.offset(0,i,0,count,shape)
+                local a,b=P.offset(math.pi/2,i,0,count,shape)
+                assert(math.abs(a+y)<1e-6 and math.abs(b-x)<1e-6)
+                if shape=="Line" then assert(y==0) end
+                if shape=="Column" then assert(x==0) end
+                for retry=0,6 do
+                    local u,v=P.offset(0,i,retry,count,shape)
+                    assert((u-x)^2+(v-y)^2<=6.75^2)
+                    for j=1,count do
+                        if j==i and retry==0 then continue end
+                        local dx,dy=P.offset(0,j,0,count,shape)
+                        assert((u-dx)^2+(v-dy)^2>=1.1^2)
+                    end
+                end
+            end
+        end
+    end
+    print("PASS two to five member layouts, yaw rotation, bounded retries and distinct initial formation slots")
+end
+
 -- Check the real command and catalogue geometry against the sprite atlas.
 do
     local Hud,symbols=modules.rts_hud,modules.rts_symbols
@@ -80,6 +134,20 @@ do
         s.gps=true
         Hud.draw(ui,s,r,{},w,h,1,0,1)
         hit(labels[1]["TELEPORT TO WAYPOINT"],21)
+        modules.rts_catalogue.browse(s.catalog,2)
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
+        hit(labels[1].PRESETS,"presets") hit(labels[1].BUILD,"build")
+        modules.rts_editor.open(s,r,{},"builder")
+        s.edit.draft.count=5
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
+        hit(labels[1]["Park ranger"],"draftRole7")
+        hit(labels[1]["Crew guard"],"draftRole12")
+        hit(labels[1]["Duke 556"],"draftGun4")
+        hit(labels[1]["100%"],"draftArmor5")
+        hit(labels[1]["Charlie"],"draftSlot3")
+        hit(labels[1]["Column"],"draftShape3")
+        hit(labels[1].SAVE,"saveSquad")
+        assert(Hud.hit(s,0.05,0.05)=="closeEdit" and not s.drawnDrawer)
     end
     print("PASS compact dock and catalogue text bounds, GTA map hint consumes input, GPS remains clickable")
 end

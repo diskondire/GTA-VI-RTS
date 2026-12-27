@@ -27,12 +27,12 @@ local Catalogue=require("rts_catalogue")
 local sizes,presets=Catalogue.sizes,Catalogue.presets
 Hud.templates=Catalogue.templates
 
-function Hud.init(s)
+function Hud.init(s,saved)
     s.drawer,s.minimal=true,true
     s.kits={}
     for i=1,4 do s.kits[i]={role=1,gun=1} end
     s.rosterBank,s.commandSide=1,1
-    s.catalog=Catalogue.new()
+    s.catalog=Catalogue.new(saved)
 end
 
 function Hud.hit(s,u,v)
@@ -147,7 +147,7 @@ local function catalogue(g,s,r,canPlace,canStage)
     g.box(a,y+172,width,40,if s.typing or hot then gold else border)
     g.box(a+1,y+173,width-2,38,panel)
     g.icon("lens",a+19,y+192,22,dim,"?")
-    local placeholder=if c.tab==3 then "Search modules" elseif c.vehicles and c.tab==1 then "Search vehicles"
+    local placeholder=if c.tab==3 then "Search modules" elseif c.tab==2 then "Search groups" elseif c.vehicles and c.tab==1 then "Search vehicles"
         elseif c.collection==1 then "Search units" else "Search "..collection.name
     g.text(if #c.query==0 and not s.typing then placeholder else c.query..(if s.typing then "_" else ""),
         a+39,y+180,if #c.query>13 then 14 else 17,if s.typing then white else dim,0)
@@ -158,7 +158,9 @@ local function catalogue(g,s,r,canPlace,canStage)
         g.btn("personnel",a,y+226,width/2-3,42,"PERSONNEL",not c.vehicles,nil,16)
         g.btn("vehicles",a+width/2+3,y+226,width/2-3,42,"VEHICLES",c.vehicles,nil,16)
     elseif c.tab==2 then
-        g.text("GROUP TEMPLATES",a+8,y+239,16,dim,0)
+        g.btn("presets",a,y+226,part-6,42,"PRESETS",not c.library,nil,16)
+        g.btn("saved",a+part,y+226,part-6,42,"SAVED",c.library,nil,16)
+        g.btn(if canPlace then "build" else 0,a+2*part,y+226,part-6,42,"BUILD",false,nil,16)
     else
         g.text(if canStage then "At camera centre" else "Clear field first",a+8,y+239,17,if canStage then dim else gold,0)
     end
@@ -167,7 +169,13 @@ local function catalogue(g,s,r,canPlace,canStage)
     area.max=math.max(0,#rows-amount)
     s.drawnDrawer=area
     c.offset=math.clamp(c.offset,0,area.max)
-    if #rows==0 then g.text("No matching units",a+10,base+8,18,dim,0) end
+    if #rows==0 then
+        local empty=c.library and not next(c.saved)
+        local message=if empty then "No saved squads" elseif c.tab==2 then "No matching groups"
+            elseif c.tab==3 then "No matching modules" else "No matching units"
+        g.text(message,a+10,base+8,18,dim,0)
+        if empty then g.text("Build a squad to save it here",a+10,base+43,16,dim,0) end
+    end
     for i=c.offset+1,math.min(c.offset+amount,#rows) do
         local item=rows[i]
         local top=base+(i-1-c.offset)*row
@@ -178,6 +186,10 @@ local function catalogue(g,s,r,canPlace,canStage)
         end
         g.icon(item.icon,a+28,top+24,30,white)
         g.text(item.name,a+59,top+11,18,if hover then gold else white,0)
+        if item.count then
+            g.text(item.detail,a+width-59,top+12,16,dim,2)
+            g.text(string.format("%02d",item.count),a+width-12,top+12,16,gold,2)
+        end
         if item.role then g.text(item.gun,a+width-12,top+12,16,if chosen==item then marks[c.side] else dim,2) end
     end
     if area.max>0 then
@@ -187,7 +199,10 @@ local function catalogue(g,s,r,canPlace,canStage)
     end
     g.box(a,foot,width,1,border)
     if not chosen then
-        if #rows>0 then g.text("Choose a unit above",x+w/2,foot+37,18,dim) end
+        if #rows>0 then
+            local prompt=if c.tab==2 then "Choose a group above" elseif c.tab==3 then "Choose a preset above" else "Choose a unit above"
+            g.text(prompt,x+w/2,foot+37,18,dim)
+        end
         return
     end
     local index=chosen.index
@@ -584,7 +599,7 @@ local function orders(g,s,r,q,t,totals)
         if s.layout then
             title,hint="DEPLOYMENT","Deploying"
         elseif s.spawn then
-            local item=Hud.templates[s.placeIndex]
+            local item=Catalogue.template(s.catalog,s.placeIndex)
             title=if s.placeIndex==1 then I.roles[s.kits[s.side].role].name else item[2]
             g.text(teams[s.side],x+22,y+11,18,marks[s.side],0)
             hint="Click ground    /    Shift to repeat    /    RMB to cancel"
@@ -749,8 +764,10 @@ function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
         local q=Hud.selection(r)
         local canPlace=not (r.cleaning or Factions.locked(r) or s.layout)
         local canStage=canPlace and #r.units+#r.vehicles+#r.queue==0 and not r.job and not r.equip and not r.fighting and not r.placement
-        toolbar(g,s,r,q,totals)
-        if s.drawer then catalogue(g,s,r,canPlace,canStage) end
+        if not s.edit or s.edit.kind~="builder" then
+            toolbar(g,s,r,q,totals)
+            if s.drawer then catalogue(g,s,r,canPlace,canStage) end
+        end
         if s.edit then
             Editor.draw(g,s,r,q,marks,teams)
         else

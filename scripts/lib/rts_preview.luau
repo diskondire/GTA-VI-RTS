@@ -3,11 +3,33 @@ local Terrain=require("rts_terrain")
 local Preview={}
 
 -- One-based slot, zero-based retry. Both staging and preview use this layout.
-function Preview.offset(yaw,index,tries)
+function Preview.offset(yaw,index,tries,count,formation)
     local i=index-1
     local across=(i%3-1)*2.25+(if i>=3 then 1.125 else 0)
     local back=if i>=3 then 2.25 else 0
-    if tries>0 then back+=(if tries%2==1 then -1 else 1)*2.25*math.ceil(tries/2) end
+    -- Preserve existing three/five-person layouts. Centre pairs and
+    -- four-person blocks, and orient custom formations with the camera.
+    if count then
+        local right=index-(count+1)/2
+        if formation=="Line" then across,back=right*2.25,0
+        elseif formation=="Column" then across,back=0,right*2.25
+        elseif formation=="Wedge" then
+            across=right*2.25
+            back=(math.floor(math.abs(right))-math.floor((count-1)/2)/2)*2.25
+        elseif count==2 or count==4 then
+            across=(i%2-0.5)*2.25
+            back=(math.floor(i/2)-(count-2)/4)*2.25
+        end
+    end
+    if tries>0 then
+        local shift=(if tries%2==1 then -1 else 1)*2.25*math.ceil(tries/2)
+        if formation=="Column" then across+=shift
+        elseif count==4 and (not formation or formation=="Block") then
+            -- Move outwards to avoid reserving the other row's slot.
+            if tries%2==1 then back+=(if i<2 then -1 else 1)*math.abs(shift)
+            else across+=(if i%2==0 then -1 else 1)*math.abs(shift) end
+        else back+=shift end
+    end
     local a,b=math.cos(yaw),math.sin(yaw)
     return a*across+b*back,b*across-a*back
 end
@@ -22,7 +44,7 @@ local function lens(t,w,h)
 end
 
 local base=-math.sin(math.rad(-72))
-function Preview.tick(s,t,dt,n,van)
+function Preview.tick(s,t,dt,n,van,formation)
     if not s then return end
     s.preview=nil
     if not n or n<=0 or n>5 or s.layout or s.mapWarning then return end
@@ -65,7 +87,7 @@ function Preview.tick(s,t,dt,n,van)
     for i=1,n do
         -- The layout rotates with the camera. Its zero-yaw offsets are
         -- therefore already expressed in camera right / forward axes.
-        local dx,dy=Preview.offset(0,i,0)
+        local dx,dy=Preview.offset(0,i,0,n,formation)
         local z=depth+dy*c+0.8*d
         if z<=0.2 then continue end
         local r=(right*depth+dx)/z

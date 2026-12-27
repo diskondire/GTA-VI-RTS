@@ -107,7 +107,7 @@ function Roster.groupStep(r,plan,offset)
                 plan.skipped=(plan.skipped or 0)+1
                 continue
             end
-            local dx,dy=offset(plan.yaw,i,slot.tries)
+            local dx,dy=offset(plan.yaw,i,slot.tries,plan.n,plan.formation)
             slot.tries+=1
             plan.index=i
             local recipe=table.clone(slot.recipe)
@@ -324,6 +324,7 @@ local function advance(r,origin,j)
                 return
             end
             I.prepare(j.unit,r.groups[j.side],j.point)
+            if j.slot and j.slot.plan.formation then j.unit.formation=j.slot.plan.formation end
             j.start=r.now
             r.status="Equipping K17"
         elseif r.now-j.start>10 then

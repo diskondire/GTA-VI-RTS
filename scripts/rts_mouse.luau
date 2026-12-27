@@ -104,6 +104,7 @@ local sources = {"AUTO", "UNBOUND", "NORMAL", "PAD", "KEYS"}
 local mode, gain, flip = 1, 1, 1
 local deltaLook = false
 local session = nil
+local savedSquads = {}
 -- A focused catalogue consumes keyboard input until each held key is
 -- physically released. F2 and End are deliberately outside this gate.
 local function down(key)
@@ -279,7 +280,7 @@ local function start()
     -- Switching display overlays later never changes simulation policy.
     field.automatic=not s.debug
     field.sides,field.relations=2,{}
-    Hud.init(s)
+    Hud.init(s,savedSquads)
     previous[0x42]=s.debug
     terrain.pitch,terrain.yaw=pitch,0
     local cx, cy, cz = cameraPosition(s)
@@ -957,6 +958,12 @@ local function uiAction(s,a)
         s.typing,s.keys=true,{}
         for _,key in letters do if physical(key) then s.keys[key]=true end end
         s.scroll=0
+    elseif a=="presets" or a=="saved" then
+        if s.layout or c.tab~=2 then return end
+        modeChange(s)
+        Catalogue.browse(c,2,nil,nil,a=="saved")
+    elseif a=="build" then
+        if c.tab==2 and not field.cleaning and not Factions.locked(field) then editSelection(s,"builder") end
     elseif a=="clearSearch" then c.query,c.offset,c.scroll="",0,0
     elseif a=="blur" then releasePress(s)
     elseif a=="up" or a=="down" then c.offset+=if a=="up" then -1 else 1
@@ -988,7 +995,7 @@ local function uiAction(s,a)
         if s.layout or field.cleaning or Factions.locked(field) then return end
         local _,item=Catalogue.rows(c,s.kits[c.side])
         if not item then return end
-        local preset=Hud.templates[item.index][5]
+        local preset=Catalogue.template(c,item.index)[5]
         if a=="deploy" and preset then
             if #field.units+#field.vehicles==0 and not Roster.busy(field) then
                 modeChange(s)
@@ -1528,7 +1535,7 @@ local function tick(dt)
         end
     end
     if point then
-        local item=s.placeIndex and Hud.templates[s.placeIndex]
+        local item=s.placeIndex and Catalogue.template(s.catalog,s.placeIndex)
         if point.parked then
             local v=Motor.borrow(field,point.squad,point,Roster.note)
             if v then Battle.roster(field,v) end
@@ -1536,6 +1543,7 @@ local function tick(dt)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
                 s.layout={group=true,clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
+                    formation=item.composition and item.composition.formation,
                     n=item[4],base=#field.units,x=point.x,y=point.y,
                     z=point.z+0.8,yaw=s.yaw,index=1,tries=0,settle=s.age,repeatPlace=point.add}
                 Roster.note(field,"Deploying group")
@@ -1556,9 +1564,10 @@ local function tick(dt)
     Entry.survey(field,s)
     Entry.tick(field,s,Roster.note)
     local moved=pan(s, dt)
-    local template=s.spawn and s.placeIndex and Hud.templates[s.placeIndex]
+    local template=s.spawn and s.placeIndex and Catalogue.template(s.catalog,s.placeIndex)
     local preview=template and not (s.debug or s.map or s.edit or s.hide or s.typing or s.layout or s.dragU or Hud.hit(s,s.u,s.v))
-    Preview.tick(s,terrain,dt,if preview then template[4] else 0,s.placeIndex==4)
+    Preview.tick(s,terrain,dt,if preview then template[4] else 0,s.placeIndex==4,
+        template and template.composition and template.composition.formation)
     local clean=s.map or (s.tracking and s.hide and not s.debug)
     if clean then
         s.redrawUnits=true

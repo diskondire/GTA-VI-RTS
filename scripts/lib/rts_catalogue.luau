@@ -30,19 +30,29 @@ for i,team in L.compositions do
 end
 Catalogue.templates=templates
 
-function Catalogue.new()
-    return {side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
+Catalogue.slots={"Alpha","Bravo","Charlie"}
+Catalogue.formations={"Block","Line","Column","Wedge"}
+
+-- Saved recipes are scoped to one script load. Each catalogue gets a
+-- separate selection, even when it reuses the same library after F2.
+function Catalogue.new(saved)
+    return {saved=saved or {},library=false,side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
 end
 
 local function supports(c,role)
     return table.find(Catalogue.collections[c.collection].roles,role)~=nil
 end
 
-function Catalogue.browse(c,tab,collection,vehicles)
+function Catalogue.template(c,index)
+    return templates[index] or c.saved[index-#templates]
+end
+
+function Catalogue.browse(c,tab,collection,vehicles,library)
+    if tab then c.library=tab==2 and library==true end
     c.tab,c.collection=tab or c.tab,collection or c.collection
     c.vehicles=if vehicles~=nil then vehicles else c.vehicles
     if not supports(c,c.role) then c.role=Catalogue.collections[c.collection].roles[1] end
-    c.index=if c.tab==3 then 5 elseif c.tab==2 then 2 elseif c.vehicles then 4 else 1
+    c.index=if c.tab==3 then 5 elseif c.library then 0 elseif c.tab==2 then 2 elseif c.vehicles then 4 else 1
     c.query,c.offset,c.scroll="",0,0
 end
 
@@ -63,7 +73,7 @@ function Catalogue.rows(c,kit)
     local rows,chosen={},nil
     local query=searchKey(c.query)
     local function row(index,role)
-        local item=templates[index]
+        local item=Catalogue.template(c,index)
         local mixed=item.composition
         local name=if role then I.roles[role].name else item[2]
         local gun=if index<=3 then L.guns[kit.gun].name else nil
@@ -82,12 +92,17 @@ function Catalogue.rows(c,kit)
         end
         if query~="" and not string.find(searchKey(tags),query,1,true) then return end
         local entry={index=index,role=role,name=name,gun=gun,detail=detail,icon=item[3],
+            count=if index>#templates then item[4] else nil,
             action=if role and role~=1 then "role"..role else "pick"..index}
         table.insert(rows,entry)
         if index==c.index and (not role or role==c.role) then chosen=entry end
     end
     if c.tab==3 then
         for i=5,10 do row(i) end
+    elseif c.library then
+        for i=1,#Catalogue.slots do
+            if c.saved[i] then row(#templates+i) end
+        end
     elseif c.tab==2 then
         row(2) row(3)
         for i=11,#templates do row(i) end
@@ -97,6 +112,47 @@ function Catalogue.rows(c,kit)
         for _,role in Catalogue.collections[c.collection].roles do row(1,role) end
     end
     return rows,chosen
+end
+
+-- Copy the visible choice only. Search can hide a stale selection.
+-- Neither editing a draft nor replacing a slot mutates previous recipes.
+function Catalogue.draft(c,kit)
+    local _,chosen=Catalogue.rows(c,kit)
+    local item=chosen and Catalogue.template(c,chosen.index)
+    local team=item and item.composition
+    local slot=1
+    if chosen and chosen.count then slot=chosen.index-#templates
+    else
+        for i=1,#Catalogue.slots do
+            if not c.saved[i] then slot=i break end
+        end
+    end
+    local members={}
+    for i=1,5 do
+        local original=team and team.members[i]
+        members[i]=if original then table.clone(original) else {role=c.role,gun=kit.gun,armor=kit.armor}
+    end
+    return {members=members,count=if item then item[4] else 3,at=1,slot=slot,
+        formation=if team and team.formation then team.formation else "Block"}
+end
+
+function Catalogue.save(c,draft)
+    local slot,n=draft.slot,draft.count
+    local name=Catalogue.slots[slot]
+    if not name or n<2 or n>5 or n%1~=0 or not table.find(Catalogue.formations,draft.formation) then return false end
+    local members,visible={},false
+    for i=1,n do
+        local m=draft.members[i]
+        if not m or not I.roles[m.role] or not L.guns[m.gun] then return false end
+        if m.armor~=nil and (m.armor<0 or m.armor>100 or m.armor%25~=0) then return false end
+        members[i]={role=m.role,gun=m.gun,armor=m.armor}
+        if supports(c,m.role) then visible=true end
+    end
+    local team={name=name,detail=draft.formation,formation=draft.formation,members=members}
+    c.saved[slot]={"saved"..slot,name,"group",n,composition=team}
+    Catalogue.browse(c,2,if visible then c.collection else 1,nil,true)
+    c.index=#templates+slot
+    return true
 end
 
 return Catalogue

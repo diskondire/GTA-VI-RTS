@@ -14,7 +14,7 @@ local kits={
     {name="Assault",gun=3,armor=50},
     {name="Support",gun=5,armor=100},
 }
-local formations={"Block","Line","Column","Wedge"}
+local formations=Catalogue.formations
 local white,dim,gold={0.95,0.95,0.91},{0.72,0.73,0.69},{0.94,0.75,0.28}
 local heading,ink={0.37,0.30,0.11},{0.07,0.08,0.06}
 local function snapshot(e,u)
@@ -25,7 +25,10 @@ end
 
 function Editor.open(s,r,q,kind)
     local e={side=s.catalog.side,kind=kind}
-    if kind=="factions" then
+    if kind=="builder" then
+        if s.catalog.tab~=2 or s.layout or r.cleaning or F.locked(r) then return end
+        e.draft=Catalogue.draft(s.catalog,s.kits[e.side])
+    elseif kind=="factions" then
         if F.locked(r) or r.cleaning or R.busy(r) or s.layout then return end
         e.sides,e.relations=r.sides,table.clone(r.relations)
         e.minimum=2
@@ -90,6 +93,33 @@ local function settings(s,r,e)
     end
 end
 
+-- Builder actions operate on an isolated recipe. Only the second Save
+-- for an occupied slot can replace it, and any edit disarms confirmation.
+local function buildAction(s,r,e,a)
+    if F.locked(r) or s.layout then s.edit=nil return end
+    if type(a)~="string" then return end
+    local d=e.draft
+    if a=="saveSquad" then
+        if s.catalog.saved[d.slot] and not e.replace then e.replace=true return end
+        if Catalogue.save(s.catalog,d) then
+            R.note(r,"Squad saved")
+            s.edit=nil
+        end
+        return
+    end
+    e.replace=nil
+    local kind,number=a:match("^draft(%a+)(%d+)$")
+    local n=tonumber(number)
+    local m=d.members[d.at]
+    if kind=="Size" and n>=2 and n<=5 then d.count,d.at=n,math.min(d.at,n)
+    elseif kind=="Member" and n>=1 and n<=d.count then d.at=n
+    elseif kind=="Role" and I.roles[n] then m.role=n
+    elseif kind=="Gun" and L.guns[n] then m.gun=n
+    elseif kind=="Armor" and n<=5 then m.armor=if n==0 then nil else (n-1)*25
+    elseif kind=="Shape" and formations[n] then d.formation=formations[n]
+    elseif kind=="Slot" and Catalogue.slots[n] then d.slot=n end
+end
+
 function Editor.action(s,r,q,a)
     local e=s.edit
     if r.cleaning then s.edit=nil return end
@@ -97,6 +127,7 @@ function Editor.action(s,r,q,a)
         if e.open then e.open=nil else s.edit=nil end
         return
     end
+    if e.kind=="builder" then buildAction(s,r,e,a) return end
     if e.troops then
         if e.van~=q.van or #e.troops~=#q.troops or not q.side then s.edit=nil return end
         for i,u in e.troops do if u~=q.troops[i] then s.edit=nil return end end
@@ -168,8 +199,67 @@ local function diplomacy(g,e,x,y,w,colors,names)
     g.text("Applies to both sides",x+w/2,y+534,17,dim)
 end
 
+local function armorLabel(value)
+    return if value==nil then "STOCK" else value.."%"
+end
+
+local function builder(g,e)
+    local d=e.draft
+    local w,h=1040,684
+    local x,y=(g.w-w)/2,(g.h-h)/2
+    local left,right=x+22,x+462
+    g.hit(0,0,g.w,g.h,"closeEdit")
+    g.box(0,0,g.w,g.h,ink,0.46)
+    g.card(x,y,w,h)
+    g.box(x+1,y+1,w-2,52,heading)
+    g.text("SQUAD BUILDER",left,y+12,22,white,0)
+    g.text("Edit a copy. Deployed troops keep their kit.",x+w-22,y+16,16,white,2)
+    g.box(x+438,y+74,1,510,heading)
+    g.text("SIZE",left,y+85,17,dim,0)
+    for n=2,5 do
+        g.btn("draftSize"..n,left+88+(n-2)*78,y+73,71,44,tostring(n),d.count==n,nil,18)
+    end
+    g.text("MEMBERS",left,y+141,17,dim,0)
+    for i=1,d.count do
+        local member=d.members[i]
+        local top=y+173+(i-1)*63
+        local hot=g.hit(left,top,393,56,"draftMember"..i)
+        local selected=d.at==i
+        g.box(left,top,393,56,if selected then heading else {0.16,0.17,0.15})
+        if selected then g.box(left,top,4,56,gold) end
+        g.text(string.format("%02d",i),left+14,top+16,17,if selected or hot then gold else dim,0)
+        g.text(I.roles[member.role].name,left+54,top+16,17,if hot then gold else white,0)
+        g.text(L.guns[member.gun].name,left+225,top+17,16,white,0)
+        g.text(armorLabel(member.armor),left+379,top+17,15,dim,2)
+    end
+    g.text("SAVE AS",left,y+502,17,dim,0)
+    for i,name in Catalogue.slots do
+        g.btn("draftSlot"..i,left+133*(i-1),y+534,127,46,name,i==d.slot,nil,17)
+    end
+    local m=d.members[d.at]
+    local function grid(label,top,items,cols,kind,selected)
+        g.text(label,right,y+top,17,dim,0)
+        local cell=564/cols
+        for i,item in items do
+            local name=if type(item)=="table" then item.name else item
+            local id=if kind=="Armor" then i-1 else i
+            g.btn("draft"..kind..id,right+cell*((i-1)%cols),y+top+32+math.floor((i-1)/cols)*48,
+                cell-7,42,name,selected==i,nil,16)
+        end
+    end
+    grid("APPEARANCE",72,I.roles,3,"Role",m.role)
+    grid("PRIMARY",311,L.guns,3,"Gun",m.gun)
+    grid("BODY ARMOR",452,{"STOCK","0%","25%","50%","75%","100%"},6,"Armor",if m.armor==nil then 1 else m.armor/25+2)
+    grid("FORMATION",540,formations,4,"Shape",table.find(formations,d.formation))
+    g.box(left,y+624,w-44,1,heading)
+    g.text(if e.replace then "Select again to replace" else "Saved until script reload",left,y+643,17,if e.replace then gold else dim,0)
+    g.btn("closeEdit",x+w-370,y+632,165,43,"CANCEL",false,nil,17)
+    g.btn("saveSquad",x+w-193,y+632,171,43,if e.replace then "REPLACE" else "SAVE",true,nil,17)
+end
+
 function Editor.draw(g,s,r,q,colors,names)
     local e=s.edit
+    if e.kind=="builder" then builder(g,e) return end
     local kit=e.kind=="kit"
     local factions=e.kind=="factions"
     local van=e.van
