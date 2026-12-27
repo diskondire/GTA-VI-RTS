@@ -1,5 +1,5 @@
 -- Independent synthetic pinhole camera, analytic sloping plane and delayed LOS.
-local world = {pitch=math.rad(-72), fov=50, z=0, slope=0, delay=0, starts=0, polls=0}
+local world = {pitch=math.rad(-72), yaw=0, fov=50, z=0, slope=0, delay=0, starts=0, polls=0}
 local terrainNatives = {}
 local scalar=buffer.create(4)
 local function f32(value)
@@ -21,6 +21,9 @@ terrainNatives["GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD"] = function(sig,x,y
     end
     local c,s = math.cos(world.pitch), math.sin(world.pitch)
     local dx,dy,dz = x-camera.x,y-camera.y,z-camera.z
+    -- Undo camera yaw in the horizontal plane before the pitch transform.
+    local a,b = math.cos(world.yaw),math.sin(world.yaw)
+    dx,dy = a*dx+b*dy,a*dy-b*dx
     local depth = dy*c+dz*s
     if depth<=0 then return false end
     local half = depth*math.tan(math.rad(world.fov/2))

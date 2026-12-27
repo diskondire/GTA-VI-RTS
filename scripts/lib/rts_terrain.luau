@@ -18,33 +18,38 @@ local function project(t, x, y, z)
     return nil
 end
 
--- The experiment has fixed pitch, zero yaw and roll. Project three points on a
+-- Use the last displayed pitch and yaw with zero roll. Project three points on a
 -- plane perpendicular to the view. Invert their screen basis, including any
 -- viewport offset. This avoids assuming a vertical FOV or a 16:9 viewport.
 local function rayFor(t, click)
     local x, y, z = call("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
     if not (finite(x) and finite(y) and finite(z)) then return nil end
     local c, s = math.cos(t.pitch), math.sin(t.pitch)
+    local a,b = math.cos(t.yaw or 0),math.sin(t.yaw or 0)
     -- A wider basis reduces loss of precision at large world coordinates.
     local depth, offset = 40, 2
-    local fy, fz = y + depth*c, z + depth*s
-    local u, v = project(t, x, fy, fz)
-    local ru, rv = project(t, x+offset, fy, fz)
-    local tu, tv = project(t, x, fy-offset*s, fz+offset*c)
+    local fx,fy,fz=x-depth*c*b,y+depth*c*a,z+depth*s
+    local function basis(right,up)
+        return project(t,fx+right*a+up*s*b,fy+right*b-up*s*a,fz+up*c)
+    end
+    local u, v = project(t,fx,fy,fz)
+    local ru, rv = basis(offset,0)
+    local tu, tv = basis(0,offset)
     if not (u and ru and tu) then return nil end
-    local a,b,d,e = ru-u, tu-u, rv-v, tv-v
-    local det = a*e - b*d
+    local m11,m12,m21,m22 = ru-u, tu-u, rv-v, tv-v
+    local det = m11*m22 - m12*m21
     if math.abs(det) < 1e-6 then return nil end
     local du, dv = click.u-u, click.v-v
-    local right = offset*(du*e - dv*b)/det
-    local up = offset*(dv*a - du*d)/det
+    local right = offset*(du*m22 - dv*m12)/det
+    local up = offset*(dv*m11 - du*m21)/det
     -- Cross-check inside the viewport, including for clicks on its boundary.
-    local cu, cv = project(t, x+0.9*right, fy-0.9*up*s, fz+0.9*up*c)
+    local cu, cv = basis(0.9*right,0.9*up)
     if not cu or math.abs(cu-u-0.9*du)*click.w > 2 or math.abs(cv-v-0.9*dv)*click.h > 2 then
         return nil
     end
     local length = math.sqrt(depth*depth + right*right + up*up)
-    local dx, dy, dz = right/length, (depth*c-up*s)/length, (depth*s+up*c)/length
+    local forward=depth*c-up*s
+    local dx,dy,dz=(right*a-forward*b)/length,(right*b+forward*a)/length,(depth*s+up*c)/length
     if not finite(dz) or dz >= -0.01 then return nil end
     return {x=x,y=y,z=z, dx=dx,dy=dy,dz=dz}
 end

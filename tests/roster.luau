@@ -61,6 +61,12 @@ world.water=5 add(1) step(6) empty() world.water=nil
 fake.noMesh,fake.ground=nil,nil
 print("PASS precise ground fallback, height, slope, water and independent occupancy checks")
 
+add(1) step(8)
+fake.noDraw=true add(2,20) step(21) fake.noDraw=nil
+assert(not R.busy(r) and #r.units==1 and r.units[1].ready and r.status:find("Cannot draw"))
+R.reset(r) step(3) empty()
+print("PASS restricted weapon draw rejects only the affected infantry and preserves prior units")
+
 for _,timeout in {false,true} do
     fake.pending=true add(1) add(2,18) step(5)
     if timeout then step(110) else R.reset(r) end

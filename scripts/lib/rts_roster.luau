@@ -74,7 +74,20 @@ local function advance(r,origin,j)
     elseif j.unit then
         local u=j.unit
         if not u.ammo then
-            if I.arm(u) then r.status="Checking ammo" end
+            if I.arm(u) then
+                j.equipTime=r.now
+                r.status="Checking pistol"
+            end
+        elseif not I.drawn(u) then
+            if r.now-j.equipTime>1.25 then
+                -- Rejected placement, not a usable unit. Preserve the rest
+                -- of the formation. A failed delete uses normal recovery.
+                assert(r.units[#r.units]==u and I.remove(u),"Rejected spawn pending")
+                table.remove(r.units)
+                finish(r,j)
+                Roster.note(r,"Cannot draw here - try open ground")
+                return
+            end
         elseif call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)>0 then
             assert(I.live(u),"Lost while arming")
             call("WEAPON::_REFILL_AMMO_IN_CURRENT_PED_WEAPON","h->b",u.handle)
@@ -104,6 +117,7 @@ local function advance(r,origin,j)
             return
         end
         if not r.groups[1] then I.register(r.groups) end
+        r.center={x=origin.x,y=origin.y}
         local id=call("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",
             j.model,p.x,p.y,p.z,if j.side==1 then 0 else math.pi)
         if not id or id<=0 then
@@ -152,6 +166,7 @@ function Roster.drain(r,dt)
     if #r.units==0 and not r.job then
         ok,err=pcall(I.unregister,r.groups)
         if ok and not next(r.groups) then
+            r.center=nil
             r.neutralize=false
             r.cleaning=false
             Roster.note(r,"Field clear")

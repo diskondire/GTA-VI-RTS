@@ -167,9 +167,13 @@ local function playable(ped)
         and not call("CAMERA::IS_SCREEN_FADED_OUT", "->b")
 end
 
--- North up. Keep the aim point centered when changing altitude.
+-- Orbit around the map point. At the default pitch the original altitude
+-- and zoom are exact. Limit the arm to the old 60 m camera's horizontal reach.
 local function cameraPosition(s)
-    return s.x + s.east, s.y + s.north - s.height / math.tan(-pitch), s.z + s.height
+    local length=math.min(s.height/-math.sin(pitch),19.49/math.cos(s.pitch))
+    local arm=length*math.cos(s.pitch)
+    local high=if s.pitch==pitch then s.height else -length*math.sin(s.pitch)
+    return s.x+s.east+arm*math.sin(s.yaw),s.y+s.north-arm*math.cos(s.yaw),(s.focusZ or s.z)+high
 end
 
 local function start()
@@ -184,6 +188,7 @@ local function start()
     end
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     local s = {
+        yaw=0,pitch=pitch,orbitX=0,orbitY=0,
         ped = ped, x = x, y = y, z = z, east = 0, north = 0, height = 34,
         u = 0.5, v = 0.5, aspect = 16/9, left = down(1), right = down(2),
         lefts = 0, rights = 0, drags = 0, ping = 0, source = "WAIT",
@@ -191,6 +196,7 @@ local function start()
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
         age = 0, hudGap = 0, screen = {}, rawX=0, rawY=0, renew=0,
     }
+    terrain.pitch,terrain.yaw=pitch,0
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
         cameraType, cx, cy, cz, pitch, 0, 0, 50, true, 2)
@@ -216,19 +222,57 @@ end
 local function pan(s, dt)
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
     local zoom = axis(0x22, 0x21) -- PgDn/PgUp
-    if pressed(0x24) then -- Home
+    local dolly=axis(0x58,0x5A) -- X/Z
+    local yaw=axis(0x51,0x45)*dt*math.pi/2-s.orbitX*0.0035
+    local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
+    s.orbitX,s.orbitY=0,0
+    local reset,focus=pressed(0x24),pressed(0x43)
+    local rotate=reset or yaw~=0 or tilt~=0
+    if reset then -- Home
         s.east, s.north, s.height = 0, 0, 34
+        s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
-    elseif dx ~= 0 or dy ~= 0 or zoom ~= 0 then
-        s.height = math.clamp(s.height + zoom * 22 * dt, 16, 60)
-        local step = dt * s.height * 0.58 / math.sqrt(math.max(1, dx*dx + dy*dy))
-        local x, y = s.east + dx * step, s.north + dy * step
+    elseif dx~=0 or dy~=0 or zoom~=0 or dolly~=0 or rotate or focus then
+        if focus then
+            local squad=Battle.squad(field)
+            local p=terrain.point
+            if #squad>0 then
+                p={x=0,y=0,z=0}
+                for _,unit in squad do
+                    p.x+=unit.pos.x/#squad
+                    p.y+=unit.pos.y/#squad
+                    p.z+=unit.pos.z/#squad
+                end
+            end
+            if p then
+                s.east,s.north,s.focusZ=p.x-s.x,p.y-s.y,math.clamp(p.z+0.65,s.z-6,s.z+6)
+                s.u,s.v=0.5,0.5
+            end
+        end
+        s.yaw=(s.yaw+yaw)%(2*math.pi)
+        s.pitch=math.clamp(s.pitch+tilt,math.rad(-88),math.rad(-20))
+        if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,16,60) end
+        if dolly~=0 then s.height=math.clamp(s.height*math.exp(1.55*dolly*dt),3.5,60) end
+        local step=dt*s.height*(if down(0x10) then 1.1 else 0.58)/math.sqrt(math.max(1,dx*dx+dy*dy))
+        local a,b=math.cos(s.yaw),math.sin(s.yaw)
+        local x,y=s.east+(dx*a-dy*b)*step,s.north+(dy*a+dx*b)*step
         local scale = math.max(1, math.sqrt(x*x + y*y) / 45)
         s.east, s.north = x / scale, y / scale
     else
         return
     end
+    if not reset and s.height<16 and (dx~=0 or dy~=0 or not s.focusZ) then
+        local b,n=buffer.create(8),buffer.create(16)
+        if call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",s.x+s.east,s.y+s.north,s.z+7,b,n) then
+            local ground=buffer.readf32(b,0)
+            if math.abs(ground-s.z)<=6 then s.focusZ=ground+0.9 end
+        end
+    end
     local x, y, z = cameraPosition(s)
+    if rotate then
+        call("CAMERA::SET_CAM_ROT","i32,v3,i32,b->",s.cam,s.pitch,0,s.yaw,2,false)
+        terrain.pitch,terrain.yaw=s.pitch,s.yaw
+    end
     call("CAMERA::SET_CAM_COORD", "i32,v3,b->", s.cam, x, y, z, false)
     return true
 end
@@ -264,6 +308,10 @@ local function pointer(s, dt)
         if mx~=0 or my~=0 then
             if not s.movedMouse then log("GameInput movement received") s.movedMouse=true end
             s.source,s.pick="MOUSE",nil
+            if down(4) then
+                s.orbitX,s.orbitY=mx,my
+                return
+            end
             local scale=gain/1080
             s.u=math.clamp(s.u+mx*scale/s.aspect,0,1)
             s.v=math.clamp(s.v+my*scale*flip,0,1)
@@ -350,13 +398,81 @@ local function clicks(s)
     s.left, s.right = left, right
 end
 
+-- Stage through the ordinary terrain and tracked creation paths. A failed
+-- placement gets two nearby alternatives. Never slide a unit to another block.
+local function stage(s,n)
+    if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 then
+        field.status="Reset first"
+        return
+    end
+    Terrain.clear(terrain)
+    s.spawn,s.click,s.pickLeft,s.dragU=nil,nil,nil,nil
+    -- At the Starlet Motel, the courtyard prevents NPCs drawing weapons.
+    -- The lawn west of the building is reachable without moving the player.
+    local dx,dy=-5393.4-s.x,3493.4-s.y
+    local x,y=s.x+s.east,s.y+s.north
+    if dx*dx+dy*dy<=36^2 and math.abs(s.z-66.8)<4 and s.east==0 and s.north==0 then
+        s.east,s.north,s.height=dx,dy,if n==10 then 30 else 26
+        x,y=s.x+dx,s.y+dy
+        local cx,cy,cz=cameraPosition(s)
+        call("CAMERA::SET_CAM_COORD","i32,v3,b->",s.cam,cx,cy,cz,false)
+    elseif s.east*s.east+s.north*s.north<10^2 then
+        y+=7
+    end
+    s.layout={x=x,y=y,z=s.z,n=n,index=1,tries=0,settle=s.age+0.15}
+    Roster.note(field,"Staging "..n.."v"..n)
+end
+
+local function placeNext(s)
+    local plan=s.layout
+    if not plan or s.age<plan.settle or not s.viewportWidth or terrain.probe or terrain.queued or Roster.busy(field) then return end
+    if plan.pending then
+        plan.pending=false
+        if #field.units>=plan.index then
+            plan.tries=0
+            plan.index+=1
+        elseif plan.tries>=3 then
+            s.layout=nil
+            Roster.note(field,"Blocked - finish with 1 / 2")
+            return
+        end
+    end
+    if plan.index>plan.n*2 then
+        s.layout=nil
+        Roster.note(field,"Squads ready - Space")
+        return
+    end
+    local side=(plan.index-1)%2+1
+    local i=math.floor((plan.index-1)/2)
+    local rank=math.floor(i/5)
+    local row=i%5-(math.min(5,plan.n)-1)/2
+    local gap=({4.6,2.5,6.7})[plan.tries+1]+rank*2.45
+    local u,v=projectUnit({x=plan.x+(if side==1 then -gap else gap),y=plan.y+row*2.35+rank*0.85,z=plan.z-0.8})
+    if not u or u<0 or u>1 or v<0 or v>1 then
+        s.layout=nil
+        Roster.note(field,"View lost - finish with 1 / 2")
+        return
+    end
+    s.click={side=side,u=u,v=v,w=s.viewportWidth,h=s.viewportHeight,screen=s.screen}
+    plan.pending=true
+    plan.tries+=1
+end
+
 local function commands(s)
+    local small,full,large=pressed(0x34),pressed(0x35),pressed(0x36)
     local reset=pressed(0x08) -- Backspace
     local fight=pressed(0x20) -- Space
     if reset or field.cleaning then
         if reset then Roster.reset(field) end
+        s.layout=nil
         s.spawn,s.pickLeft,s.click,s.dragU,s.ping=nil,nil,nil,nil,0
         Terrain.clear(terrain)
+        return
+    end
+    if not s.layout and (small or full or large) then stage(s,if large then 10 elseif full then 5 else 3) end
+    if s.layout then
+        s.pickLeft,s.click,s.dragU,s.spawn=nil,nil,nil,nil
+        placeNext(s)
         return
     end
     if fight then
@@ -465,6 +581,7 @@ local function tick(dt)
     clicks(s)
     commands(s)
     if pressed(0x2E) then -- Delete
+        s.layout=nil
         s.click, s.ping = nil, 0
         Terrain.clear(terrain)
     end

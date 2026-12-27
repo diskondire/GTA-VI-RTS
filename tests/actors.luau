@@ -82,6 +82,9 @@ ped("ENTITY::IS_ENTITY_DEAD","h->b",function(a) return a.hp<=0 end)
 ped("ENTITY::GET_ENTITY_MODEL","h->u64",function(a) return a.model end)
 ped("ENTITY::GET_ENTITY_COORDS","h,b->v3",function(a) return a.x,a.y,a.z end)
 ped("ENTITY::GET_ENTITY_HEALTH","h->i32",function(a) return a.hp end)
+ped("PED::IS_PED_FATALLY_INJURED","h->b",function(a) return a.fatal==true end)
+ped("PED::IS_PED_INCAPACITATED","h->b",function(a) return a.down==true end)
+ped("PED::IS_PED_FLEEING","h->b",function() return false end)
 ped("ENTITY::GET_ENTITY_MAX_HEALTH","h,b->i32",function() return 150 end)
 ped("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",function(a) return a.mission end)
 ped("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",function(a) return a.owned end)
@@ -120,12 +123,19 @@ setter("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",function(a,alpha) a.alpha=alpha en
 setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return not fake.float end)
 setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->")
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->")
+setter("PED::SET_PED_FLEE_ATTRIBUTES","h,i32,b->")
+setter("PED::SET_PED_KEEP_TASK","h,b->")
+setter("PED::SET_PED_CONFIG_FLAG","h,i32,b->")
+ped("PED::IS_PED_SHOOTING","h->b",function(a) return false end)
+ped("WEAPON::GET_CURRENT_PED_WEAPON","h,buf,i32,b->b",function(a,b)
+    buffer.writeu32(b,0,if fake.noDraw then 0x5595784F else a.gun)
+    return true
+end)
 setter("WEAPON::SET_ALLOW_ANY_WEAPON_DROP","h,b->")
 setter("WEAPON::SET_PED_DROPS_WEAPONS_WHEN_DEAD","h,i32,b->")
-setter("VISE::_GIVE_ITEM_TO_PED","h,u32,i32->i32",function(a,key,count)
-    assert(key==0x5875B5DC and count==1)
-    a.gun=key
-    return 1
+setter("WEAPON::_GIVE_WEAPON_COLLECTION_TO_PED","h,u32,u32->",function(a,key,reason)
+    assert(key==0xADBC0C67 and reason==0x066532DD)
+    a.gun=0x5875B5DC
 end)
 ped("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",function(a,key) return a.gun==key and not fake.delayGun end)
 setter("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",function(a) a.equipped=true end)
@@ -142,7 +152,8 @@ setter("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",function(a,b)
     fake.moves+=1
 end)
 ped("TASK::GET_NAVMESH_ROUTE_RESULT","h->u32",function() return fake.route or 1 end)
-setter("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",function(a,h)
+setter("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",function(a,h,flags,response,duration,last)
+    assert(flags==0 and response==0 and duration==12000 and last==0)
     local enemy=actor(h)
     if a.hp<=0 or enemy.hp<=0 or not enemy.owned or a.group==enemy.group or not a.equipped
         or fake.relations[a.group*1000+enemy.group]~=5 then unexpected=true end

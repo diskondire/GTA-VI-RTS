@@ -43,9 +43,11 @@ local function expected(u,v)
     local c,s=math.cos(pitch),math.sin(pitch)
     local half=math.tan(math.rad(world.fov/2))*(if world.horizontal then h/w else 1)
     local right,up=(u-0.5-world.offset)*2*half*w/h,(0.5-v)*2*half
-    local depth=(world.z + world.slope*camera.x-camera.z)/(s+c*up-world.slope*right)
-    local x=camera.x+right*depth
-    return x,camera.y+(c-s*up)*depth,world.z+world.slope*x
+    local a,b=math.cos(world.yaw),math.sin(world.yaw)
+    local dx,dy=a*right-b*(c-s*up),b*right+a*(c-s*up)
+    local depth=(world.z + world.slope*camera.x-camera.z)/(s+c*up-world.slope*dx)
+    local x=camera.x+dx*depth
+    return x,camera.y+dy*depth,world.z+world.slope*x
 end
 local saved=camera
 local count,maxMetres,maxPixels=0,0,0
@@ -87,6 +89,95 @@ print(string.format("PASS %d synthetic terrain picks, maximum error %.5f m / %.4
 camera=saved
 w,h=1920,1080
 world.z,world.slope,world.fov,world.offset,world.horizontal,world.floatInputs=5,0,50,0,false,false
+
+do
+    local function hold(key,n)
+        keys[key]=true
+        for _=1,n do frame(0.1) end
+        keys[key]=false
+    end
+    local function checkRay(x,y,z)
+        local p=world.result
+        assert((p.x-x)^2+(p.y-y)^2+(p.z-z)^2<0.03^2,"rotated ray missed expected ground")
+    end
+    local function checkScreen(x,y)
+        marked()
+        assert((world.marker.x-x)^2+(world.marker.y-y)^2<1,"rotated marker missed displayed cursor")
+    end
+    local function pick()
+        local x,y,z=expected(cx/w,cy/h)
+        tap(2)
+        checkRay(x,y,z)
+        checkScreen(cx,cy)
+    end
+    local function centered()
+        local x,y,z=expected(0.5,0.5)
+        assert((x-10)^2+(y-20)^2+(z-5)^2<0.01^2,"orbit or zoom shifted the aim point")
+    end
+    hold(0x51,10) -- Q
+    assert(math.sin(world.yaw)>0.98,"Q should face west after about a second")
+    centered()
+    local function panCheck(key,x,y)
+        local ox,oy=camera.x,camera.y
+        hold(key,1)
+        local dx,dy=camera.x-ox,camera.y-oy
+        assert(dx*x+dy*y>0 and math.abs(dx*y-dy*x)<0.001,"pan lost the displayed heading")
+    end
+    local a,b=math.cos(world.yaw),math.sin(world.yaw)
+    panCheck(0x57,-b,a) -- W
+    panCheck(0x53,b,-a) -- S
+    panCheck(0x44,a,b) -- D
+    panCheck(0x41,-a,-b) -- A
+    centered()
+    hold(0x45,4) -- E
+    assert(math.cos(world.yaw)>0.25 and math.sin(world.yaw)>0.25,"E should reverse Q")
+    hold(0x46,3) -- F
+    assert(world.pitch>math.rad(-72) and world.pitch<0,"F should tilt toward the horizon")
+    centered()
+    axes[U]={0.84,-0.53} frame(0.1) axes[U]=nil
+    assert(cx>w/2+40 and cy<h/2-30)
+    world.slope,world.z=0.08,4.2 -- plane passes through the orbit centre
+    pick()
+    local px,py,pz=expected(cx/w,cy/h)
+    local initialPitch=world.pitch
+    world.delay=2
+    keys[2]=true renderOnly() keys[2]=false renderOnly()
+    keys[0x51],keys[0x52]=true,true -- move on the very tick that submits the ray
+    frame(0.1)
+    keys[0x51],keys[0x52]=false,false
+    assert(world.pitch<initialPitch,"R should tilt toward overhead")
+    checkRay(px,py,pz)
+    for _=1,3 do frame() end
+    marked()
+    local mx,my,mz=expected(world.marker.x/w,world.marker.y/h)
+    assert((mx-px)^2+(my-py)^2+(mz-pz)^2<0.03^2,"delayed pick drifted during orbit")
+    world.delay=0
+    pick()
+    world.slope,world.z=0,5
+    tap(HOME)
+    assert(world.yaw==0 and world.pitch==math.rad(-72) and camera.z==39 and cx==w/2 and cy==h/2)
+    centered()
+    print("PASS Q/E orbit, R/F tilt, camera-relative WASD, sloped off-centre picks and delayed reprojection")
+
+    hold(0x21,20)
+    assert(camera.z==21,"Page Up should stop 16 m above origin")
+    hold(0x5A,10) -- Z
+    local closeZ=camera.z
+    assert(closeZ>5 and closeZ<21,"Z should move closer than Page Up")
+    hold(0x45,3)
+    centered()
+    axes[U]={-0.6,0.75} frame(0.1) axes[U]=nil
+    assert(cx<w/2-40 and cy>h/2+30)
+    pick()
+    hold(0x58,3) -- X
+    assert(camera.z>closeZ,"X should increase camera distance")
+    centered()
+    pick()
+    tap(HOME) tap(0x2E)
+    assert(world.yaw==0 and world.pitch==math.rad(-72) and camera.z==39)
+    centered()
+    print("PASS Page Up floor, Z/X close zoom, rotated near-ground picks and Home recovery")
+end
 
 world.delay=5
 starts=world.starts

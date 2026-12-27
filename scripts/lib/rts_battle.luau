@@ -157,25 +157,66 @@ local function observe(r,u)
         return
     end
     assert(exists==true,"Unit existence unknown")
+    local before=u.hp
     u.hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
+    if before and u.hp<before and not u.damaged then
+        vise.log(string.format("[RTS Units] Hit #%d HP %d -> %d",u.id,before,u.hp))
+        u.damaged=true
+    end
     if u.hp<=0 or call("ENTITY::IS_ENTITY_DEAD","h->b",h) then
         u.dead,u.selected=true,false
         R.note(r,"Fallen #"..u.id)
         return
     end
+    -- Wounded peds can stop fighting long before the engine reports death.
+    -- Use the game's state. Keep the handle for reset and never apply damage.
+    if u.hp<u.maxHp and r.now>=(u.checkInjury or 0) then
+        u.checkInjury=r.now+0.5
+        local fatal=call("PED::IS_PED_FATALLY_INJURED","h->b",h)
+        local down=call("PED::IS_PED_INCAPACITATED","h->b",h)
+        if fatal or down then
+            u.outSince=u.outSince or r.now
+            if fatal or r.now-u.outSince>=0.8 then
+                u.dead,u.selected,u.incapacitated=true,false,true
+                R.note(r,"Incapacitated #"..u.id)
+                return
+            end
+        else
+            u.outSince=nil
+        end
+    end
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert(math.abs(x)<100000 and math.abs(y)<100000 and math.abs(z)<100000,"Bad unit coordinates")
     u.pos={x=x,y=y,z=z}
+    if r.center and I.distance2(u.pos,r.center)>45^2 then
+        R.reset(r)
+        R.note(r,"Reset - unit left field #"..u.id)
+        return
+    end
     if r.now>=(u.audit or 0) then
-        assert(I.identity(u)=="owned","Unit identity changed #"..u.id)
+        local state,why=I.identity(u)
+        assert(state=="owned","Unit identity changed #"..u.id.." "..tostring(why or state))
         u.audit=r.now+1
+    end
+    if u.target and alive(u.target) then
+        if not u.shot and r.now>=(u.sampleShot or 0) then
+            u.sampleShot=r.now+0.34
+            if call("PED::IS_PED_SHOOTING","h->b",h) then
+                u.shot=true
+                vise.log("[RTS Units] Firing #"..u.id.." side "..u.side)
+            end
+        end
     end
     if u.target and alive(u.target) and r.now>=u.checkCombat then
         u.checkCombat=r.now+3
         if call("PED::IS_PED_IN_COMBAT","h,h->b",h,u.target.handle)==false then
             if I.live(u) and I.live(u.target) then
+                u.retries=(u.retries or 0)+1
                 I.attack(u,u.target,r.now)
-                vise.log("[RTS Units] Combat retry #"..u.id.." -> #"..u.target.id)
+                if u.retries==1 or u.retries==3 then
+                    vise.log(string.format("[RTS Units] Combat retry #%d (%d HP) -> #%d (%d HP) flee=%s gun=%s",
+                        u.id,u.hp,u.target.id,u.target.hp,tostring(call("PED::IS_PED_FLEEING","h->b",h)),tostring(I.drawn(u))))
+                end
             end
         end
     end
@@ -203,7 +244,13 @@ local function auto(r)
                 if d<distance and valid(v) then target,distance=v,d end
             end
         end
-        if target and valid(u) then I.attack(u,target,r.now) end
+        if target and valid(u) then
+            if u.target and u.target~=target then
+                vise.log("[RTS Units] Retarget #"..u.id.." -> #"..target.id)
+            end
+            u.retries=0
+            I.attack(u,target,r.now)
+        end
     end
 end
 
@@ -220,6 +267,7 @@ function Battle.tick(r,project,moved)
         local refresh=not u.pos or (budget>0 and r.now>=u.nextRead)
         if refresh then
             observe(r,u)
+            if r.cleaning then return end
             u.nextRead=r.now+0.1
             r.cursor=index
             budget-=1
@@ -239,9 +287,9 @@ end
 function Battle.draw(r,mode,row,w,h,ui)
     local blue,red,selected=counts(r)
     local label=if mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
-    row(8,"1 Blue   2 Red   3 Select   Space Fight/Stop",true)
+    row(8,"1 Blue  2 Red  3 Select   4 3v3  5 5v5  6 10v10",true)
     row(9,string.format("%s   Blue %d   Red %d   Selected %d",label,blue,red,selected))
-    row(10,(if r.fighting then "LIVE" else "Setup").."  Backspace reset  |  "..r.status,true)
+    row(10,(if r.fighting then "LIVE" else "Setup").."  Space battle  BS reset  "..r.status,true)
     local screen={}
     if r.cleaning then return screen end
     for _,u in r.units do

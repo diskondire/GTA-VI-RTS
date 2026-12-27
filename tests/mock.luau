@@ -34,6 +34,7 @@ local function mock(name, sig, ...)
         if refusal then return 0 end
         assert(sig == "u32,v3,v3,f32,b,i32->i32" and e == math.rad(-72) and k == 2)
         creates += 1
+        world.pitch,world.yaw=e,g
         camera = {x=b,y=c,z=d}
         return cameraId
     end
@@ -41,6 +42,11 @@ local function mock(name, sig, ...)
     if name == "CAMERA::IS_CAM_RENDERING" then return rendering == a end
     if name == "CAMERA::SET_CAM_ACTIVE" then assert(a == cameraId) return end
     if name == "CAMERA::SET_CAM_COORD" then camera = {x=b,y=c,z=d} return end
+    if name == "CAMERA::SET_CAM_ROT" then
+        assert(sig=="i32,v3,i32,b->" and a==cameraId and c==0 and e==2 and f==false)
+        world.pitch,world.yaw=b,d
+        return
+    end
     if name == "CAMERA::RENDER_SCRIPT_CAMS" then
         if not a then offCalls += 1 end
         if not a and ignoreRestore then return end

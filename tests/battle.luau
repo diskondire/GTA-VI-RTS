@@ -173,3 +173,32 @@ print(string.format("INFO exploratory 10v10 steady actor calls %.2f/tick at 60 H
     (fake.unitsCalls-cost)/120))
 tap(END) stopped() empty()
 print("PASS exploratory 10v10 dispatch and exit cleanup (offline only)")
+
+tap(F2) setup(1) tap(FIGHT)
+actor(handle(fake.issued)).x=58
+frames(6) empty() tap(END) stopped()
+print("PASS escaping infantry triggers owned-only reset within the streaming area")
+
+tap(F2) setup(1) tap(FIGHT)
+local casualty=actor(handle(fake.issued))
+casualty.hp,casualty.down=48,true
+frames(3) assert(#icons==2)
+frames(15) assert(#icons==1 and rows[11]:find("Blue wins"))
+tap(RESET) frames(3) empty() tap(END) stopped()
+print("PASS sustained native incapacitation ends combat and retains wounded for cleanup")
+
+tap(F2) tap(0x34) frames(90)
+assert(#icons==6 and rows[11]:find("Squads ready"),rows[11])
+tap(FIGHT) assert(rows[11]:find("3v3"))
+tap(RESET) frames(3) empty()
+tap(0x35) frames(130)
+assert(#icons==10 and rows[11]:find("Squads ready"),rows[11])
+tap(FIGHT) assert(rows[11]:find("5v5"))
+tap(RESET) frames(3) empty()
+tap(0x36) frames(260)
+assert(#icons==20 and rows[11]:find("Squads ready"),rows[11])
+tap(RESET) frames(3) empty()
+fake.occupied=2 tap(0x35) frames(40) fake.occupied=nil
+assert(rows[11]:find("Blocked"),rows[11]) empty()
+tap(0x35) frames(10) tap(RESET) frames(12) empty() tap(END) stopped()
+print("PASS 3v3 and 5v5 placement shortcuts, occupied slots, cancellation and reset")

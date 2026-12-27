@@ -137,6 +137,8 @@ function Infantry.live(u)
 end
 
 function Infantry.hold(u)
+    call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",u.handle,true)
+    call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,false)
     call("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",u.handle,false,false)
     call("TASK::TASK_STAND_STILL","h,i32->",u.handle,-1)
     u.move,u.target = nil,nil
@@ -172,22 +174,22 @@ function Infantry.prepare(u,group,point)
     assert(call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false),"Grounding failed")
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert((x-point.x)^2+(y-point.y)^2<=2^2 and math.abs(z-point.z)<=1.8,"Spawn drift")
-    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,6,true)
-    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,7,true)
-    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,8,false)
-    call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,115,false)
+    call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,7,true)
+    call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,50,false)
+    call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,197,false)
     call("WEAPON::SET_ALLOW_ANY_WEAPON_DROP","h,b->",h,false)
     call("WEAPON::SET_PED_DROPS_WEAPONS_WHEN_DEAD","h,i32,b->",h,1,true)
     Infantry.hold(u)
     u.maxHp = call("ENTITY::GET_ENTITY_MAX_HEALTH","h,b->i32",h,false)
-    assert(call("VISE::_GIVE_ITEM_TO_PED","h,u32,i32->i32",h,pistol,1)==1,"K17 request refused")
+    call("WEAPON::_GIVE_WEAPON_COLLECTION_TO_PED","h,u32,u32->",h,0xADBC0C67,0x066532DD)
 end
 
 function Infantry.arm(u)
     local h = u.handle
     if not call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",h,pistol,0,false) then return false end
     assert(Infantry.live(u),"Ownership lost during equipment")
-    call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,pistol,true,0,false,false,0)
+    call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,pistol,true,0,false,false,4)
     local ammo = call("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",h,pistol)
     if ammo == 0 then ammo = call("WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON","u32->u32",pistol) end
     assert(ammo and ammo~=0,"Missing K17 ammo type")
@@ -212,8 +214,19 @@ function Infantry.move(u,p,now)
     u.move={point=p,anchor=u.pos,start=now,changed=now}
 end
 
+-- Inventory ownership and a full magazine do not mean the area permits guns.
+function Infantry.drawn(u)
+    local gun=buffer.create(8)
+    return call("WEAPON::GET_CURRENT_PED_WEAPON","h,buf,i32,b->b",u.handle,gun,0,false)
+        and buffer.readu32(gun,0)==pistol
+end
+
 function Infantry.attack(u,enemy,now)
-    call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,enemy.handle,0,16,-1,0)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,7,true)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,8,false)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,43,true)
+    call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,enemy.handle,0,0,12000,0)
+    call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,true)
     u.move,u.target=nil,enemy
     u.checkCombat=now+3
 end
