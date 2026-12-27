@@ -376,13 +376,13 @@ do
     tap(0x48)
     click(146,743) frames(10)
     assert(fake.focus and fake.focus.y>4600 and has("SET FIELD"))
-    click(90,862) frames(4)
+    click(90,922) frames(4)
     assert(table.concat(rows):find("Location pinned"))
     click(1740,752) frames(3)
     assert(has("SCOUT") and math.abs(camera.x+5584.05)<0.1)
     tap(HOME) frames(2)
     assert(not fake.focus and camera.x==10)
-    click(215,862) frames(8)
+    click(215,922) frames(8)
     assert(fake.focus and fake.focus.y>4600)
     tap(HOME) frames(2)
     fake.loaded=nil fake.ground=nil
@@ -400,9 +400,29 @@ do
     click(1830,318) frames(140)
     assert(has("EDIT") and has("05"))
     local cost=kit.n
+    keys[0x10]=true tap(0x43) keys[0x10]=nil
+    local orbitX=camera.x
+    frames(6) assert(math.abs(camera.x-orbitX)>0.05 and camera.z<39 and has("FOLLOW CAM"))
+    keys[0x10]=true tap(0x48) keys[0x10]=nil frames(2)
+    assert(not has("CREATE") and kit.n<120,kit.n)
+    local issued=fake.issued
+    tap(1) tap(2) frames(6) assert(not world.marker and fake.issued==issued)
+    keys[0x10]=true tap(0x48) keys[0x10]=nil frames(2) assert(has("CREATE"))
+    tap(HOME) frames(4)
+    assert(camera.z==39 and camera.x==10)
     click(110,117) frames(20)
     assert(table.concat(rows):find("05 SELECTED"))
     print("INFO default 5v5 sprites "..cost.." / selected "..kit.n)
+    click(113,751) frames(8)
+    local trackX=camera.x
+    frames(16)
+    assert(trackX<10 and math.abs(camera.x-trackX)<0.8,"squad tracking did not converge")
+    keys[0x44]=true frames(5) keys[0x44]=nil
+    local held=camera.x
+    frames(5)
+    assert(camera.x==held,"pan must cancel tracking")
+    tap(HOME) frames(2)
+    print("PASS cinematic orbit, clean view mouse suppression, selected follow, WASD and Home release")
     click(1750,530) frames(3)
     assert(has("HOLD"))
     click(1750,530) frames(18)
@@ -416,7 +436,7 @@ do
     assert(table.concat(rows):find("20 SELECTED"))
     assert(kit.n<=340,kit.n)
     print("INFO default selected 20v20 sprites "..kit.n)
-    tap(0x56)
+    keys[0x10]=true tap(0x48) keys[0x10]=nil
     assert(not has("CREATE"))
     click(960,1030)
     assert(has("CREATE"))

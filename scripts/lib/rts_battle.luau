@@ -207,11 +207,15 @@ local function observe(r,u)
         u.checkInjury=r.now+0.5
         local fatal=call("PED::IS_PED_FATALLY_INJURED","h->b",h)
         local down=call("PED::IS_PED_INCAPACITATED","h->b",h)
-        if fatal or down then
+        -- 1.0.2.1 can keep a wounded unit at 10 HP while the first two
+        -- predicates are false. The additional game state distinguishes it
+        -- from an armed, still active soldier with the same health.
+        local wounded=not fatal and not down and call("PED::_IS_INCAPACITATED","h->b",h)
+        if fatal or down or wounded then
             u.outSince=u.outSince or r.now
             if fatal or r.now-u.outSince>=0.8 then
                 u.dead,u.selected,u.incapacitated=true,false,true
-                R.note(r,"Incapacitated #"..u.id)
+                R.note(r,"Incapacitated #"..u.id..(if wounded then " (injury)" else ""))
                 return
             end
         else
@@ -310,7 +314,7 @@ function Battle.tick(r,project,moved)
             r.cursor=index
             budget-=1
         end
-        if alive(u) and (moved or refresh) then
+        if project and alive(u) and (moved or refresh) then
             local ok,x,y=pcall(project,u.pos)
             if ok and x and x>=0 and x<=1 and y>=0 and y<=1 then
                 u.x,u.y=x,y
@@ -322,14 +326,30 @@ function Battle.tick(r,project,moved)
     if r.fighting then auto(r) end
 end
 
-function Battle.draw(r,mode,row,w,h,ui,diagnostics)
+-- Reuse the observed unit positions for the camera. No extra actor queries.
+-- Prioritize an explicit selection over the midpoint of the whole fight.
+function Battle.center(r)
+    local x,y,z,count,selected=0,0,0,0,false
+    for _,u in r.units do
+        if not alive(u) then continue end
+        if u.selected and not selected then x,y,z,count,selected=0,0,0,0,true end
+        if selected and not u.selected then continue end
+        x+=u.pos.x
+        y+=u.pos.y
+        z+=u.pos.z
+        count+=1
+    end
+    if count>0 then return x/count,y/count,z/count,selected end
+end
+
+function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
     local blue,red,selected=counts(r)
     local label=if mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
     row(8,"1 Blue  2 Red  3 Select   4 3v3  5 5v5  6 10v10",true)
     row(9,string.format("%s   Blue %d   Red %d   Selected %d",label,blue,red,selected))
     row(10,(if r.fighting then "LIVE" else "Setup").."  Space battle  BS reset  "..r.status,true)
     local screen={}
-    if r.cleaning then return screen,blue,red,selected end
+    if clean or r.cleaning then return screen,blue,red,selected end
     local budget=if ui.budget then ui.budget() else math.huge
     local population=blue+red
     local detail=population<=math.floor(budget/3)

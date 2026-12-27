@@ -28,6 +28,7 @@ local function hint(s,r,terrain,n)
         if r.noticeUntil and r.now<r.noticeUntil then return r.status,amber end
         return s.mapMessage,if s.collision then mint else amber
     end
+    if s.tracking then return "SHIFT H   CLEAN VIEW    WASD   FREE",mint end
     if r.search then return "SCANNING FOR UNLOCKED DOORS",amber end
     if r.cleaning then return r.status,amber end
     if s.layout then return string.format("DEPLOYING     %02d / %02d",#r.units,s.layout.n*2),mint end
@@ -132,7 +133,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
     box(mid-2,112,2,18,line)
     label(string.format("%02d M",math.floor(s.height+0.5)),mid+54,112,17,dim,1,true)
     for _,van in r.vehicles do
-        if not van.ready or not van.u then continue end
+        if (s.tracking and s.hide) or not van.ready or not van.u then continue end
         local px,py=van.u*mid*2,van.v*bottom
         local key=if van.side==1 then "car1" else "car2"
         if not ui.badge or not ui.badge(key,px*scale,py*scale,52*scale) then
@@ -151,7 +152,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         label(string.format("%s    %.2f KM",if s.scout then "SCOUT" else "FIELD",km),mid,147,15,mint,1,true)
     end
     local d=r.door
-    if d and d.u then
+    if d and d.u and not (s.tracking and s.hide) then
         local px,py=d.u*mid*2,d.v*bottom
         box(px-18,py-18,36,36,ink,0.94)
         if not ui.badge or not ui.badge("building",px*scale,py*scale,29*scale,{255,195,80,1}) then
@@ -170,7 +171,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         button(2,x+122,128,114,"2","RED",red,s.spawn==2,r.fighting)
         button(3,x,188,236,"3","SELECT",mint,not s.spawn)
         label("MATCH",x+6,269,15,dim,0,true)
-        local locked=#r.units>0 or s.layout
+        local locked=#r.units>0 or s.layout or s.scout or #r.vehicles>0
         button(4,x,298,114,"4","3v3",mint,false,locked)
         button(5,x+122,298,114,"5","5v5",mint,false,locked)
         button(6,x,358,114,"6","10v10",mint,false,locked)
@@ -183,7 +184,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         button(19,x,641,236,"G",if r.search then "CANCEL" elseif d then "ENTER" else "FIND DOOR",amber,d~=nil,r.fighting)
         button(20,x,722,236,"N",if s.scout then "SET FIELD" else "SCOUT",mint,s.scout,#r.units>0)
         button(21,x,782,236,"O","WAYPOINT",mint,false,#r.units>0)
-        button(9,x,842,236,"V","HIDE UI",dim)
+        button(9,x,842,236,"SHIFT H","HIDE UI",dim)
 
         hit(right,916,260,111,0)
         box(right,916,260,111,ink,0.88)
@@ -266,16 +267,20 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         button(16,left+12,y,236,"H",if s.help then (if #r.units>0 then "ROSTER" else "CAMERA") else "HELP",dim)
         if #r.units==0 and #r.vehicles==0 and not s.layout and not r.cleaning and s.sites then
             local top=y+78
-            hit(left,top,260,310,0)
-            box(left,top,260,310,ink,0.86)
+            hit(left,top,260,370,0)
+            box(left,top,260,370,ink,0.86)
             box(left,top,260,3,mint)
             label("LOCATIONS",left+17,top+15,17,mint,0,true)
             for i,site in s.sites do
                 local active=(s.x+s.east-site.x)^2+(s.y+s.north-site.y)^2<4
                 button(24+i,left+12,top+48+60*(i-1),236,"0"..i,site.name,dim,active)
             end
-            button(28,left+12,top+235,114,"+","PIN",mint)
-            button(29,left+134,top+235,114,">","GO",mint,false,not s.pin)
+            button(29,left+12,top+295,114,"+","PIN",mint)
+            button(30,left+134,top+295,114,">","GO",mint,false,not s.pin)
+        end
+        if #r.units>0 then
+            button(31,left+12,y+66,236,"SHIFT C","FOLLOW CAM",mint,s.tracking,s.layout~=nil)
+            y+=64
         end
         if #r.vehicles>0 then button(24,left+12,y+72,236,"U","UNLOAD",amber) end
     end
@@ -284,7 +289,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
     if s.hide then
         hit(mid-90,bottom-65,180,42,9)
         box(mid-90,bottom-65,180,42,ink,0.78)
-        label("V   EDITOR",mid,bottom-54,17,white,1,true)
+        label("SHIFT H   EDITOR",mid,bottom-54,17,white,1,true)
     else
         hit(mid-length/2,bottom-76,length,48,0)
         box(mid-length/2,bottom-76,length,48,ink,0.91)

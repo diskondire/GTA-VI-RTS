@@ -51,6 +51,7 @@ local function expected(u,v)
 end
 local saved=camera
 local count,maxMetres,maxPixels=0,0,0
+local worstMarker=0
 local t=Terrain.new(world.pitch)
 world.floatInputs=true
 for _,size in {{1280,960},{1920,1080},{3440,1440},{5120,1440}} do
@@ -64,10 +65,17 @@ for _,size in {{1280,960},{1920,1080},{3440,1440},{5120,1440}} do
                 camera={x=1890.25,y=-3240.5,z=height+12}
                 for _,slope in {-0.12,0,0.12} do
                     world.slope=slope
+                    local batch=assert(Terrain.batch(t,w,h),"no frame projection")
                     world.z=12-slope*camera.x
                     for _,u in {0.09,0.3,0.5,0.78,0.91} do
                         for _,v in {0.12,0.5,0.88} do
                             local x,y,z=expected(u,v)
+                            local p={x=x,y=y,z=z-0.8}
+                            local mu,mv=Terrain.unit(t,p)
+                            local before=calls
+                            local bu,bv=batch(p)
+                            assert(calls==before,"unexpected per-marker native call")
+                            worstMarker=math.max(worstMarker,math.sqrt(((mu-bu)*w)^2+((mv-bv)*h)^2))
                             Terrain.tick(t,player,{u=u,v=v,w=w,h=h},1/60)
                             assert(not t.point and t.probe, t.status)
                             Terrain.tick(t,player,nil,1/60)
@@ -86,6 +94,47 @@ for _,size in {{1280,960},{1920,1080},{3440,1440},{5120,1440}} do
 end
 assert(count==3240 and maxMetres<0.03 and maxPixels<1, tostring(maxMetres).."m "..maxPixels.."px")
 print(string.format("PASS %d synthetic terrain picks, maximum error %.5f m / %.4f px",count,maxMetres,maxPixels))
+assert(worstMarker<1.5,worstMarker)
+world.warp=true assert(not Terrain.batch(t,w,h)) world.warp=false
+world.blind=true assert(not Terrain.batch(t,w,h)) world.blind=false
+print(string.format("PASS %d calibrated unit projections, maximum %.4f px, distortion fallback",count,worstMarker))
+
+do
+    local oldPitch=world.pitch
+    local comparisons=0
+    local worst=0
+    w,h=2560,1440
+    world.horizontal=false world.fov=50 world.offset=0
+    for _,degrees in {-88,-72,-45,-20} do
+        world.pitch=math.rad(degrees)
+        for yaw=0,345,15 do
+            world.yaw=math.rad(yaw)
+            camera={x=-9064.2,y=9764.03,z=26}
+            t.pitch,t.yaw=world.pitch,world.yaw
+            local before=calls
+            local batch=assert(Terrain.batch(t,w,h))
+            assert(calls-before==6,"batch cost changed")
+            local s,c=math.sin(t.pitch),math.cos(t.pitch)
+            local a,b=math.cos(t.yaw),math.sin(t.yaw)
+            for i=1,80 do
+                local d=10+i/2
+                local dx=(i%10-4.5)*d*0.157
+                local up=(math.floor((i-1)/10)-3.5)*d*0.117
+                local f=d*c-up*s
+                local p={x=camera.x-f*b+dx*a,y=camera.y+f*a+dx*b,z=camera.z+d*s+up*c-0.8}
+                local x,y=Terrain.unit(t,p)
+                local u,v=batch(p)
+                assert(x and u)
+                worst=math.max(worst,math.sqrt(((u-x)*w)^2+((v-y)*h)^2))
+                comparisons+=1
+            end
+        end
+    end
+    assert(worst<2,worst)
+    world.pitch,world.yaw=oldPitch,0
+    t.pitch,t.yaw=oldPitch,0
+    print(string.format("PASS %d rotating 80-unit marker checks, maximum %.4f px, 6 bridge calls per frame",comparisons,worst))
+end
 camera=saved
 w,h=1920,1080
 world.z,world.slope,world.fov,world.offset,world.horizontal,world.floatInputs=5,0,50,0,false,false

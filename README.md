@@ -6,7 +6,9 @@ Single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Find a b
 
 Stand on foot well away from traffic and other characters. Press **F2**. Put the center of the view over open ground. Press **5** to place five per side. Wait for **Squads ready** and press **Space**. Backspace clears the field. End returns to gameplay.
 
-Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. For a remote start, click **North Field** in Locations, wait for **Ready**, then press **N** to use the site. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
+Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. For a remote start, click **Meadow** in Locations, wait for **Ready**, then press **N** to use the site. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
+
+**Watch a large battle.** On an empty field, click **Meadow**, wait for **Ready** and press **N**. Press **9** once and let both counters reach 40. Press **Space**, then **Shift+C** for the orbit and **Shift+H** for an unobstructed view with the score. Repeat **Shift+H** to see unit markers again. WASD releases the tracking camera.
 
 ## Editor
 
@@ -23,14 +25,14 @@ Near the Starlet Motel starting position, Home followed by a preset uses the law
 | Space | Fight / hold / resume |
 | Backspace | Remove script-owned armies including casualties and pending spawns |
 | Delete | Clear the marked door and terrain clicks and stop staging. Already issued orders continue |
-| V / H / B | Toggle editor panels / help / legacy diagnostics |
+| Shift+H / H / B | Toggle editor panels / switch help or roster / legacy diagnostics |
 | F2 / End | Toggle RTS / exit and recover |
 
 Use the top number row. The score counts active fighters. Abilities, paths and damage come from the game. Manual placement has no fixed faction cap. VISE requests, available space and game performance still limit what can spawn. Each placement checks terrain, ownership and equipment. If a slot stays blocked, reposition and place the remaining units manually. Never force a reset by unloading a busy script.
 
 ## Finding a battlefield
 
-With an empty field, press **N** and fly with **WASD**. Hold **Shift** to cover long distances. **O** jumps the view to an existing in-game map waypoint. The **Locations** panel also has three shortcuts. None of these moves the player. Wait for stable ground, then press **N** again to anchor the field. The distance under the compass is measured from the player’s starting position.
+With an empty field, press **N** and fly with **WASD**. Hold **Shift** to cover long distances. **O** jumps the view to an existing in-game map waypoint. The **Locations** panel offers West Lawn for infantry, North Field for the shuttle road, Motel for the office door and Meadow for large battles. None of these moves the player. Wait for stable ground, then press **N** again to anchor the field. The distance under the compass is measured from the player’s starting position.
 
 **Pin** remembers the current scout point or deployed field center for the current F2 session. **Go** revisits it. **Home** on an empty field returns the streaming focus to the player. Reset existing units before changing sites. Streaming, local geometry, water, traffic, weapon restrictions and the navmesh all matter. A ready anchor cannot guarantee a valid spawn at every click.
 
@@ -49,6 +51,8 @@ With an empty field, press **N** and fly with **WASD**. Hold **Shift** to cover 
 | Middle drag | Orbit and tilt in AUTO |
 | Q and E / R and F | Rotate / tilt with keys |
 | C / Home | Frame selection or marker / reset view and recenter |
+| Shift+C | Follow selected troops, including passengers. With no selection, orbit the fight |
+| Shift+H during follow | Toggle the score-only view. Mouse orders are disabled while markers are hidden |
 | Page Up / Page Down | Original overhead zoom range of 16–60 m |
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | M / T / Y / minus and equals | Input source / timing / invert Y / adjust gain |

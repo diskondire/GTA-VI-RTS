@@ -7,6 +7,7 @@ Scout.sites={
     {name="WEST LAWN",x=-5393.4,y=3493.4,z=66.8},
     {name="NORTH FIELD",x=-5584.05,y=4623.88,z=7.39},
     {name="MOTEL",x=-5334.55,y=3499.60,z=66.6},
+    {name="MEADOW",x=-1948.56,y=1493.6,z=5.7},
 }
 function Scout.pin(s)
     local p=if s.scout then s.collision else s
@@ -78,6 +79,14 @@ local function ground(x,y)
     return h,buffer.readf32(n,8)
 end
 
+-- A streamed river bed passes the ground and collision checks as well.
+-- Use the same water probe before showing Ready and at the final click.
+local function submerged(x,y,h)
+    local water=buffer.create(16)
+    return call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",x,y,math.max(0,h+0.9)+40,water)
+        and buffer.readf32(water,0)>=h-0.05
+end
+
 function Scout.update(s)
     if not s.scout or s.age<s.nextFocus then return end
     s.nextFocus=s.age+0.11
@@ -111,6 +120,10 @@ function Scout.update(s)
             s.mapMoved=true
         end
         if s.samples>=3 and s.age-start>=0.2 and nz>=0.71 then
+            if submerged(x,y,h) then
+                s.collision,s.mapMessage,s.nextFocus=nil,"WATER    MOVE TO LAND",s.age+0.45
+                return
+            end
             if not s.collision then
                 log(string.format("Ground %.2f %.2f %.2f after %.2fs",x,y,h,s.age-start))
             end
@@ -131,9 +144,7 @@ function Scout.anchor(s)
     if not p or (p.x-s.x-s.east)^2+(p.y-s.y-s.north)^2>0.6^2 or not free() then return false end
     local h,nz=ground(p.x,p.y)
     if not h or not (nz>=0.71) or math.abs(h+0.9-p.z)>0.5 or not call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z) then return false end
-    local water=buffer.create(16)
-    if call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",p.x,p.y,math.max(0,p.z)+40,water)
-        and buffer.readf32(water,0)>=h-0.05 then return false end
+    if submerged(p.x,p.y,h) then return false end
     s.x,s.y,s.z=p.x,p.y,p.z
     s.east,s.north,s.height,s.focusZ=0,0,34,nil
     s.pitch,s.yaw,s.scroll,s.mapMoved=math.rad(-72),0,0,true

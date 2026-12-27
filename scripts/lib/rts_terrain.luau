@@ -21,7 +21,7 @@ end
 -- Use the last displayed pitch and yaw with zero roll. Project three points on a
 -- plane perpendicular to the view. Invert their screen basis, including any
 -- viewport offset. This avoids assuming a vertical FOV or a 16:9 viewport.
-local function rayFor(t, click)
+local function projectionPlane(t)
     local x, y, z = call("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
     if not (finite(x) and finite(y) and finite(z)) then return nil end
     local c, s = math.cos(t.pitch), math.sin(t.pitch)
@@ -39,6 +39,12 @@ local function rayFor(t, click)
     local m11,m12,m21,m22 = ru-u, tu-u, rv-v, tv-v
     local det = m11*m22 - m12*m21
     if math.abs(det) < 1e-6 then return nil end
+    return x,y,z,c,s,a,b,depth,offset,u,v,m11,m12,m21,m22,det,basis
+end
+
+local function rayFor(t, click)
+    local x,y,z,c,s,a,b,depth,offset,u,v,m11,m12,m21,m22,det,basis=projectionPlane(t)
+    if not x then return nil end
     local du, dv = click.u-u, click.v-v
     local right = offset*(du*m22 - dv*m12)/det
     local up = offset*(dv*m11 - du*m21)/det
@@ -170,6 +176,33 @@ function Terrain.tick(t, ped, click, dt)
         vise.log("[RTS Terrain] " .. tostring(err))
     end
     if t.point~=prior then return t.point end
+end
+
+-- For a moving camera, project the whole roster from the same calibrated
+-- plane. Verify two points at different depths to catch rendered-camera
+-- lag, non-linear projection and FOV changes. Never use this for picking.
+function Terrain.batch(t,w,h)
+    local x,y,z,c,s,a,b,depth,offset,u,v,m11,m12,m21,m22,det=projectionPlane(t)
+    if not x then return end
+    local factor=depth/offset
+    local function marker(p)
+        local dx,dy,dz=p.x-x,p.y-y,p.z+0.8-z
+        local forward=dy*a-dx*b
+        local d=forward*c+dz*s
+        if d<0.2 then return end
+        local right=(dx*a+dy*b)*factor/d
+        local up=(dz*c-forward*s)*factor/d
+        local px,py=u+m11*right+m12*up,v+m21*right+m22*up
+        if px>=0 and px<=1 and py>=0 and py<=1 then return px,py end
+    end
+    local function matches(d,du,dv)
+        local r=offset*(du*m22-dv*m12)/det*d/depth
+        local up=offset*(dv*m11-du*m21)/det*d/depth
+        local f=d*c-up*s
+        local px,py=project(t,x+r*a-f*b,y+r*b+f*a,z+d*s+up*c)
+        return px and math.abs(px-u-du)*w<1 and math.abs(py-v-dv)*h<1
+    end
+    if matches(18,-0.31,0.24) and matches(62,0.27,-0.34) then return marker end
 end
 
 function Terrain.unit(t,p)

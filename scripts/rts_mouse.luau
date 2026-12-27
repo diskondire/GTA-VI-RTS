@@ -266,6 +266,31 @@ local function start()
     log("ON " .. sources[mode] .. (if ui==sprites then " | game sprites" else " | overlay") .. " | F2 or End to exit")
 end
 
+-- Shift+C follows the selection or slowly orbits a whole encounter. A pan,
+-- refocus or reset always gives the editor back direct control.
+local function follow(s,dt,toggle)
+    if toggle then
+        s.tracking=not s.tracking
+        if s.tracking then
+            s.height=math.min(s.height,if #field.units>=30 then 28 elseif #field.units>10 then 22 else 17)
+            if s.pitch<math.rad(-52) then s.pitch=math.rad(-36) end
+            s.mapMoved=true
+            s.spawn,s.scroll,s.button,s.dragU=nil,0,nil,nil
+        end
+        log(if s.tracking then "Follow enabled" else "Follow released")
+    end
+    if not s.tracking then return 0 end
+    local x,y,z,selected=Battle.center(field)
+    if not x then s.tracking=nil return 0 end
+    local t=1-math.exp(-(if selected then 5 else 2.1)*dt)
+    s.east+=(x-s.x-s.east)*t
+    s.north+=(y-s.y-s.north)*t
+    local from=s.focusZ or s.z
+    s.focusZ=from+(math.clamp(z+0.25,s.z-6,s.z+6)-from)*t
+    s.mapMoved=true
+    return if selected then 0 else dt*math.rad(5)
+end
+
 local function pan(s, dt)
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
     local zoom = axis(0x22, 0x21) -- PgDn/PgUp
@@ -273,8 +298,16 @@ local function pan(s, dt)
     local yaw=axis(0x51,0x45)*dt*math.pi/2-s.orbitX*0.0035
     local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
     s.orbitX,s.orbitY=0,0
-    local reset,focus=pressed(0x24),pressed(0x43) or s.focus
-    s.focus=nil
+    local reset,focus=pressed(0x24),pressed(0x43)
+    local toggle=(focus and down(0x10)) or s.toggleTrack
+    focus=(focus and not toggle) or s.focus
+    s.focus,s.toggleTrack=nil,nil
+    if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or #field.units==0 then
+        s.tracking=nil
+    elseif toggle or s.tracking then
+        local orbit=follow(s,dt,toggle)
+        if yaw==0 then yaw=orbit end
+    end
     local wheel=s.scroll*(1-math.exp(-22*dt))
     s.scroll-=wheel
     if math.abs(s.scroll)<0.01 then wheel+=s.scroll s.scroll=0 end
@@ -329,7 +362,7 @@ local function pan(s, dt)
             local px,py,pz=cameraPosition(s)
             local ceiling=if s.scout then 200 else math.min(60,19.49*-math.sin(pitch)/math.cos(s.pitch))
             s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),math.min(3.5,s.height),ceiling)
-            if wheel~=0 and not rotate and not focus and not s.layout and s.viewportWidth
+            if wheel~=0 and not rotate and not focus and not s.layout and not s.tracking and s.viewportWidth
                 and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
                 local x,y,z=cameraPosition(s)
                 local ok,ex,ny=pcall(Terrain.zoomOffset,terrain,
@@ -460,6 +493,11 @@ end
 -- Shared button state prevents counting a press twice when both callbacks see it.
 local function clicks(s)
     local left, right = down(1), down(2)
+    if s.tracking and s.hide and not s.debug then
+        -- Film view has no markers or cursor. Do not give blind orders.
+        s.left,s.right,s.button,s.dragU,s.pickLeft,s.click=left,right,nil,nil,nil,nil
+        return
+    end
     local button=if not s.debug then Hud.hit(s,s.displayU,s.displayV) else nil
     if left and not s.left then
         s.button=button
@@ -498,7 +536,7 @@ end
 -- Stage through the ordinary terrain and tracked creation paths. A failed
 -- placement gets two nearby alternatives. Never slide a unit to another block.
 local function stage(s,n)
-    if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 then
+    if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 or #field.vehicles>0 then
         Roster.note(field,"Reset first")
         return
     end
@@ -513,8 +551,11 @@ local function stage(s,n)
         x,y=s.x+dx,s.y+dy
         local cx,cy,cz=cameraPosition(s)
         call("CAMERA::SET_CAM_COORD","i32,v3,b->",s.cam,cx,cy,cz,false)
-    elseif s.east*s.east+s.north*s.north<10^2 then
+    elseif not s.remote and s.east*s.east+s.north*s.north<10^2 then
         y+=7
+    end
+    if s.remote and (s.height<34 or n>=30 or s.pitch~=pitch) then
+        s.pitch,s.height,s.scroll,s.mapMoved=pitch,if n>=30 then 44 else 34,0,true
     end
     s.layout={x=x,y=y,z=s.z,n=n,index=1,tries=0,spare={0,0},settle=s.age+0.15}
     Roster.note(field,"Staging "..n.."v"..n)
@@ -605,6 +646,7 @@ local function commands(s)
     if action==9 then s.hide=not s.hide end
     if action==16 then s.help=not s.help end
     if action==15 then s.focus=true end
+    if action==31 then s.toggleTrack=true end
     if action==13 or action==14 then
         local side=action-12
         local n=0
@@ -626,21 +668,21 @@ local function commands(s)
         Terrain.clear(terrain)
         return
     end
-    local site=type(action)=="number" and action>=25 and action<=29
+    local site=type(action)=="number" and action>=25 and action<=30
     if scout or waypoint or site then
         if #field.units>0 or Roster.busy(field) or s.layout or (field.vehicles and #field.vehicles>0) then
             Roster.note(field,"Reset before scouting")
             return
         end
-        if action==28 then Roster.note(field,Scout.pin(s)) return end
-        if action==29 and not s.pin then Roster.note(field,"Pin a location first") return end
+        if action==29 then Roster.note(field,Scout.pin(s)) return end
+        if action==30 and not s.pin then Roster.note(field,"Pin a location first") return end
         s.spawn,s.click,s.pickLeft,s.dragU,s.focusDoor=nil,nil,nil,nil,nil
         Entry.clear(field)
         Terrain.clear(terrain)
         if s.scout and scout then
             Roster.note(field,if Scout.anchor(s) then "Field set" else "Find loaded dry ground")
         else
-            local target=if action==29 then s.pin elseif site then s.sites[action-24] else nil
+            local target=if action==30 then s.pin elseif site then s.sites[action-24] else nil
             Roster.note(field,Scout.start(s,waypoint,target) or "Fly with WASD")
         end
         return
@@ -779,8 +821,11 @@ local function tick(dt)
     end
     suppress(controls)
     if pressed(0x42) then s.debug=not s.debug s.button,s.dragU=nil,nil end
-    if pressed(0x48) then s.help=not s.help s.hide=false end
-    if pressed(0x56) then s.hide=not s.hide s.button,s.dragU=nil,nil end
+    -- V opens the built-in map on this build. Keep it available for O.
+    if pressed(0x48) then
+        if down(0x10) then s.hide=not s.hide else s.help=not s.help s.hide=false end
+        s.button,s.dragU,s.pickLeft,s.click=nil,nil,nil,nil
+    end
     if pressed(0x4D) then -- M
         mode = mode % #sources + 1
         requestMouse(false)
@@ -824,6 +869,14 @@ local function tick(dt)
     Motor.tick(field,s,Roster.note)
     Entry.tick(field,s,Roster.note)
     local moved=pan(s, dt)
+    local clean=s.tracking and s.hide and not s.debug
+    if clean then
+        s.redrawUnits=true
+        Battle.tick(field,nil,false)
+        return
+    end
+    moved=moved or s.redrawUnits
+    s.redrawUnits=nil
     local d=field.door
     if d and (moved or not d.recheck or d.recheck>=s.age) then
         d.u,d.v=projectUnit(d)
@@ -836,7 +889,17 @@ local function tick(dt)
         end
     end
     Terrain.reproject(terrain)
-    Battle.tick(field,projectUnit,moved)
+    -- During camera motion a validated perspective frame replaces one
+    -- engine projection per unit. A failed check uses the exact native.
+    local projector=projectUnit
+    if moved and #field.units>=14 and s.viewportWidth and not field.cleaning then
+        local ok,project=pcall(Terrain.batch,terrain,s.viewportWidth,s.viewportHeight)
+        if ok and project then
+            projector=project
+            if not s.batchSeen then log("Batch projection active") s.batchSeen=true end
+        end
+    end
+    Battle.tick(field,projector,moved)
 end
 
 local function drawDestination(t,w,h)
@@ -889,10 +952,12 @@ local function draw(s)
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
     end
-    if s.debug or not terrain.point or not terrain.point.side then drawDestination(terrain,w,h) end
+    local clean=s.tracking and s.hide and not s.debug
+    if not clean and (s.debug or not terrain.point or not terrain.point.side) then drawDestination(terrain,w,h) end
     local blues,reds,selected
-    s.screen,blues,reds,selected=Battle.draw(field,s.spawn,row,w,h,ui,s.debug)
+    s.screen,blues,reds,selected=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean)
     if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected) end
+    if clean then s.hudGap=0 return end
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
