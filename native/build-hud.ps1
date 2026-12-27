@@ -1,8 +1,56 @@
-# Build original white-on-transparent labels and tactical symbols for VISE.
-# One game sprite per label. Run locally with PowerShell on Windows.
+# One game sprite per label or badge. The overlay uses individual icons
+# extracted from the same cells. Run locally with PowerShell on Windows.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $target = Join-Path $PSScriptRoot '..\scripts\lib'
+$pack = Join-Path $PSScriptRoot '..\docs\ui-preview\compact-catalogue\GTA_RTS_GTA_Theme_Pack.zip'
+
+function Read-HudManifest($archive, $name) {
+    $reader=[IO.StreamReader]::new($archive.GetEntry($name).Open())
+    try { $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+}
+
+function Read-HudBitmap($archive, $name) {
+    $stream=$archive.GetEntry($name).Open()
+    try {
+        $png=[Drawing.Bitmap]::new($stream)
+        try {
+            # Detach the pixels before closing the ZIP stream.
+            $png.Clone([Drawing.Rectangle]::new(0,0,$png.Width,$png.Height),[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        } finally { $png.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+# Blue/Red markers in legacy/ already contain the team ring and selection
+# indicator. Additional actions use the pack's padded, neutral UV metadata.
+# The raised hand is a selected-unit order. The pause icon is for battles.
+$aliases=@{
+    group='team'; lens='search'; pin='locations'; battle='battles'; move='move'
+    target='attack'; leave='unload'; placecursor='target-marker'; collapse='collapse'; right='expand'
+    squad='squad'; hold='stop'; follow='follow'; board='board'; drive='drive'
+}
+$art=@{}
+$archive=[IO.Compression.ZipFile]::OpenRead($pack)
+try {
+    $legacy=Read-HudManifest $archive 'legacy-mapping.json'
+    foreach ($entry in $legacy.replacements) {
+        $art[$entry.legacyKey]=Read-HudBitmap $archive $entry.png
+    }
+    $atlas=Read-HudManifest $archive 'atlas/street-symbols.json'
+    $neutral=Read-HudBitmap $archive ('atlas/'+$atlas.texture)
+    try {
+        foreach ($key in $aliases.Keys) {
+            $uv=$atlas.icons.($aliases[$key])
+            if (-not $uv) {throw "Missing theme icon for $key"}
+            $rect=[Drawing.Rectangle]::new($uv.x,$uv.y,$uv.width,$uv.height)
+            $art[$key]=$neutral.Clone($rect,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        }
+    } finally { $neutral.Dispose() }
+} finally { $archive.Dispose() }
+foreach ($key in $art.Keys) {
+    if ($art[$key].Width -ne 60 -or $art[$key].Height -ne 60) {throw "Invalid theme dimensions for $key"}
+}
 $words = @(
     'BLUE','RED','NE','SE','SW',
     'NW','Security  /  K17','Infantry team (3)','Infantry squad (5)','Vapid Shuttle',
@@ -43,6 +91,9 @@ $words = @(
     'Click ground    /    Shift to repeat    /    RMB to cancel','Click or drag friendly infantry    /    Esc to cancel',
     'G to group    /    RMB to move','CLOSE','Reset first','Transport unavailable','STEEP GROUND','WATER    MOVE TO LAND'
 )
+# This legacy cell was measured after a rotated cursor glyph. Fix its
+# width so GDI+ rounding cannot shift the other two captions on row one.
+$travelHint='Camera only    /    Wait for terrain before placing    /    Simulation stays live'
 # Extra labels keep the worst-case HUD to one sprite per static caption.
 $words += @(
     'Green wins','Violet wins','Alliance wins','Truce','Draw','GREEN','VIOLET','FACTIONS',
@@ -57,7 +108,7 @@ $words += @(
     'VICE KEYS','GAS STATION','QUARRY','TACTICAL MAP','CAMERA TRAVEL','REGIONS','BATTLEFIELDS',
     'HOME','GO TO PIN','NAVIGATION','Click to set a waypoint','Drag or WASD to pan','Wheel to zoom','M / Esc / RMB to close',
     'WORLD VIEW','CAMERA','V   GTA MAP','Set a waypoint in GTA','R   Return to RTS','O   Teleport to waypoint','TELEPORT TO WAYPOINT','GTA GPS','USE GTA GPS','CLEAR MARK','Location survey    /    Camera only    /    Simulation stays live','STOCK','GRID','ZOOM','DESTINATION',
-    'Camera only    /    Wait for terrain before placing    /    Simulation stays live','Vehicle identity lost - reset',
+    $travelHint,'Vehicle identity lost - reset',
     'HIJACK','HIJACKING','Taking driver seat','Click a car or choose a nearby target','Car locked','Car unavailable','Choose an empty car','Click directly on a car','Choose a stopped car','Factions updated','Template saved','No clear formation',
     'POLICE','Rampage','RAMPAGE','Targets nearby civilians, police and other teams','Armor unavailable',
     'No enemies','Wait for placement','Crossing in progress','Select two or more soldiers','Squad disbanded'
@@ -71,7 +122,16 @@ $words += @(
 $words += @(0..99 | ForEach-Object { '{0:D2}' -f $_ })
 $symbols = @('dot1','dot2','dot3','dot4','sel1','sel2','sel3','sel4','car1','car2','car3','car4','down1','down2','down3','down4',
              'squad1','squad2','squad3','squad4','pickedsquad1','pickedsquad2','pickedsquad3','pickedsquad4','ring','person','transport','building','eye','group',
-             'pin','lens','collapse','right','battle','move','target','leave','placecursor')
+             'pin','lens','collapse','right','battle','move','target','leave','placecursor','arrow','cross','squad','hold','follow','board','drive')
+# Use the space next to the second icon row and after the last caption.
+# Keeping these out of the original sort preserves every previous UV.
+$headings=@('CATALOGUE','TEAMS','GROUPS','MODULES','FACTION','All factions')
+$extra=@(
+    'PERSONNEL','VEHICLES','GROUP TEMPLATES','Search modules','Search vehicles',
+    'Search Police','Search Security','Search Mafia','Search Cartel','Search Dealer',
+    'Up to 6 seats','PLACE ON:','PLACE UNIT','PLACE VAN','PLACE GROUP','HOLD','HOLDING','SPLIT','MORE',
+    ',  /  .     Switch teams','Loading destination','Ground unavailable - retry'
+)
 $bmp=[System.Drawing.Bitmap]::new(2048,2048)
 $g=[System.Drawing.Graphics]::FromImage($bmp)
 $g.Clear([System.Drawing.Color]::Transparent)
@@ -81,7 +141,8 @@ $font=[System.Drawing.Font]::new('Segoe UI',29,[System.Drawing.FontStyle]::Bold,
 $ink=[System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(238,9,19,28))
 $mint=[System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255,255,204,87),5)
 $paper=[System.Drawing.Brushes]::White
-$pen=[System.Drawing.Pen]::new([System.Drawing.Color]::White,4)
+$icons=[ordered]@{}
+$keys=[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 $fmt=[System.Drawing.StringFormat]::GenericTypographic
 $layout=[System.Collections.Generic.List[string]]::new()
 $layout.Add('-- Generated by native/build-hud.ps1. Pixel bounds inside rts_symbols.png.')
@@ -108,17 +169,24 @@ foreach ($caption in $captions) {
     $line.Labels.Add($caption.Label)
 }
 $ordered = @($lines | ForEach-Object { $_.Labels })
-foreach($text in @($symbols+$ordered)) {
+foreach($text in @($symbols+$headings+$ordered+$extra)) {
+    if (-not $keys.Add($text)) {throw "Duplicate HUD key $text"}
     if ($text -ceq $ordered[0] -and $x -gt 4) { $x=4; $y+=$row+5; $row=0 }
     $icon = $symbols -ccontains $text
-    $width = if ($icon) {60} else {[int][math]::Ceiling($g.MeasureString($text,$font,1850,$fmt).Width)+6}
+    $width = if ($icon) {60} elseif ($text -ceq $travelHint) {1025} else {[int][math]::Ceiling($g.MeasureString($text,$font,1850,$fmt).Width)+6}
     $height=if ($icon) {60} else {42}
     if ($x+$width+6 -gt 2048) { $x=4; $y+=$row+5; $row=0 }
     $row=[math]::Max($row,$height)
     if ($y+$height+2 -gt 2048) {throw "Atlas overflow at $text"}
     $g.ResetTransform()
     $g.TranslateTransform($x,$y)
-    if ($text -cmatch '^(dot|sel|car|down|squad|pickedsquad)[1234]$') {
+    if ($icon) { $icons[$text]=[Drawing.Rectangle]::new($x,$y,60,60) }
+    if (-not $icon) {
+        $g.DrawString($text,$font,$paper,3.0,4.0,$fmt)
+    } elseif (-not $art.ContainsKey($text)) {
+        if ($text -cnotmatch '^(dot|sel|car)[34]$|^(down|squad|pickedsquad)[1234]$') {
+            throw "No artwork for $text"
+        }
         $team=switch ($text.Substring($text.Length-1)) {
             '1' {[System.Drawing.Color]::FromArgb(255,74,165,232)}
             '2' {[System.Drawing.Color]::FromArgb(255,226,99,88)}
@@ -133,94 +201,24 @@ foreach($text in @($symbols+$ordered)) {
             if ($text.StartsWith('picked')) {$g.DrawRectangle($mint,2,7,56,45)}
             foreach ($cx in 20,30,40) {$g.FillRectangle($paint,$cx-3,2,6,8)}
         } else {
-        $g.FillEllipse($ink,4,4,52,52)
-        $g.DrawEllipse($rim,9,9,42,42)
-        if ($text.StartsWith('sel')) {$g.DrawEllipse($mint,3,3,54,54)}
-        if ($text.StartsWith('down')) {
-            $g.FillRectangle($paper,16,26,28,8)
-            $g.FillRectangle($paper,26,16,8,28)
-        } elseif ($text.StartsWith('car')) {
-            $g.FillRectangle($paint,17,25,26,10)
-            $g.FillRectangle($paint,21,20,18,5)
-            $g.FillEllipse($paper,20,34,6,6)
-            $g.FillEllipse($paper,34,34,6,6)
-        } else {
-            $g.FillEllipse($paper,24,17,12,12)
-            $g.FillPie($paint,18,30,24,18,180,180)
-        }
+            $g.FillEllipse($ink,4,4,52,52)
+            $g.DrawEllipse($rim,9,9,42,42)
+            if ($text.StartsWith('sel')) {$g.DrawEllipse($mint,3,3,54,54)}
+            if ($text.StartsWith('down')) {
+                $g.FillRectangle($paper,16,26,28,8)
+                $g.FillRectangle($paper,26,16,8,28)
+            } elseif ($text.StartsWith('car')) {
+                $g.FillRectangle($paint,17,25,26,10)
+                $g.FillRectangle($paint,21,20,18,5)
+                $g.FillEllipse($paper,20,34,6,6)
+                $g.FillEllipse($paper,34,34,6,6)
+            } else {
+                $g.FillEllipse($paper,24,17,12,12)
+                $g.FillPie($paint,18,30,24,18,180,180)
+            }
         }
         $rim.Dispose()
         $paint.Dispose()
-    } elseif ($text -ceq 'person') {
-        $g.FillEllipse($paper,24,3,12,12)
-        $g.FillRectangle($paper,20,16,20,18)
-        $g.DrawLine($pen,20,18,13,33)
-        $g.DrawLine($pen,40,18,47,33)
-        $g.DrawLine($pen,25,32,21,54)
-        $g.DrawLine($pen,35,32,39,54)
-        $g.DrawLine($pen,21,53,16,53)
-        $g.DrawLine($pen,39,53,44,53)
-    } elseif ($text -ceq 'group') {
-        foreach ($cx in 12,48,30) {
-            $dy=if ($cx -eq 30){4}else{12}
-            $g.FillEllipse($paper,$cx-5,$dy,10,10)
-            $g.FillRectangle($paper,$cx-7,$dy+12,14,16)
-            $g.DrawLine($pen,$cx-4,$dy+26,$cx-4,$dy+40)
-            $g.DrawLine($pen,$cx+4,$dy+26,$cx+4,$dy+40)
-        }
-    } elseif ($text -ceq 'battle') {
-        $g.DrawLine($pen,8,8,52,52)
-        $g.DrawLine($pen,8,52,52,8)
-        $g.DrawLine($pen,8,33,27,52)
-        $g.DrawLine($pen,34,52,52,34)
-    } elseif ($text -ceq 'pin') {
-        $g.DrawEllipse($pen,14,5,32,32)
-        $g.FillEllipse($paper,25,16,10,10)
-        $g.DrawLine($pen,17,30,30,53)
-        $g.DrawLine($pen,30,53,43,30)
-    } elseif ($text -ceq 'lens') {
-        $g.DrawEllipse($pen,7,7,31,31)
-        $g.DrawLine($pen,34,34,52,52)
-    } elseif ($text -ceq 'collapse' -or $text -ceq 'right') {
-        if ($text -ceq 'right') { $g.TranslateTransform(0,60); $g.RotateTransform(-90) }
-        $g.FillPolygon($paper, [System.Drawing.Point[]]@([System.Drawing.Point]::new(6,17),[System.Drawing.Point]::new(54,17),[System.Drawing.Point]::new(30,44)))
-    } elseif ($text -ceq 'target' -or $text -ceq 'move') {
-        if ($text -ceq 'target'){ $g.DrawEllipse($pen,12,12,36,36); $g.FillEllipse($paper,27,27,6,6) }
-        for ($i=0;$i -lt 4;$i++) {
-            $g.DrawLine($pen,30,2,30,20)
-            if ($text -ceq 'move') { $g.DrawLine($pen,20,13,30,3); $g.DrawLine($pen,40,13,30,3) }
-            $g.TranslateTransform(60,0)
-            $g.RotateTransform(90)
-        }
-    } elseif ($text -ceq 'leave') {
-        $g.DrawRectangle($pen,7,8,22,44)
-        $g.DrawLine($pen,20,30,54,30)
-        $g.DrawLine($pen,43,19,54,30)
-        $g.DrawLine($pen,43,41,54,30)
-    } elseif ($text -ceq 'placecursor') {
-        for ($i=0;$i -lt 4;$i++) {
-            $g.DrawLine($pen,4,4,17,4)
-            $g.DrawLine($pen,4,4,4,17)
-            $g.TranslateTransform(60,0)
-            $g.RotateTransform(90)
-        }
-    } elseif ($text -ceq 'transport') {
-        $g.DrawRectangle($pen,5,20,50,23)
-        $g.DrawRectangle($pen,13,10,32,10)
-        $g.FillEllipse($paper,11,40,10,10)
-        $g.FillEllipse($paper,39,40,10,10)
-    } elseif ($text -ceq 'ring') {
-        $g.DrawEllipse($pen,4,4,52,52)
-    } elseif ($text -ceq 'building') {
-        $g.DrawRectangle($pen,12,8,36,44)
-        $g.FillRectangle($paper,24,32,12,20)
-        $g.FillRectangle($paper,20,15,7,8)
-        $g.FillRectangle($paper,33,15,7,8)
-    } elseif ($text -ceq 'eye') {
-        $g.DrawEllipse($pen,4,14,52,32)
-        $g.FillEllipse($paper,22,22,16,16)
-    } else {
-        $g.DrawString($text,$font,$paper,3.0,4.0,$fmt)
     }
     $layout.Add(('    ["{0}"]={{{1},{2},{3},{4}}},' -f $text,$x,$y,$width,$height))
     $x+=$width+8
@@ -230,7 +228,31 @@ $g.Dispose()
 $font.Dispose()
 $ink.Dispose()
 $mint.Dispose()
-$pen.Dispose()
+$fmt.Dispose()
+# Copy the original RGBA pixels, including soft edges. Drawing an image
+# through GDI+ can round semitransparent colours during alpha blending.
+foreach ($key in $art.Keys) {
+    $source=$art[$key]
+    $rect=$icons[$key]
+    if (-not $rect) {throw "Missing atlas cell for $key"}
+    for ($j=0;$j -lt 60;$j++) {
+        for ($i=0;$i -lt 60;$i++) {
+            $bmp.SetPixel($rect.X+$i,$rect.Y+$j,$source.GetPixel($i,$j))
+        }
+    }
+    $source.Dispose()
+}
+
+# The overlay image API has no crop argument. Generate each icon from
+# the packed atlas so its standalone silhouette and tint are identical.
+$iconDir=Join-Path $target 'rts_icons'
+[void][IO.Directory]::CreateDirectory($iconDir)
+foreach ($key in $icons.Keys) {
+    $cell=$bmp.Clone($icons[$key],[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $cell.Save((Join-Path $iconDir ($key+'.png')),[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $cell.Dispose() }
+}
 $bmp.Save((Join-Path $target 'rts_symbols.png'),[System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 [System.IO.File]::WriteAllLines((Join-Path $target 'rts_symbols.luau'),$layout,[System.Text.UTF8Encoding]::new($false))

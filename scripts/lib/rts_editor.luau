@@ -6,6 +6,7 @@ local L=require("rts_loadout")
 local B=require("rts_battle")
 local Motor=require("rts_transport")
 local F=require("rts_factions")
+local Catalogue=require("rts_catalogue")
 local Editor={}
 local kits={
     {name="Guard",gun=1,armor=0},
@@ -31,6 +32,7 @@ function Editor.open(s,r,q,kind)
         for _,list in {r.units,r.vehicles} do for _,unit in list do e.minimum=math.max(e.minimum,unit.side) end end
     elseif kind=="kit" then
         snapshot(e,s.kits[e.side])
+        e.role=s.catalog.role or e.role
     else
         if not q.side or q.vans>1 or (q.vans>0 and q.foot>0) then return end
         e.van,e.side,e.troops=q.van,q.side,q.troops
@@ -62,11 +64,13 @@ local function settings(s,r,e)
         if not F.locked(r) and not r.cleaning and not R.busy(r) and e.sides>=e.minimum then
             r.sides,r.relations,r.result,r.policyChanged=e.sides,e.relations,nil,true
             s.catalog.side=math.min(s.catalog.side,r.sides)
+            s.commandSide=math.min(s.commandSide or 1,r.sides)
             s.rosterBank=1
             R.note(r,"Factions updated")
         end
     elseif e.kind=="kit" then
         s.kits[e.side]={role=e.role,gun=e.gun,armor=e.armor}
+        Catalogue.role(s.catalog,e.role)
         R.note(r,"Template saved")
     else
         if e.moveChanged and not B.configure(r,e.troops,e.formation,e.pace) then
@@ -143,7 +147,7 @@ function Editor.action(s,r,q,a)
 end
 
 local function diplomacy(g,e,x,y,w,colors,names)
-    g.text("FACTIONS",x+20,y+82,18,dim,0)
+    g.text("TEAMS",x+20,y+82,18,dim,0)
     for n=2,4 do
         g.btn(if n>=e.minimum then "count"..n else 0,x+229+(n-2)*172,y+68,164,46,tostring(n),e.sides==n)
     end

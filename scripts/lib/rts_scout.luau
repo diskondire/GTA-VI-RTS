@@ -87,7 +87,7 @@ function Scout.home(s)
     if not s.origin then return end
     assert(Scout.release(s),"Streaming focus pending")
     s.x,s.y,s.z=s.origin.x,s.origin.y,s.origin.z
-    s.origin,s.scout,s.mapMoved,s.collision,s.remote=nil,nil,nil,nil,nil
+    s.origin,s.scout,s.mapMoved,s.collision,s.remote,s.retryFocus=nil,nil,nil,nil,nil,nil
     s.focusZ,s.autoGround,s.streamStart=nil,nil,nil
     s.surfaceZ,s.roomView,s.travelSet=nil,nil,nil
     s.streamX,s.streamY,s.groundTarget,s.mapWarning,s.streamAt=nil,nil,nil,nil,nil
@@ -113,7 +113,12 @@ end
 -- WASD needs no mode switch. Request collision only while travelling or
 -- waiting for the new cell. Idle fields do not poll streaming every frame.
 function Scout.track(s,dt)
-    if s.scout then return end
+    if s.scout or s.awaitGround then return end
+    if s.retryFocus then
+        -- The stream cache describes the view, not the temporary click.
+        -- Refresh even on a stationary camera after cancellation/expiry.
+        s.streamX,s.streamAt,s.retryFocus=nil,0,nil
+    end
     if s.groundTarget and not s.tracking and not s.freeCamera then
         local z=s.focusZ or s.z
         local delta=s.groundTarget-z
@@ -165,7 +170,12 @@ end
 -- Retry only a deliberate world command, only while we own streaming focus.
 -- Keep its original world point, never relocate an actor or alter the camera.
 function Scout.destination(s,p)
-    if not s.ownsFocus or not p or p.parked then return true end
+    if not p or p.parked then return true end
+    if p.started and (not s.ownsFocus or s.age-p.started>=2.4) then
+        log("Collision unavailable - order expired")
+        return nil
+    end
+    if not s.ownsFocus then return true end
     local z=p.z+0.9
     local function resident()
         return call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,z)==true
@@ -179,17 +189,13 @@ function Scout.destination(s,p)
         p.started=s.age
         log("Destination collision absent - requesting ground")
     end
-    if s.age-p.started>=2.4 then
-        log("Collision unavailable - order expired")
-        return nil
-    end
     p.retryAt=s.age+0.15
     if free() and (s.x+s.east-p.x)^2+(s.y+s.north-p.y)^2<=160^2 then
         -- Refresh the existing focus at street height. High free-flight
         -- altitude and a stale roof sample must not dictate collision Z.
         call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,z,0,0,0)
         call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",p.x,p.y,z)
-        call("STREAMING::REQUEST_ADDITIONAL_COLLISION_AT_COORD","v3->",p.x,p.y,z)
+        s.retryFocus=true
     end
     return false
 end

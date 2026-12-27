@@ -10,10 +10,20 @@ local Scout = require("rts_scout")
 local Map=require("rts_map")
 local Preview=require("rts_preview")
 local Factions=require("rts_factions")
+local Catalogue=require("rts_catalogue")
 local Editor=require("rts_editor")
 local Hud = require("rts_hud")
 local field = Roster.new()
-local overlay = vise.ui
+-- The overlay only accepts whole image paths, while game sprites use UVs.
+-- Generate both from the same 60px cells. Leave the shared VISE API alone.
+local overlay = setmetatable({}, {__index=vise.ui})
+if vise.ui.draw_image then
+    function overlay.badge(key,x,y,size,tint)
+        local c=tint or {255,255,255,1}
+        return vise.ui.draw_image("lib/rts_icons/"..key..".png",x-size/2,y-size/2,size,size,
+            c[1]/255,c[2]/255,c[3]/255,c[4])==true
+    end
+end
 local ui = overlay
 -- Frame generation can disable the in-process overlay. VISE's bundled
 -- sprite backend runs exclusively on script ticks, in 1080-high UI units.
@@ -77,7 +87,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_ops8")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue1")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -98,7 +108,7 @@ local session = nil
 -- physically released. F2 and End are deliberately outside this gate.
 local function down(key)
     local s=session
-    if s and key>=8 and key~=0x71 and key~=0x23 and (s.typing or (s.edit and key~=27) or (s.keys and s.keys[key])) then return false end
+    if s and key>=8 and key~=0x71 and key~=0x23 and ((s.popup and key~=27) or s.typing or (s.edit and key~=27) or (s.keys and s.keys[key])) then return false end
     return physical(key)
 end
 local pending = nil
@@ -639,7 +649,10 @@ local function clicks(s)
         end
         s.dragU = nil
     end
-    if right and not s.right and (s.spawn or s.pointOrder or s.edit or s.typing) then
+    if right and not s.right and s.popup then
+        s.action="dismiss"
+        s.click,s.pickLeft,s.button,s.dragU=nil,nil,nil,nil
+    elseif right and not s.right and (s.spawn or s.pointOrder or s.edit or s.typing) then
         s.action=if s.edit then "closeEdit" elseif s.spawn or s.pointOrder then 3 else "blur"
         s.click,s.pickLeft,s.button,s.dragU=nil,nil,nil,nil
     elseif right and not s.right and button==nil and s.button==nil and (not s.dragU or s.debug) then
@@ -792,7 +805,7 @@ end
 
 -- VISE's virtual-key bridge has no text event. Restrict the small filter
 -- to catalogue characters, and only sample these keys while it has focus.
-local letters={8,13,27,32}
+local letters={8,13,27,32,0xBC,0xBE}
 for i=48,57 do table.insert(letters,i) end
 for i=65,90 do table.insert(letters,i) end
 local escapeControls={}
@@ -811,7 +824,7 @@ local function blockMenu(list)
     end
 end
 local function keyboard(s)
-    local capture=s.map or s.typing or s.spawn or s.pointOrder or s.edit or s.menu or s.help
+    local capture=s.popup or s.map or s.typing or s.spawn or s.pointOrder or s.edit or s.menu or s.help
     if not capture and not s.debug then
         for _,u in field.units do if u.selected then capture=true break end end
         if not capture then
@@ -834,13 +847,13 @@ local function keyboard(s)
                 if key==27 then s.action=if s.spawn or s.pointOrder then 3 else "blur"
                 elseif key==13 then s.action="blur"
                 elseif key==8 then c.query=string.sub(c.query,1,-2)
-                elseif #c.query<17 then c.query..=string.char(key) end
+                elseif key<128 and #c.query<17 then c.query..=string.char(key) end
                 c.offset=0
             end
         elseif next(keys)==nil then s.keys=nil end
     end
     if pressed(27) and capture then
-        s.action=if s.map then "closeMap" elseif s.edit then "closeEdit" elseif s.spawn or s.pointOrder then 3
+        s.action=if s.popup then "dismiss" elseif s.map then "closeMap" elseif s.edit then "closeEdit" elseif s.spawn or s.pointOrder then 3
             elseif s.menu or s.help then "closeMenu" else "deselect"
     end
     if not physical(4) then s.blockMiddle=nil
@@ -855,7 +868,7 @@ local function releasePress(s)
 end
 
 local function modeChange(s,keepSearch)
-    s.carSearch=nil
+    s.carSearch,s.popup=nil,nil
     if not keepSearch and field.search and field.search.order then Entry.clear(field) end
     releasePress(s)
     if s.layout and s.layout.group then s.layout=nil end
@@ -871,6 +884,10 @@ local function place(s,index,side,fromDrawer)
     s.tracking,s.hide,s.menu,s.help=nil,false,nil,false
     s.placeIndex,s.side,s.spawn=index,side,Roster.code(side,index==4)
     s.fromDrawer=fromDrawer
+    if not fromDrawer then
+        Catalogue.browse(c,1,nil,index==4)
+        if index==1 then Catalogue.role(c,s.kits[side].role) end
+    end
     c.index,c.side=index,side
 end
 
@@ -889,47 +906,82 @@ local function board(s,v,squad)
     if Motor.board(field,v,squad,Roster.note) then Battle.roster(field,v) end
 end
 
--- All unit rows arm on click. Staging a battle still requires an
--- explicit confirmation because it creates both sides at the camera.
+-- Team switches are explicit. The destination chip cycles independently so
+-- reinforcements can be placed without losing an existing command selection.
+local function switchTeam(s,side)
+    if field.cleaning or s.layout or side>field.sides then return end
+    modeChange(s)
+    s.commandSide,s.catalog.side=side,side
+    Battle.roster(field,side)
+    s.rosterBank=if side>2 then 3 else 1
+    Roster.note(field,Factions.names[side].." selected")
+end
+
 local function uiAction(s,a)
     local c=s.catalog
+    s.popup=nil
     if a~="search" then s.typing=nil end
     if a=="units" then
         s.drawer=not s.drawer
-        if not s.drawer and s.spawn then modeChange(s) end
+        if not s.drawer and s.spawn and not s.layout then modeChange(s) end
+    elseif a=="dismiss" then releasePress(s)
+    elseif a=="cars" or a=="more" or a=="collection" then
+        if s.layout then return end
+        modeChange(s)
+        s.popup=a
     elseif a=="search" then
+        if s.layout then return end
+        modeChange(s)
         s.typing,s.keys=true,{}
         for _,key in letters do if physical(key) then s.keys[key]=true end end
         s.scroll=0
-    elseif a=="clearSearch" then c.query,c.offset="",0
+    elseif a=="clearSearch" then c.query,c.offset,c.scroll="",0,0
     elseif a=="blur" then releasePress(s)
     elseif a=="up" or a=="down" then c.offset+=if a=="up" then -1 else 1
-    elseif type(a)=="string" and a:match("^side[1234]$") then
-        c.side=tonumber(a:sub(5))
-        if s.spawn and not s.layout then place(s,c.index,c.side,s.fromDrawer) end
-    elseif type(a)=="string" and string.sub(a,1,4)=="fold" then
-        local key=tonumber(string.sub(a,5))
-        c.fold[key]=not c.fold[key]
-        c.offset=0
+    elseif a=="cycle" or type(a)=="string" and a:match("^side[1234]$") then
+        local current=Hud.selection(field).side or s.commandSide
+        switchTeam(s,if a=="cycle" then current%field.sides+1 else tonumber(a:sub(5)))
+    elseif a=="destination" then
+        if s.layout then return end
+        modeChange(s)
+        c.side=c.side%field.sides+1
+    elseif type(a)=="string" and (a:match("^tab[123]$") or a:match("^collection%d+$")
+        or a=="personnel" or a=="vehicles") then
+        if s.layout then return end
+        modeChange(s)
+        local tab=tonumber(a:match("^tab(%d)$"))
+        local collection=tonumber(a:match("^collection(%d+)$"))
+        local vehicles=if a=="vehicles" then true elseif a=="personnel" then false else nil
+        Catalogue.browse(c,tab,collection,vehicles)
     elseif type(a)=="string" and (a:match("^role%d+$") or a:match("^pick%d+$")) then
+        if s.layout then return end
+        for _,item in Catalogue.rows(c,s.kits[c.side]) do
+            if item.action==a then
+                modeChange(s)
+                c.index,c.role=item.index,item.role or c.role
+                break
+            end
+        end
+    elseif a=="placeChoice" or a=="deploy" then
         if s.layout or field.cleaning or Factions.locked(field) then return end
-        local role=tonumber(a:match("^role(%d+)$"))
-        local index=if role then 1 else tonumber(a:sub(5))
-        local item=Hud.templates[index]
+        local _,item=Catalogue.rows(c,s.kits[c.side])
         if not item then return end
-        if item[5] then
-            modeChange(s)
-            c.index=index
-        else
-            if index==1 then s.kits[c.side].role=role or 1 end
-            place(s,index,c.side,true)
+        local preset=Hud.templates[item.index][5]
+        if a=="deploy" and preset then
+            if #field.units+#field.vehicles==0 and not Roster.busy(field) then
+                modeChange(s)
+                return preset
+            end
+            Roster.note(field,"Clear field first")
+        elseif a=="placeChoice" and not preset then
+            if c.index<=3 then s.kits[c.side].role=c.role end
+            place(s,c.index,c.side,true)
         end
-    elseif a=="deploy" then
-        local preset=Hud.templates[c.index][5]
-        if preset and not s.layout and #field.units+#field.vehicles==0 and not Roster.busy(field) then
-            modeChange(s)
-            return preset
-        end
+    elseif a=="hold" then
+        if not s.layout and not field.cleaning then modeChange(s) Battle.hold(field) end
+    elseif a=="formation" then
+        editSelection(s)
+        if s.edit then s.edit.open="FORMATION" end
     elseif a=="kit" or a=="factions" then
         local resume=a=="kit" and s.fromDrawer and s.spawn
         editSelection(s,a)
@@ -1036,13 +1088,21 @@ end
 local function commands(s,dt)
     local action=s.action
     s.action=nil
-    if s.awaitGround and (s.pickLeft or s.click or action~=nil) then
+    local probe=terrain.queued or terrain.probe
+    if not s.layout and (s.awaitGround or (probe and (probe.side or (probe.squad and #probe.squad>0))))
+        and (s.pickLeft or s.click or action~=nil or down(0x24)) then
         s.awaitGround=nil
         Terrain.clear(terrain)
     end
     if field.search and field.search.order and (s.pickLeft or s.click
         or (action~=nil and action~=19)) then Entry.clear(field) end
-    if action~=nil then releasePress(s) end
+    if action~=nil then
+        releasePress(s)
+        if s.popup then
+            s.keys=s.keys or {}
+            for _,key in letters do if physical(key) then s.keys[key]=true end end
+        end
+    end
     if s.edit then
         local resume=s.edit.resumePlacement and action=="apply"
         Editor.action(s,field,Hud.selection(field),action)
@@ -1378,6 +1438,13 @@ local function tick(dt)
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
     s.ping = math.max(0, s.ping - dt)
     if not s.map and not s.edit and not (s.tracking and s.hide and not s.debug) then
+        -- Tab is LB and Alt is right stick on the installed runner. Keep
+        -- number keys available for direct placement and battle presets.
+        local prev,nextSide=pressed(0xBC),pressed(0xBE)
+        if not s.debug and not s.action and (prev or nextSide) then
+            local current=Hud.selection(field).side or s.commandSide
+            switchTeam(s,(current-1+(if prev then -1 else 1))%field.sides+1)
+        end
         if pressed(0x31) then place(s,1,1) end
         if pressed(0x32) then place(s,1,2) end
         if pressed(0x33) then modeChange(s) end
@@ -1387,6 +1454,10 @@ local function tick(dt)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
     if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
+    if s.popup and s.popup~="collection" then
+        local q=Hud.selection(field)
+        if not q.side or q.foot==0 then s.popup=nil end
+    end
     if s.carSearch then nearbyOrder(s) end
     if s.crewVan then
         if not s.crewVan.ready or s.crewVan.gone or not table.find(field.vehicles,s.crewVan) then modeChange(s) end
