@@ -236,7 +236,7 @@ function Battle.tick(r,project,moved)
     if r.fighting then auto(r) end
 end
 
-function Battle.draw(r,mode,row,w,h)
+function Battle.draw(r,mode,row,w,h,ui)
     local blue,red,selected=counts(r)
     local label=if mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
     row(8,"1 Blue   2 Red   3 Select   Space Fight/Stop",true)
@@ -244,7 +244,6 @@ function Battle.draw(r,mode,row,w,h)
     row(10,(if r.fighting then "LIVE" else "Setup").."  Backspace reset  |  "..r.status,true)
     local screen={}
     if r.cleaning then return screen end
-    local ui=vise.ui
     for _,u in r.units do
         if not alive(u) or not u.x then continue end
         table.insert(screen,{u=u.x,v=u.y,unit=u})

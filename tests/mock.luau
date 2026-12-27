@@ -15,6 +15,11 @@ local function mock(name, sig, ...)
     if inHud or not ready then unexpected = true error("wrong thread or offline") end
     if name == fault then error("simulated failure") end
     local a,b,c,d,e,f,g,i,j,k = ...
+    if name=="GRAPHICS::GET_ACTUAL_SCREEN_RESOLUTION" then
+        signature(sig,"buf,buf->")
+        buffer.writei32(a,0,w) buffer.writei32(b,0,h)
+        return
+    end
     if actorNatives[name] and not (a==player and (name=="ENTITY::GET_ENTITY_COORDS"
         or name=="ENTITY::IS_ENTITY_DEAD" or name=="PED::IS_PED_IN_ANY_VEHICLE")) then
         return actorNatives[name](sig,...)
@@ -83,6 +88,23 @@ local vise = {
     }
 }
 local modules={}
+local kit={state={faults=0},mode="record"}
+modules.ui_kit_draw=kit
+function kit.backend() return kit.mode end
+function kit.set_screen(x,y) kit.w=x*1080/y end
+function kit.width() return kit.w end
+function kit.height() return 1080 end
+function kit.begin_frame() assert(not inHud) kit.n=0 end
+function kit.end_frame() assert(not inHud) end
+function kit.count() return kit.n end
+function kit.rect(x,y,width,height)
+    assert(not inHud)
+    kit.n+=1
+    vise.ui.draw_rect(x,y,width,height,1,1,1)
+end
+function kit.frame(x,y,width,height) assert(not inHud) vise.ui.draw_rect_outline(x,y,width,height) end
+function kit.line(x,y,x2,y2) assert(not inHud) vise.ui.draw_line(x,y,x2,y2) end
+function kit.text(label,x,y) assert(not inHud) vise.ui.draw_text(x,y,label) end
 local function require(name)
     return assert(modules[name],name)
 end
@@ -104,7 +126,7 @@ local function tap(key)
     keys[key]=true frame()
     keys[key]=false frame()
 end
-local F7, END, HOME, M = 0x76, 0x23, 0x24, 0x4D
+local F2, END, HOME, M = 0x71, 0x23, 0x24, 0x4D
 local U, N = "PAD::GET_CONTROL_UNBOUND_NORMAL", "PAD::GET_CONTROL_NORMAL"
 local function active()
     assert(camera and rendering == cameraId and cx and #rows == 11, logs[#logs])
@@ -115,14 +137,15 @@ local function stopped()
 end
 frame()
 assert(calls==0)
-vehicle=true tap(F7) vehicle=false
-dead=true tap(F7) dead=false
-overlay=false tap(F7) overlay=true
-refusal=true tap(F7) refusal=false
-rendering=42 tap(F7) assert(rendering==42 and creates==0) rendering=nil
-ready=false tap(F7) ready=true
+tap(0x76) stopped()
+vehicle=true tap(F2) vehicle=false
+dead=true tap(F2) dead=false
+overlay=false tap(F2) overlay=true
+refusal=true tap(F2) refusal=false
+rendering=42 tap(F2) assert(rendering==42 and creates==0) rendering=nil
+ready=false tap(F2) ready=true
 print("PASS idle, unavailable, on-foot, overlay and camera guards")
-keys[F7]=true frame() frame() keys[F7]=false frame()
+keys[F2]=true frame() frame() keys[F2]=false frame()
 active()
 assert(cx==960 and cy==540 and camera.z==39 and creates==1)
 axes[U]={0.5,0.25} axes[N]={-0.5,-0.5} frame()
@@ -197,26 +220,26 @@ assert(camera.x==10 and camera.z==39 and cx==1720)
 keys[1]=true tap(END) stopped() assert(blocked.INPUT_ATTACK and not blocked.INPUT_MOVE_LR)
 keys[1]=false frame() frame() assert(next(blocked)==nil)
 print("PASS reverse drag, ping, pan and altitude bounds, reset, held button exit")
-tap(F7) tap(F7) stopped()
-tap(F7) restore() frame() stopped()
-tap(F7) player=2 frame() stopped()
-tap(F7) unload("reload") frame() stopped()
-tap(F7) unload("removed") frame() stopped()
-tap(F7) ready=false frame() ready=true frame() stopped()
-tap(F7) drawFault=true frame() drawFault=false frame() stopped()
-tap(F7) for _=1,44 do frame(0.05,true) end stopped()
-tap(F7) fault="CAMERA::SET_CAM_COORD" tap(HOME) fault="" stopped()
-fault="CAMERA::SET_CAM_ACTIVE" tap(F7)
+tap(F2) tap(F2) stopped()
+tap(F2) restore() frame() stopped()
+tap(F2) player=2 frame() stopped()
+tap(F2) unload("reload") frame() stopped()
+tap(F2) unload("removed") frame() stopped()
+tap(F2) ready=false frame() ready=true frame() stopped()
+tap(F2) drawFault=true frame() drawFault=false frame() stopped()
+tap(F2) for _=1,44 do frame(0.05,true) end stopped()
+tap(F2) fault="CAMERA::SET_CAM_COORD" tap(HOME) fault="" stopped()
+fault="CAMERA::SET_CAM_ACTIVE" tap(F2)
 assert(camera and not rendering and not cx)
 fault="" frame() stopped()
-tap(F7) local before=offCalls rendering=99
+tap(F2) local before=offCalls rendering=99
 for _=1,40 do frame() end
 assert(rendering==99 and offCalls==before and not camera and creates==destroys)
 rendering=nil
 print("PASS toggle, restore bus, player swap, reload, removal, native/HUD faults and camera takeover")
 
 local function verifyExit(trigger)
-    tap(F7) active()
+    tap(F2) active()
     keys[1],keys[2]=true,true
     trigger()
     stopped()
@@ -234,14 +257,14 @@ verifyExit(function()
 end)
 print("PASS attack and aim suppressed on the exit tick and through final release")
 
-cameraId=0 tap(F7) active() tap(END) stopped() cameraId=81
+cameraId=0 tap(F2) active() tap(END) stopped() cameraId=81
 local ownerQuery="CAMERA::IS_CAM_RENDERING"
 local restoreCall="CAMERA::RENDER_SCRIPT_CAMS"
-tap(F7) before=offCalls rendering=99 fault=ownerQuery tap(END)
+tap(F2) before=offCalls rendering=99 fault=ownerQuery tap(END)
 assert(camera and rendering==99 and offCalls==before)
 fault="" frame() assert(not camera and rendering==99 and offCalls==before)
 rendering=nil
-tap(F7) before=offCalls fault=restoreCall tap(END)
+tap(F2) before=offCalls fault=restoreCall tap(END)
 assert(camera and rendering==81)
 rendering=99 fault="" frame()
 assert(not camera and rendering==99 and offCalls==before)
@@ -250,22 +273,22 @@ print("PASS zero ID, unknown ownership and foreign camera takeover during retry"
 
 for _, failure in {"CAMERA::DOES_CAM_EXIST",ownerQuery,restoreCall,
     "CAMERA::SET_CAM_ACTIVE","CAMERA::DESTROY_CAM"} do
-    tap(F7) active() before=offCalls fault=failure tap(END)
+    tap(F2) active() before=offCalls fault=failure tap(END)
     assert(camera and not cx)
     fault="" frame() stopped() assert(offCalls==before+1)
 end
-tap(F7) ignoreRestore=true tap(END)
+tap(F2) ignoreRestore=true tap(END)
 assert(camera and rendering==81)
 ignoreRestore=false frame() stopped()
-tap(F7) ignoreDestroy=true tap(END)
+tap(F2) ignoreDestroy=true tap(END)
 assert(camera and not rendering)
 ignoreDestroy=false frame() stopped()
-tap(F7) fault=restoreCall tap(END)
+tap(F2) fault=restoreCall tap(END)
 for _=1,6 do frame() end
 local idle=calls
 frame() assert(calls==idle and rows[1]:find("pending"))
 local count=creates
-tap(F7) assert(creates==count and camera and not cx)
+tap(F2) assert(creates==count and camera and not cx)
 for _=1,6 do frame() end
 fault="" tap(END) stopped()
 print("PASS bounded camera cleanup, retry after native failure or no-op, lockout and manual recovery")
@@ -278,5 +301,18 @@ end
 do
 -- BATTLE TESTS
 end
-tap(F7) local n=calls unload("shutdown") assert(n==calls)
+overlay=false kit.mode="game" w,h=2560,1440
+tap(F2)
+assert(camera and cx==960 and cy==540 and #rows==6 and rows[1]:find("F2"))
+tap(2) assert(world.marker and rows[3]:find("XYZ"))
+axes[U]={1,0} frame(0.1) axes[U]=nil
+tap(0x31) tap(1)
+for _=1,9 do frame(0.1) end
+assert(#icons==1 and rows[5]:find("Blue 1"),rows[6])
+kit.state.skipped=true
+for _=1,25 do frame(0.1) end
+stopped() assert(not next(fake.actors))
+kit.state.skipped=false overlay=true
+print("PASS F2 only, no-overlay game sprite HUD, pointer, terrain, unit, watchdog and cleanup")
+tap(F2) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

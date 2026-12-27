@@ -1,11 +1,48 @@
 -- GTA VI RTS | infantry experiment 03 | VISE 1.0.0, GTA VI 1.0.2.1
--- F7 toggles. End exits. Game mutations stay on the script thread.
+-- F2 toggles. End exits. Game mutations stay on the script thread.
 local call = vise.native.call
 local Terrain = require("rts_terrain")
 local Roster = require("rts_roster")
 local Battle = require("rts_battle")
 local field = Roster.new()
-local ui = vise.ui
+local overlay = vise.ui
+local ui = overlay
+-- Frame generation can disable the in-process overlay. VISE's bundled
+-- sprite backend runs exclusively on script ticks, in 1080-high UI units.
+local hasKit,kit=pcall(require,"ui_kit_draw")
+local sprites={}
+local function color(r,g,b,a) return {r*255,g*255,b*255,a} end
+function sprites.viewport_size() return kit.width(),kit.height() end
+function sprites.draw_rect(x,y,w,h,r,g,b,a)
+    kit.rect(x,y,w,h,color(r,g,b,a))
+end
+function sprites.draw_rect_outline(x,y,w,h,r,g,b,a,_,weight)
+    kit.frame(x,y,w,h,weight,color(r,g,b,a))
+end
+function sprites.draw_line(x,y,x2,y2,r,g,b,a,weight)
+    kit.line(x,y,x2,y2,weight,color(r,g,b,a))
+end
+function sprites.draw_text(x,y,label,r,g,b,a)
+    kit.text(label,x,y,{size=17,color=color(r,g,b,a),max_width=398})
+end
+local function spriteScreen()
+    local w,h=buffer.create(8),buffer.create(8)
+    call("GRAPHICS::GET_ACTUAL_SCREEN_RESOLUTION","buf,buf->",w,h)
+    local width,height=buffer.readi32(w,0),buffer.readi32(h,0)
+    assert(width>=320 and height>=200 and width<=16384 and height<=16384,"Invalid screen size")
+    kit.set_screen(width,height)
+end
+local function chooseHud()
+    ui=overlay
+    if overlay.available() then return true end
+    if not hasKit then return false end
+    spriteScreen()
+    kit.begin_frame(0)
+    kit.end_frame()
+    if kit.backend()~="game" then return false end
+    ui=sprites
+    return true
+end
 local down = vise.input.is_key_down
 local hash = vise.joaat
 local cameraType = hash("DEFAULT_SCRIPTED_CAMERA")
@@ -123,7 +160,7 @@ local function start()
         log("Start on foot in normal gameplay with other cameras off")
         return
     end
-    if not ui.available() then
+    if not chooseHud() then
         log("No HUD bridge available")
         return
     end
@@ -155,7 +192,7 @@ local function start()
     call("CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
     suppress(controls)
     call("CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, false, 0, true, false, 0)
-    log("ON " .. sources[mode] .. " | F7 or End to exit")
+    log("ON " .. sources[mode] .. (if ui==sprites then " | game sprites" else " | overlay") .. " | F2 or End to exit")
 end
 
 local function pan(s, dt)
@@ -312,7 +349,7 @@ local function commands(s)
 end
 
 local function tick(dt)
-    local toggle = pressed(0x76) -- F7
+    local toggle = pressed(0x71) -- F2
     local exit, endHeld = pressed(0x23)
     if not vise.native.available() then
         if session then restore = true end
@@ -413,7 +450,7 @@ local function drawDestination(t,w,h)
     ui.draw_rect(x-2,y-2,4,4,0.48,1,0.43,1)
 end
 
--- Render thread: sample key states and draw only. No game natives.
+-- Overlay callbacks draw only. The game-sprite path calls this on script ticks.
 local function draw(s)
     clicks(s)
     local w, h = ui.viewport_size()
@@ -422,12 +459,17 @@ local function draw(s)
     s.displayU, s.displayV, s.viewportWidth, s.viewportHeight = s.u, s.v, w, h
     local x, y = s.u*w, s.v*h
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
-    ui.draw_rect(a, b, 422, 211, 0.023, 0.047, 0.058, 0.91, 5)
+    ui.draw_rect(a, b, 422, if ui==sprites then 121 else 211, 0.023, 0.047, 0.058, 0.91, 5)
     ui.draw_rect(a, b+7, 3, 22, 0.4, 1, 0.77, 1)
     local function row(i, label, highlight)
+        -- Each sprite glyph consumes part of the shared game draw budget.
+        if ui==sprites then
+            if i>=2 and i<=6 then return end
+            if i>=7 then i-=5 end
+        end
         ui.draw_text(a+14, b+9+i*18, label, if highlight then 0.48 else 0.88, 1, 0.88, 1)
     end
-    row(0, string.format("RTS / INFANTRY 03    %dm    F7 / END  Exit", math.floor(s.height)), true)
+    row(0, string.format("RTS / INFANTRY 03    %dm    F2 / END  Exit", math.floor(s.height)), true)
     row(1, string.format("M  %-7s   Last %-7s  %.3gx  Y %s", sources[mode], s.source, gain,
         if flip == 1 then "+" else "-"))
     row(2, string.format("U %+.4f %+.4f   N %+.4f %+.4f", s.ux, s.uy, s.nx, s.ny))
@@ -440,7 +482,7 @@ local function draw(s)
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
     drawDestination(terrain,w,h)
-    s.screen=Battle.draw(field,s.spawn,row,w,h)
+    s.screen=Battle.draw(field,s.spawn,row,w,h,ui)
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
@@ -463,7 +505,7 @@ local function draw(s)
     s.hudGap = 0
 end
 
-ui.on_hud(function()
+local function drawHud()
     if not session and field.cleaning then
         pcall(ui.draw_text,24,72,"RTS units - "..field.status,1,0.72,0.28,1)
     end
@@ -476,7 +518,28 @@ ui.on_hud(function()
         restore = true
         session.hudError = tostring(err)
     end
+end
+overlay.on_hud(function()
+    if ui==overlay then drawHud() end
 end)
+local function update(dt)
+    tick(dt)
+    if ui~=sprites or restore or not (session or pending or field.cleaning) or not vise.native.available() then return end
+    if session and session.age>=(session.resizeAt or 1) then
+        spriteScreen()
+        session.resizeAt=session.age+1
+    end
+    kit.begin_frame(dt)
+    if not kit.state.skipped then
+        assert(kit.backend()=="game","Game HUD unavailable")
+        local faults=kit.state.faults
+        drawHud()
+        if session then
+            assert(kit.state.faults==faults and kit.count()>0,"Game HUD draw failed")
+        end
+    end
+    kit.end_frame()
+end
 vise.events.on("vise.mods.restore_all", function() restore = true end)
 vise.on_unload(function(reason)
     if reason == "shutdown" then return end
@@ -496,11 +559,11 @@ vise.on_unload(function(reason)
 end)
 vise.on_tick(function(dt)
     if session and session.hudError then log("HUD error " .. session.hudError) end
-    local ok, err = pcall(tick, dt)
+    local ok, err = pcall(update, dt)
     if not ok then
         log("error " .. tostring(err))
         stop("tick error")
         if releaseGuard then pcall(suppress, mouseControls) end
     end
 end)
-log("03 ready | F7 on foot to start | End to exit")
+log("03 ready | F2 on foot to start | End to exit")

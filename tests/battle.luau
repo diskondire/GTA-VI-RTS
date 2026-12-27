@@ -1,4 +1,4 @@
--- Drive real F7, HUD-only clicks, virtual pointer, order and exit callbacks.
+-- Drive real F2, HUD-only clicks, virtual pointer, order and exit callbacks.
 local BLUE,RED,SELECT,FIGHT,RESET=0x31,0x32,0x33,0x20,0x08
 local function frames(n)
     for _=1,n do frame(0.1) end
@@ -42,7 +42,7 @@ local function box(x,y,tx,ty)
 end
 local function handle(i) return string.format("%016d",i) end
 
-tap(F7) active()
+tap(F2) active()
 local first=fake.issued+1
 local neighbor=string.rep("A",16)
 local civilian={x=10,y=28,z=5,model="0x0CF7D6E42B585A9F",ambient=true,hp=150}
@@ -129,15 +129,15 @@ world.delay=4 aim(700,500) tap(1) tap(RESET) frames(6)
 assert(fake.issued==issued) world.delay=0
 fake.pending=true tap(BLUE) spawn(680,540) tap(END)
 stopped() assert(next(fake.requests))
-tap(F7) stopped()
+tap(F2) stopped()
 fake.pending=false frames(4) empty()
-tap(F7) tap(RED) spawn(1270,540)
+tap(F2) tap(RED) spawn(1270,540)
 fake.ignoreDelete=true tap(RESET) frames(16)
 assert(rows[11]:find("pending"))
 tap(END) stopped() frames(17)
 fake.ignoreDelete=false tap(END) empty()
 for _,reason in {"restore","native","reload","camera","player"} do
-    tap(F7) tap(BLUE) spawn(710,530)
+    tap(F2) tap(BLUE) spawn(710,530)
     assert(next(fake.actors))
     if reason=="restore" then restore() frame()
     elseif reason=="native" then ready=false frame() ready=true frame()
@@ -148,7 +148,7 @@ for _,reason in {"restore","native","reload","camera","player"} do
 end
 print("PASS stale spawn ray, pending exit, lockout and retry, restore, native outage, reload, takeover and player loss")
 
-tap(F7) tap(BLUE)
+tap(F2) tap(BLUE)
 world.delay=5 aim(680,540) tap(1) tap(FIGHT) frames(14)
 world.delay=0
 assert(#icons==1 and not rows[11]:find("LIVE"))
@@ -165,7 +165,7 @@ fake.actors[h1]=nil empty()
 tap(END) stopped()
 print("PASS early start guard, pan alignment, disappearance and stale handle reuse without ambient writes")
 
-tap(F7) setup(10) tap(FIGHT)
+tap(F2) setup(10) tap(FIGHT)
 assert(rows[11]:find("10v10"))
 cost=fake.unitsCalls
 for _=1,120 do frame() end

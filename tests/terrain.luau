@@ -1,7 +1,7 @@
 -- Integration checks exercise the actual mouse script and HUD callbacks.
 w,h=1920,1080
 world.z=5
-tap(F7) active()
+tap(F2) active()
 local function marked()
     assert(world.marker and rows[8]:find("XYZ"), rows[8])
 end
@@ -149,7 +149,7 @@ print("PASS timeout and native faults leave camera usable and allow another pick
 polls,starts=world.polls,world.starts
 world.delay=5 tap(2)
 tap(END) stopped()
-world.delay=0 tap(F7)
+world.delay=0 tap(F2)
 for i=1,8 do frame() rejected("RMB") end
 assert(world.polls==polls+6 and world.starts==starts+1,"old probe was abandoned or restarted")
 tap(2) marked()

@@ -1,6 +1,8 @@
 # GTA VI RTS · Experiment 03 handoff
 
-**Ready for authorized single-player testing. The playable 5v5 milestone is still open.** The camera, terrain and infantry have only been exercised offline in this project. No game install, launch, live changes, merge or release. Wait for the owner's explicit authorization before installing or testing in-game.
+**Live testing authorized and started. The playable 5v5 milestone is still open.** On 2026-12-27 the owner authorized local installation and single-player testing. All five runtime files from `5f7abdc` were first installed without replacing existing files. VISE 1.0.0 matched GTA VI 1.0.2.1. No merge or release is authorized.
+
+**First session.** Two F7 attempts logged `No HUD bridge available` with frame generation safe mode active. The camera guard refused entry. At the owner's request the local RydeME Coordinate Suite entry script was moved into `scripts/.disabled/` to free F2. Its shared libraries and data stayed in place. The F2 revision adds a compact game-sprite HUD when the standard overlay is unavailable. VISE hot reload logged `03 ready | F2 on foot to start`. All five installed files matched the working sources by SHA-256. Verify entry, mouse, marker, infantry and cleanup before accepting gameplay. Do not re-enable another F2 handler alongside this one.
 
 Work on `develop/experiment-03` in the private diskondire/GTA-VI-RTS repository. Check current Git status and read the [controls and exit safeguards](README.md) first. The clean Experiment 02 baseline was [a473259](https://github.com/diskondire/GTA-VI-RTS/tree/a473259615f5e8cdeaa3a300ec279da4f2e01aa2). Its [handoff](https://github.com/diskondire/GTA-VI-RTS/blob/a473259615f5e8cdeaa3a300ec279da4f2e01aa2/HANDOFF.md) preserves the earlier research. The infantry foundation is `2c5ae0e` and the integrated source and tests are `c993c38`. For source rollback use the baseline in a separate checkout. For a future authorized deployment, retain any previous files and restore them together after a confirmed reset and exit. Never mix script versions.
 
@@ -8,13 +10,13 @@ Work on `develop/experiment-03` in the private diskondire/GTA-VI-RTS repository.
 
 | Module | Responsibility |
 |---|---|
-| [rts_mouse](scripts/rts_mouse.luau) | F7 and End, camera recovery, player guards, suppression through button release, click snapshots and HUD |
+| [rts_mouse](scripts/rts_mouse.luau) | F2 and End, camera recovery, player guards, suppression through button release, click snapshots and HUD |
 | [rts_terrain](scripts/lib/rts_terrain.luau) | Calibrated projection, async collision, water and slope checks, latest click and its command, destination and icon projection |
 | [rts_roster](scripts/lib/rts_roster.luau) | Serial model, tracked request and equipment queue, stable IDs, late results and confirmed reset |
 | [rts_infantry](scripts/lib/rts_infantry.luau) | Exact handle and ownership checks, placement, private groups, loadout and native tasks |
 | [rts_battle](scripts/lib/rts_battle.luau) | Selection, spaced move destinations, health, route monitoring, combat orders, retargeting and HUD |
 
-The HUD samples input and draws cached data. Game natives run on the script thread. Rays use the displayed pointer before pan. Markers reproject after pan. The fixed north-up camera remains at −72°, initially 34 m high, with 16–60 m height and 45 m pan limits. No streaming focus change, player teleport or third-person combat path. Delete discards pending rays. Home keeps the marker. The original probe still uses mask −1, flags 4, a 240 m range, a 1.5 s timeout and one latest replacement. Probe cancellation, surface handles, water misses and projection timing need native confirmation.
+The overlay samples input and draws cached data. Game natives and the optional VISE `ui_kit_draw` sprite path run on the script thread. Sprite mode samples buttons only on ticks and uses fewer text rows to limit shared sprite usage. Rays use the displayed pointer before pan. Markers reproject after pan. The fixed north-up camera remains at −72°, initially 34 m high, with 16–60 m height and 45 m pan limits. No streaming focus change, player teleport or third-person combat path. Delete discards pending rays. Home keeps the marker. The original probe still uses mask −1, flags 4, a 240 m range, a 1.5 s timeout and one latest replacement. Probe cancellation, surface handles, water misses and projection timing need native confirmation.
 
 ## Native evidence and constraints
 
@@ -28,17 +30,17 @@ Read-only checks found VISE **1.0.0** in the installed bundle and bootstrap log.
 
 ## Offline evidence
 
-Run `node tests/check.mjs` with Node and luau-web 1.5.1, or supply an existing module entry file as the second argument, e.g. `node tests/check.mjs "/path/to/luau-web/src/index.js"`. The strict VISE validator also passed against the installed `natives.1.0.2.1.json` for all five scripts with zero errors or warnings. Static validation cannot establish the semantics of native calls.
+Run `node tests/check.mjs` with Node and luau-web 1.5.1, or supply an existing module entry file as the second argument, e.g. `node tests/check.mjs "/path/to/luau-web/src/index.js"`. The strict VISE validator passed against the installed `natives.1.0.2.1.json` for all five scripts with zero errors or warnings when staged with the VISE `ui_kit_draw` and `ui_kit_font` modules in `scripts/lib`. Static validation cannot establish the semantics of native calls.
 
-**29 groups passed.** All 17 previous groups passed, including 3,240 synthetic picks with maximum errors of 0.00071 m and 0.0740 px. The [roster](tests/roster.luau) and [battle](tests/battle.luau) tests add 12 groups covering asynchronous failures, ambient sentinels, ownership loss, individual and box selection, order snapshots, simulated 1v1 through 5v5, cleanup and exploratory 10v10. [Mock actors](tests/actors.luau) receive explicit positions, interruptions, health changes and deaths. These runs prove dispatch and state transitions only.
+**30 groups passed.** All 17 previous groups passed, including 3,240 synthetic picks with maximum errors of 0.00071 m and 0.0740 px. The [roster](tests/roster.luau) and [battle](tests/battle.luau) tests add 12 groups covering asynchronous failures, ambient sentinels, ownership loss, individual and box selection, order snapshots, simulated 1v1 through 5v5, cleanup and exploratory 10v10. A further group checks F2, the sprite fallback, watchdog and cleanup. [Mock actors](tests/actors.luau) receive explicit positions, interruptions, health changes and deaths. These runs prove dispatch and state transitions only.
 
 A rotating budget prevents units at the end of the list from missing updates at low tick rates. Positions and health refresh at most about 10 Hz per unit, with immediate reprojection during camera movement. In steady simulated combat at 60 Hz, actor calls averaged **7.52/tick at 5v5** over 600 ticks and **15.47/tick at 10v10** over 120. These counts exclude camera, projection, input, spawn, first orders and reset. No game frame rate, streaming cost or native latency was measured. Creation, simultaneous orders, moving-camera projection and mass cleanup are priority hitch checks.
 
-## Live acceptance after authorization
+## Live acceptance
 
 1. Confirm versions, preserve prior files and use only the five runtime files. Choose a quiet, flat, open area away from traffic, bystanders, missions and other camera mods. Stay on foot. Run the [Experiment 02 checklist](README.md#later-in-game-checklist) first. Stop on input leakage or recovery failure.
 2. **One unit.** Press 1 and click clear terrain away from the player. Check model, grounding, ID, loadout and dot alignment while panning. Press 3, click its dot and right-click open ground. Verify actual arrival, then a blocked route. Backspace must leave the camera active with Field clear and no actor or weapon left behind. Repeat during a pending spawn and verify late cleanup.
 3. **1v1.** Place Blue and Red several metres apart, with the player clear of the firing line. Check both hold. Right-click the enemy with one selected. Confirm actual hostile fire and health loss, Space to stop both, Space to resume. Check neither targets the player or bystanders. Reset after a death and verify corpse removal.
-4. **3v3.** Test both sides, reverse drag, a mixed box, formation spacing, manual focus, reacquisition, pan, zoom and End recovery. Interrupt a move with an attack and verify a fresh F7 session is empty.
+4. **3v3.** Test both sides, reverse drag, a mixed box, formation spacing, manual focus, reacquisition, pan, zoom and End recovery. Interrupt a move with an attack and verify a fresh F2 session is empty.
 5. **5v5 acceptance.** Place five of each, wait for the counts and press Space. Stay overhead with no player combat or further orders. Observe both sides engaging, target changes, casualties and a result. Reset and repeat. Inspect for surviving actors, pickups, modified bystanders, stuck controls and delayed arrivals. Only then consider optional 10v10. The cap is ten per side including fallen units.
 6. Record resolution, input mode, FPS and tick gaps at each stage, observed AI and cleanup, and relevant `[RTS Mouse]`, `[RTS Terrain]` and `[RTS Units]` logs. Stop on unintended actors, stuck hostility, unresolved ownership or severe hitches. Keep the script loaded for pending cleanup. Update this handoff with native evidence before marking the milestone complete.
