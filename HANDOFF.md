@@ -2,6 +2,22 @@
 
 **2026-12-27–28 · develop/experiment-03**. The owner authorized installation, live control, larger battles and later ground vehicles and interiors. Keep main and releases untouched. The owner asked for no further downloads. Keep local gameplay and logs private.
 
+## Known issues — queued for next Codex session
+
+### City firefight: NPCs stop responding and new groups cannot spawn
+
+**Open — owner-reported on 28 December 2026; root cause unconfirmed.** Tracking: [issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1).
+
+The owner reports that, in the city after a gunfight, NPCs stop responding and new NPC groups cannot be spawned. The owner asked Codex to investigate once the development chat resumes. Inspect the affected VISE logs locally in that session; no upload to the UI/advisory chat is required. Keep raw gameplay logs private.
+
+- Establish the affected time window and actual installed build before associating this report with a published fix. The last recorded installed checkpoint below is `a28f97e`; the subsequent passenger-splitting and vehicle-read changes have offline evidence only.
+- Confirm whether unresponsiveness affects owned RTS troops, ambient NPCs or both, and which group/template action fails. Distinguish group reinforcements from two-army battle presets that require an empty field.
+- Trace from the first error through command rejection, spawn/equipment queues and cleanup. Check `[RTS Mouse] error`, `Reset after`, `Wait for placement`, `Cleanup pending - End to retry` and whether `Field clear` is reached. Correlate Rampage/police-response and transport activity if present.
+- Shared cleanup or pending work is a diagnostic candidate, not a confirmed cause. The earlier unexpected-vehicle assertion and quiet-firefight observations below do not establish that this is the same incident.
+- Record the matched cause and verification evidence in issue #1 and this handoff. Do not mark fixed until surviving owned troops accept fresh orders and new group placement succeeds after the affected scenario, with cleanup guarantees intact.
+
+This entry queues investigation for the next development session. It does not restart the stopped game session, authorize an unattended game launch, or claim that logs have already been inspected here.
+
 ## Resume here · 28 December, 00:18 local
 
 **Stopped at the owner's request.** The branch tip contains two changes tested offline after the last game run. The installed build is `a28f97e`. Its script and asset set is the rollback point for this session. No further game inputs or hot reload were issued after the field cleared. No merge, tag or release.
