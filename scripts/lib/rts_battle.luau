@@ -575,10 +575,13 @@ local function approach(r,u,sight)
     local f,v=u.fire,u.target
     local range=contactRange(u)
     local start,stop,goal=range+2,if sight then range else range-2,range-3
-    -- A quiet FRA pair still dropped its tasks at 60-63 m. Give that
-    -- pursuit a closer waypoint only while sight is absent. Stop early
-    -- at normal weapon contact as soon as the sightline opens.
-    if not sight and range>55 then start,stop,goal=55,55,53.5 end
+    -- Test normal rifle contact first. A dry pair that reached ~54 m
+    -- and then lost another task can try once at ~44 m. A clear sightline
+    -- always restores the full contact range, even during the last walk.
+    local hiddenRifle=not sight and range>55
+    local closer=hiddenRifle and f.dryContact and not f.last
+    if closer then start,stop,goal=48,45,43.5
+    elseif hiddenRifle then start,stop,goal=55,55,53.5 end
     local distance=math.sqrt(I.distance2(u.pos,v.pos))
     local leg=f.approach
     if leg then
@@ -593,8 +596,11 @@ local function approach(r,u,sight)
         -- A clear in-range contact may interrupt the walk. A false LOS
         -- read is common even in the open. Return to native pursuit near
         -- contact range, leaving actual sight and firing to Rockstar.
-        if distance<=stop or blocked then
-            if f.gun then trace(r,u,if blocked then "approach blocked" else "approach contact") end
+        if distance<=stop or blocked or (arrived and f.finalApproach) then
+            if hiddenRifle and not blocked and not f.last and not f.finalApproach then f.dryContact=true end
+            if f.gun then
+                trace(r,u,if blocked then "approach blocked" elseif distance<=stop then "approach contact" else "approach arrived")
+            end
             f.progress,f.separation=r.now,distance
             return false
         end
@@ -602,6 +608,7 @@ local function approach(r,u,sight)
             u.checkCombat=r.now+0.45
             return true
         end
+    elseif f.finalApproach then return false
     elseif (u.retries or 0)<1 then
         -- A first native task can run its full 12 s without closing or
         -- firing. Avoid a second idle cycle only after ten quiet seconds
@@ -609,6 +616,9 @@ local function approach(r,u,sight)
         if r.now-math.max(f.progress,f.last or f.start)<10 then return false end
     elseif r.now-f.progress<5 then return false end
     if distance<=start or (f.steps or 0)>=3 or math.abs(u.pos.z-v.pos.z)>8 then return false end
+    -- Let one side close the remaining gap. Two simultaneous 11 m
+    -- approaches would take a pair from 55 m to ~33 m in a single leg.
+    if v.target==u and v.fire and v.fire.finalApproach and v.fire.approach then return false end
     local h=u.handle
     if call("PED::IS_PED_ON_FOOT","h->b",h)~=true
         or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
@@ -630,6 +640,7 @@ local function approach(r,u,sight)
         return false
     end
     I.walk(u,q,false)
+    if closer then f.finalApproach=true end
     f.approach={point=q,anchor=u.pos,start=r.now,changed=r.now}
     u.checkCombat=r.now+0.45
     if f.gun then trace(r,u,string.format("approach %d leg=%.1f",f.steps,math.sqrt(I.distance2(u.pos,q)))) end

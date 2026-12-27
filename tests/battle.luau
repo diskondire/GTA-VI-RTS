@@ -1263,14 +1263,14 @@ do
         -- Reproduce the 90.4 m FRA standoff. Only the test changes native
         -- positions, combat readback, LOS, shots and damage independently.
         local gun=require("rts_loadout").guns[3]
-        local function pair(both,initial)
+        local function pair(both,initial,visible)
             local units=field(2)
             local u,v=units[1],units[2]
             local a,b=actor(u.handle),actor(v.handle)
             for _,p in units do
                 local native=actor(p.handle)
                 p.gun,p.weapon,p.contact=3,gun.hash,gun.contact
-                native.gun,native.ammo,native.upright,native.hidden=gun.hash,gun.ammo,true,true
+                native.gun,native.ammo,native.upright,native.hidden=gun.hash,gun.ammo,true,not visible
             end
             b.x,v.pos.x=a.x+(initial or 90.4),a.x+(initial or 90.4)
             v.holding=not both
@@ -1318,6 +1318,57 @@ do
         assert(measured)
         clear()
         print("PASS dropped 90 m pursuits recover on both sides and retain first shot, ammo, HP, range and retries")
+
+        -- At dusk both rifles reached 53-54 m, then dropped another
+        -- task at 55.1 m. Two 1.6 m walks spent the old final attempts.
+        u,v,a,b=pair(true)
+        fa,fb=u.fire,v.fire
+        local function separation(distance)
+            b.x=a.x+distance
+            u.pos.x,v.pos.x=a.x,b.x
+        end
+        step(118)
+        separation(92.4)
+        a.order,b.order="dropped","dropped"
+        step(42)
+        assert(fa.steps==1 and fb.steps==1 and u.retries==0 and v.retries==0)
+        a.x=a.goal.x
+        separation(59.7)
+        step(8)
+        assert(fa.steps==2 and fb.steps==1)
+        a.x+=0.4
+        separation(56)
+        step(8)
+        assert(fb.steps==2)
+        separation(53.8)
+        step(9)
+        assert(fa.dryContact and fb.dryContact and u.retries==1 and v.retries==1)
+        moves=fake.moves
+        step(114)
+        assert(a.order=="attack" and b.order=="attack" and fake.moves==moves)
+        separation(55.1)
+        a.order,b.order="dropped","dropped"
+        step(30)
+        local last=if fa.finalApproach then fa else fb
+        local opposite=if last==fa then fb else fa
+        assert(last.approach and last.steps==3 and opposite.steps==2 and not opposite.approach)
+        assert(fake.moves==moves+1 and math.abs(math.abs(last.approach.point.x-last.approach.anchor.x)-11.6)<0.01)
+        assert(not fa.first and not fb.first and not fa.damage and not fb.damage)
+        separation(44.7)
+        a.hidden,b.hidden=false,false
+        step(9)
+        assert(not last.approach and a.order=="attack" and b.order=="attack" and fake.moves==moves+1)
+        a.firing,b.ammo=true,gun.ammo-1
+        step(4)
+        assert(fa.first=="shot" and fb.first=="ammo" and fa.initial==90.4 and fb.initial==90.4)
+        clear()
+        u,v,a,b=pair(false,54.5,true)
+        moves=fake.moves
+        a.firing=true step(5) a.firing=false
+        dropped(a,nil,175)
+        assert(u.fire.first=="shot" and u.contact==65 and not u.fire.steps and fake.moves==moves)
+        clear()
+        print("PASS dusk rifle retry uses one final approach to 44 m, avoids paired overshoot and keeps visible 54.5 m contact")
 
         -- The native task can report active for a full 12 s and only
         -- drop on the next review. A brief drop still gets a retry first.
@@ -1387,8 +1438,10 @@ do
         a.x=b.x-54.5
         step(8)
         assert(not f.approach and a.order=="attack" and f.steps==1 and f==u.fire)
-        dropped(a,nil,100)
-        assert(fake.moves==moves and not f.approach,"do not close below the quiet pursuit threshold")
+        dropped(a,nil,110)
+        assert(fake.moves==moves+1 and f.finalApproach and f.approach and math.abs(b.x-a.goal.x-43.5)<0.01)
+        b.hidden=false step(8)
+        assert(not f.approach and a.order=="attack","new sight interrupts the last walk even at 54.5 m")
         clear()
         u,v,a,b=pair(false,60.4)
         dropped(a,nil,78)
