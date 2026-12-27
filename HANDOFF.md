@@ -18,6 +18,24 @@ The owner reports that, in the city after a gunfight, NPCs stop responding and n
 
 This entry queues investigation for the next development session. It does not restart the stopped game session, authorize an unattended game launch, or claim that logs have already been inspected here.
 
+## UI direction — compact faction catalogue selected by owner
+
+**Design reference chosen on 28 December 2026; catalogue redesign pending implementation.** The owner selected the compact black-and-gold layout with the right-hand catalogue and small combined squad/command dock at the bottom left. The later traditional-RTS minimap/command-grid alternative and interactive mockup were cancelled. Use the selected layout as the reference; do not continue that alternative.
+
+[Owner-selected compact mockup](https://chatgpt.com/library?file_id=libfile_8c558184f0d48191ae41f0662fb51853&account_id=personal). This private Library reference is a design image, not an implemented build.
+
+### Catalogue requirement
+
+- Provide **Units / Groups / Modules** as separate catalogue tabs.
+- Add a **Faction** selector that filters the unit roster and group templates. Police, Mafia, Security and other supported faction collections are roster identities; Blue/Red/Green/Violet remain ownership and diplomacy teams.
+- Under a faction, organise supported entries into **Personnel / Vehicles**, with search, item/loadout details and an explicit **Place on: [team]** action.
+- Keep browsing independent of command-team selection and placement. Changing faction must not transfer existing units, switch the controlled team or immediately spawn anything.
+- Reuse supported role/model and group-template data. Police/SWAT can be organised within the Police collection; do not treat illustrative mockup roles or vehicles as already supported. Show only implemented catalogue entries.
+- Keep Modules for actual scenario tools; shared modules need not be duplicated for every faction.
+- Preserve the existing black/gold visual style and compact squad dock. Reuse the previously rendered icon assets. Proposed hotkeys still need a conflict review.
+
+At runtime checkpoint `4950ccc`, `rts_hud.luau` still organises the catalogue as Infantry, Groups, Transport and Battle presets, while `rts_editor.luau` uses its factions panel for coloured-team diplomacy. Those existing features do **not** complete the requested faction-specific catalogue. Track the new catalogue as a separate implementation task and update this status only after it is built and verified.
+
 ## Resume here · 28 December, 00:18 local
 
 **Stopped at the owner's request.** The branch tip contains two changes tested offline after the last game run. The installed build is `a28f97e`. Its script and asset set is the rollback point for this session. No further game inputs or hot reload were issued after the field cleared. No merge, tag or release.
