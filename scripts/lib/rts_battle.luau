@@ -574,6 +574,11 @@ end
 local function approach(r,u,sight)
     local f,v=u.fire,u.target
     local range=contactRange(u)
+    local start,stop,goal=range+2,if sight then range else range-2,range-3
+    -- A quiet FRA pair still dropped its tasks at 60-63 m. Give that
+    -- pursuit a closer waypoint only while sight is absent. Stop early
+    -- at normal weapon contact as soon as the sightline opens.
+    if not sight and range>55 then start,stop,goal=55,55,53.5 end
     local distance=math.sqrt(I.distance2(u.pos,v.pos))
     local leg=f.approach
     if leg then
@@ -588,7 +593,7 @@ local function approach(r,u,sight)
         -- A clear in-range contact may interrupt the walk. A false LOS
         -- read is common even in the open. Return to native pursuit near
         -- contact range, leaving actual sight and firing to Rockstar.
-        if distance<=range-(if sight then 0 else 2) or blocked then
+        if distance<=stop or blocked then
             if f.gun then trace(r,u,if blocked then "approach blocked" else "approach contact") end
             f.progress,f.separation=r.now,distance
             return false
@@ -598,7 +603,7 @@ local function approach(r,u,sight)
             return true
         end
     elseif (u.retries or 0)<1 or r.now-f.progress<5 then return false end
-    if distance<=range+2 or (f.steps or 0)>=3 or math.abs(u.pos.z-v.pos.z)>8 then return false end
+    if distance<=start or (f.steps or 0)>=3 or math.abs(u.pos.z-v.pos.z)>8 then return false end
     local h=u.handle
     if call("PED::IS_PED_ON_FOOT","h->b",h)~=true
         or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
@@ -611,7 +616,7 @@ local function approach(r,u,sight)
     if #r.units>10 and r.now<(r.nextApproach or 0) then return false end
     r.nextApproach=r.now+0.2
     f.steps=(f.steps or 0)+1
-    local fraction=math.min(18,distance-range+3)/distance
+    local fraction=math.min(18,distance-goal)/distance
     local p={x=u.pos.x+(v.pos.x-u.pos.x)*fraction,y=u.pos.y+(v.pos.y-u.pos.y)*fraction,z=u.pos.z}
     local floor=I.ground(p,2)
     local q=floor and I.destination(nil,floor,false)
@@ -644,7 +649,18 @@ local function reviewFire(r,u)
         local d=math.sqrt(I.distance2(u.pos,old.pos))
         if d<f.separation-1.5 then f.progress,f.separation=r.now,d
         else f.separation=math.max(f.separation,d) end
-        if state~="quiet" then f.approach=nil end
+        local leg=f.approach
+        if leg and state~="quiet" then
+            -- The engine can holster during a run. A redraw or its
+            -- cooldown isn't a new leg. Actual shots, ammo loss, reload
+            -- and knockdown all set f.last and take priority immediately.
+            local drawing=state=="redraw" or (state=="busy" and f.redraw and r.now-f.redraw<4)
+            if drawing and (not f.last or f.last<leg.start) and r.now-leg.start<10 then
+                u.checkCombat=r.now+0.5
+                return
+            end
+            f.approach=nil
+        end
     end
     if state=="busy" or state=="missing" then return end
     if state=="redraw" then u.checkCombat=r.now+1 return end

@@ -1263,7 +1263,7 @@ do
         -- Reproduce the 90.4 m FRA standoff. Only the test changes native
         -- positions, combat readback, LOS, shots and damage independently.
         local gun=require("rts_loadout").guns[3]
-        local function pair(both)
+        local function pair(both,initial)
             local units=field(2)
             local u,v=units[1],units[2]
             local a,b=actor(u.handle),actor(v.handle)
@@ -1272,7 +1272,7 @@ do
                 p.gun,p.weapon,p.contact=3,gun.hash,gun.contact
                 native.gun,native.ammo,native.upright,native.hidden=gun.hash,gun.ammo,true,true
             end
-            b.x,v.pos.x=a.x+90.4,a.x+90.4
+            b.x,v.pos.x=a.x+(initial or 90.4),a.x+(initial or 90.4)
             v.holding=not both
             fake.loaded,fake.ground=true,5
             r.automatic=true
@@ -1299,6 +1299,9 @@ do
         assert(fa.approach and fb.approach and u.target==v and v.target==u)
         a.x,b.x=a.goal.x,b.goal.x
         step(10)
+        assert(fa.steps==2 and fb.steps==2 and a.order=="move" and b.order=="move")
+        a.x,b.x=a.x+2.45,b.x-2.45
+        step(10)
         assert(a.order=="attack" and b.order=="attack" and not fa.approach and not fb.approach)
         assert(fa==u.fire and fb==v.fire and not fa.first and not fb.first and fa.initial==90.4)
         local line=#logs
@@ -1308,7 +1311,7 @@ do
         assert(fa.first=="shot" and fb.first=="ammo" and fa.damage and u.retries==2)
         local measured=false
         for j=line+1,#logs do
-            if logs[j]:find("FRA shot",1,true) and logs[j]:find("initial=90.4 range=59.4 closed=31.0 retries=2",1,true) then
+            if logs[j]:find("FRA shot",1,true) and logs[j]:find("initial=90.4 range=54.5 closed=35.9 retries=2",1,true) then
                 measured=true
             end
         end
@@ -1320,12 +1323,37 @@ do
         dropped(a,nil,78)
         assert(u.fire.approach and v.holding and b.order=="hold")
         a.x=a.goal.x step(7)
-        assert(u.fire.steps==2 and a.order=="move" and a.goal.x-a.x<11)
+        assert(u.fire.steps==2 and a.order=="move" and a.goal.x==a.x+18)
         a.x,b.hidden=b.x-64,false
         step(9)
         assert(a.order=="attack" and u.target==v and v.holding and b.order=="hold")
         clear()
         print("PASS one mobile fighter can close a second leg while the defender holds, then react to fresh sight")
+
+        u,v,a,b=pair(false,62.6)
+        dropped(a,nil,78)
+        local f=u.fire
+        local leg=assert(f.approach)
+        moves=fake.moves
+        assert(math.abs(b.x-a.goal.x-53.5)<0.01 and u.contact==65)
+        fake.noDraw=true step(15)
+        assert(f.redraw and f.approach==leg and f.steps==1)
+        fake.noDraw=nil step(6)
+        assert(fake.moves==moves and f.approach==leg and not f.first)
+        a.x=b.x-54.5
+        step(8)
+        assert(not f.approach and a.order=="attack" and f.steps==1 and f==u.fire)
+        dropped(a,nil,100)
+        assert(fake.moves==moves and not f.approach,"do not close below the quiet pursuit threshold")
+        clear()
+        u,v,a,b=pair(false,60.4)
+        dropped(a,nil,78)
+        assert(u.fire.approach)
+        moves=fake.moves
+        a.firing=true step(35)
+        assert(u.fire.first=="shot" and not u.fire.approach and fake.moves==moves)
+        clear()
+        print("PASS quiet rifles close from 60 m, redraw keeps the route and actual shooting supersedes it")
 
         u,v,a,b=pair(false)
         moves=fake.moves
