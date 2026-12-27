@@ -533,6 +533,57 @@ do
     leave(d) step(5)
     print("PASS native entering animation is respected and missed reservation cancels queued drive")
 
+    do
+        local rear=soldier(1,13,17)
+        local group={d,p,rear}
+        local team=B.group(r,false,group)
+        B.roster(r,team)
+        local prior=fake.drives
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        enter(d,borrowed) step(6)
+        enter(p,borrowed) step(5)
+        M.drive(r,borrowed,goal,R.note)
+        step(80)
+        assert(rear.ride.seat==2 and rear.team==team and borrowed.pending and not borrowed.trip)
+        step(190)
+        assert(not rear.ride and not rear.team and not rear.selected and not actor(rear.handle).boarding)
+        assert(d.team==team and p.team==team and d.selected and p.selected)
+        assert(borrowed.crew==2 and borrowed.aboard==2 and borrowed.trip and fake.drives==prior+1)
+        B.roster(r,rear)
+        assert(B.squad(r)[1]==rear and #B.squad(r)==1)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) leave(p) step(5)
+        print("PASS grouped passenger misses two doors, splits off selectable on foot and confirmed crew drives once")
+
+        fake.totalSeats=2
+        team=B.group(r,false,group)
+        B.roster(r,team)
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        assert(not rear.ride and rear.team==team)
+        M.unload(r,borrowed,R.note) step(5)
+        assert(not d.ride and p.team==team and rear.team==team and not next(r.vehicles))
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        M.drive(r,borrowed,goal,R.note)
+        enter(d,borrowed) step(6)
+        assert(not rear.team and not rear.selected and not rear.ride and d.team==team and p.team==team)
+        assert(borrowed.pending and not borrowed.trip)
+        enter(p,borrowed) step(5)
+        assert(borrowed.trip and fake.drives==prior+2)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) leave(p) step(5)
+
+        team=B.group(r,false,group)
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        local changed=B.group(r,false,{p,rear})
+        enter(d,borrowed) step(6)
+        assert(rear.team==changed and p.team==changed)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) step(5)
+        B.group(r,true,group)
+        fake.totalSeats=nil
+        print("PASS seat shortage commits only after driver confirmation and respects unload and later regrouping")
+    end
+
     street.seats[-1]=foreign
     street.lock=7
     assert(not M.nearest(r,crew,false,R.note))

@@ -158,18 +158,20 @@ function Infantry.identity(u)
     if call("PED::IS_PED_A_PLAYER","h->b",h) ~= false then return "unsafe","player" end
     local model=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
     if model ~= u.model then return "unsafe","model "..tostring(model) end
-    if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
-        if not u.ride or not u.ride.check(u.ride,u) then return "unsafe","vehicle" end
-    end
     local mission = call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
-    if mission == false and not u.claimed then return "new" end
-    if mission ~= true or call("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",h) ~= true then
+    local fresh=mission == false and not u.claimed
+    if not fresh and (mission ~= true or call("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",h) ~= true) then
         return "unsafe","mission="..tostring(mission).." or script mismatch"
     end
     if u.group and call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h) ~= u.group then
         return "unsafe","group"
     end
-    return "owned"
+    -- Only a verified script ped may wait out a vehicle transition. A
+    -- mission, model or group mismatch still takes the strict error path.
+    if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
+        if not u.ride or not u.ride.check(u.ride,u) then return "unsafe","vehicle" end
+    end
+    return if fresh then "new" else "owned"
 end
 
 -- Only an exact newly returned handle can cross this boundary.
@@ -184,7 +186,7 @@ local function claim(u)
 end
 
 function Infantry.live(u)
-    return Infantry.identity(u) == "owned" and call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle) == false
+    return not u.vehicleWait and Infantry.identity(u) == "owned" and call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle) == false
 end
 
 -- Change only the chosen owned infantry. Never rewrite the relationship

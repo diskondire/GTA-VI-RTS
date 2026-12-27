@@ -882,6 +882,29 @@ do
     clear()
     print("PASS automatic skirmish retains selection across knockdowns until confirmed native death")
 
+    do
+        units=field(2)
+        r.automatic=true
+        local waiting,other=units[1],units[2]
+        local a=actor(waiting.handle)
+        a.seated=true
+        waiting.selected,waiting.audit=true,0
+        step(22)
+        assert(waiting.vehicleWait and not waiting.ride and waiting.selected and not waiting.dead)
+        assert(r.fighting and not r.cleaning and #r.units==2 and a.owned)
+        local n=fake.moves
+        B.point(r,origin,{x=28,y=29,z=5,squad={waiting,other}})
+        assert(fake.moves==n+1 and other.move and not waiting.move)
+        a.owned=false
+        local state,why=require("rts_infantry").identity(waiting)
+        assert(state=="unsafe" and why~="vehicle")
+        a.owned=true
+        a.seated=false
+        step(6)
+        assert(not waiting.vehicleWait and waiting.selected and r.fighting and waiting.target==other)
+        clear()
+        print("PASS unexpected vehicle read isolates one owned soldier until a verified return on foot")
+    end
     units=field(3)
     local mover,foe,ally=units[1],units[2],units[3]
     assert(F.set(r,1,3,1))

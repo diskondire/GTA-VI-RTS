@@ -296,6 +296,48 @@ local function access(v)
     return true
 end
 
+-- Remember only the group present when this order was given. Don't
+-- fragment it if the driver is refused, the order changes or the car leaves.
+local function rememberOverflow(v,squad)
+    for _,u in squad do
+        if not u.ride and u.side==v.side and u.team and Factions.alive(u) then
+            v.overflow=v.overflow or {}
+            v.overflow[u]=u.team
+        end
+    end
+end
+
+local function splitFoot(r,v,u,team)
+    if not team or u.team~=team or u.ride or not Factions.alive(u) or u.side~=v.side
+        or not table.find(r.units,u) or not I.live(u) then return false end
+    local shared,selected=false,false
+    for _,mate in v.seats do
+        if mate.team==team and mate.ride and mate.ride.v==v and Factions.alive(mate) then
+            shared=true
+            if mate.selected then selected=true end
+        end
+    end
+    if not shared then return false end
+    u.team=nil
+    if selected then u.selected=false end
+    local last
+    for _,mate in r.units do
+        if mate.team~=team or not Factions.alive(mate) then continue end
+        if last then last=nil break end
+        last=mate
+    end
+    if last then last.team=nil end
+    log(string.format("Split #%d on foot from squad %d for vehicle #%d",u.id,team.id,v.id))
+    return true
+end
+
+local function confirmedDriver(r,v)
+    local d=v.seats[-1]
+    return not r.cleaning and not v.unload and not v.suspended and not v.settling and d and d.ride
+        and d.ride.phase=="aboard" and table.find(r.units,d) and seated(d.ride,d) and I.live(d)
+        and manifest(v,false,false,true)
+end
+
 local function board(r,v,squad,note)
     if r.cleaning or Factions.locked(r) or not v.ready or not identity(v,false)
         or not manifest(v,false) or speed(v)>0.8 or v.unload then note(r,"Transport unavailable") return end
@@ -316,7 +358,7 @@ local function board(r,v,squad,note)
             I.hold(u)
             u.advance=nil
             v.seats[i]=u
-            u.ride={v=v,seat=i,check=seated,phase="boarding",since=r.now}
+            u.ride={v=v,seat=i,check=seated,team=u.team,phase="boarding",since=r.now}
             call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,if v.borrowed then -1 else 25000,i,2,0)
             log(string.format("Board #%d vehicle #%d seat %d",u.id,v.id,i))
             count+=1
@@ -324,6 +366,7 @@ local function board(r,v,squad,note)
         end
     end
     if v.borrowed then v.crew=count end
+    if count>0 and count<#squad then rememberOverflow(v,squad) end
     note(r,if count>0 then string.format("Boarding %d / %d",count,#squad) else "Select same-side infantry")
     return count>0
 end
@@ -395,9 +438,10 @@ local function takeover(r,v,squad,note)
         I.hold(u)
         u.advance=nil
         v.seats[index]=u
-        u.ride={v=v,seat=index,check=seated,phase="boarding",since=r.now,waiting=index>=0}
+        u.ride={v=v,seat=index,check=seated,team=u.team,phase="boarding",since=r.now,waiting=index>=0}
     end
     call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",driver.handle,v.handle,-1,-1,2,0)
+    if count<#squad then rememberOverflow(v,squad) end
     log(string.format("Hijack #%d car #%d occupied=%s crew=%d",driver.id,v.id,tostring(who~=empty),count))
     note(r,if count<#squad then string.format("Seats %d / %d selected",count,#squad)
         elseif v.breakIn then "Approaching locked car" elseif who==empty then "Taking car" else "Taking driver seat")
@@ -522,7 +566,7 @@ function Motor.drive(r,v,p,note)
     -- boarding. Recheck the entire manifest and ground before dispatch.
     for _,u in v.seats do
         if v.settling or (u.ride and u.ride.phase=="boarding") then
-            v.pending={x=p.x,y=p.y,z=p.z,untilTime=r.now+(if v.hijack then 45 else 27)}
+            v.pending={x=p.x,y=p.y,z=p.z,untilTime=r.now+(if v.hijack then 65 else 28)}
             note(r,"Drive queued for vehicle #"..v.id)
             return
         end
@@ -601,12 +645,16 @@ local function cancelApproach(r,v)
     end
 end
 
--- A reservation is part of a queued drive. A failed entry cancels the
--- queue. A fresh order can then move the car and the units on foot.
-local function missed(r,v,u,index,note)
-    local queued=v.pending~=nil
+-- A timed-out passenger may leave a confirmed crew. Every other
+-- failure (including a driver failure) still cancels the queued route.
+local function missed(r,v,u,index,note,onFoot)
+    local queued,team=v.pending~=nil,u.ride.team
     release(v,u,index)
     if v.crew then v.crew=math.max(0,v.crew-1) end
+    if onFoot and index>=0 and team and confirmedDriver(r,v) and splitFoot(r,v,u,team) then
+        note(r,"#"..u.id.." split off on foot")
+        return
+    end
     v.pending=nil
     if not v.unload and not r.cleaning then
         log(string.format("No board #%d vehicle #%d seat %d queued=%s",u.id,v.id,index,tostring(queued)))
@@ -769,7 +817,7 @@ local function step(r,v,note)
                     log(string.format("Board #%d vehicle #%d seat %d",u.id,v.id,index))
                 else
                     if ride.walkUntil and I.live(u) then I.hold(u) end
-                    missed(r,v,u,index,note)
+                    missed(r,v,u,index,note,who==empty and table.find(r.units,u) and I.live(u))
                 end
                 continue
             end
@@ -780,8 +828,10 @@ local function step(r,v,note)
                 missed(r,v,u,index,note)
             elseif call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",u.handle,false,false,false)==false
                 and (v.unload or ride.phase~="boarding" or (not ride.waiting and age>26)) then
+                local onFoot=not v.unload and index>=0 and ride.phase=="boarding" and who==empty
+                    and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)==false
                 if I.live(u) then I.hold(u) end
-                if ride.phase=="boarding" then missed(r,v,u,index,note)
+                if ride.phase=="boarding" then missed(r,v,u,index,note,onFoot)
                 else
                     release(v,u,index)
                     if not r.cleaning then note(r,"On foot #"..u.id) end
@@ -811,6 +861,15 @@ local function step(r,v,note)
         end
     end
     if retry then retryDoor(r,v,retry) end
+    if v.unload or not next(v.seats) then v.overflow=nil end
+    if v.overflow and confirmedDriver(r,v) then
+        local split=0
+        for u,team in v.overflow do
+            if splitFoot(r,v,u,team) then split+=1 end
+        end
+        v.overflow=nil
+        if split>0 then note(r,split.." split off - no seats") end
+    end
     if not next(v.seats) then
         if v.breakIn and not v.unload and not r.cleaning then note(r,if v.reentered then "Driver could not board" else "Locked car - try another")
         elseif v.unload and not r.cleaning then note(r,"Unloaded #"..v.id) end

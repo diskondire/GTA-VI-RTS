@@ -12,7 +12,7 @@ local call=vise.native.call
 local alive=Factions.alive
 
 local function enemyOf(r,u,v)
-    if not v or v.ride or u.ride or not alive(v) then return false end
+    if not v or v.ride or u.ride or u.vehicleWait or v.vehicleWait or not alive(v) then return false end
     if u.responder then return v.rampage and v.reported end
     if v.responder then return u.rampage end
     return Factions.hostile(r,u,v.side)
@@ -586,10 +586,25 @@ local function observe(r,u)
     u.pos={x=x,y=y,z=z}
     -- Travel outside the original view does not delete either army.
     -- Revalidate the handle and ownership before every further order.
+    if u.vehicleWait and r.now<u.audit then return end
     if r.now>=(u.audit or 0) then
         local state,why=I.identity(u)
-        if u.ride and why=="vehicle" then u.audit=r.now+0.2 return end
+        if why=="vehicle" then
+            -- GTA can report occupancy long after an unload. Never claim
+            -- that car or task a ped in an unverified seat. Keep observing
+            -- this handle while the rest of the field continues normally.
+            if not u.ride and not u.vehicleWait then
+                u.vehicleWait=r.now
+                vise.log("[RTS Units] Waiting for verified footing #"..u.id)
+            end
+            u.audit=r.now+0.25
+            return
+        end
         assert(state=="owned","Unit identity changed #"..u.id.." "..tostring(why or state))
+        if u.vehicleWait then
+            vise.log(string.format("[RTS Units] Verified on foot #%d after %.2fs",u.id,r.now-u.vehicleWait))
+            u.vehicleWait=nil
+        end
         u.audit=r.now+1
     end
     if r.automatic and u.holstered and not u.ride and not u.equipping and not u.move and r.now>=(u.drawCheck or 0) then
@@ -640,7 +655,7 @@ end
 -- updates. A short grace period lets targets duck behind cover.
 local function advance(r,u)
     local a=u.advance
-    if not a or not alive(u) or u.ride or u.street or u.outSince or u.equipping or r.now<a.next then return end
+    if not a or not alive(u) or u.ride or u.vehicleWait or u.street or u.outSince or u.equipping or r.now<a.next then return end
     a.next=r.now+0.32+0.025*(u.id%5)
     if (r.fighting or (u.rampage and #r.responders>0)) and not u.holstered then
         local function nearby(v,range)
@@ -696,7 +711,7 @@ local function auto(r)
         return checked[u]
     end
     for _,u in r.units do
-        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.equipping or u.holstered or u.move or u.advance or u.street
+        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
             or (enemyOf(r,u,u.target) and (u.manual or not u.target.outSince)) then continue end
         local target,distance=nil,math.huge
         if u.inside then
