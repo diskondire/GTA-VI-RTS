@@ -4,7 +4,7 @@ local player, vehicle, dead = 1, false, false
 local camera, rendering, creates, destroys, offCalls = nil, nil, 0, 0, 0
 local ready, overlay, refusal, fault, drawFault = true, true, false, "", false
 local cameraId, ignoreRestore, ignoreDestroy = 81, false, false
-local tick, hud, unload, restore
+local tick, hud, unload, restore, motion, lease
 local cx, cy, w, h, rows, outlines = nil, nil, 1920, 1080, {}, {}
 local inHud, calls, unexpected = false, 0, false
 local icons,bars={},{}
@@ -72,7 +72,16 @@ local vise = {
     input = {is_key_down=function(k) return keys[k] == true end, pad_axis=function(k) return axes[k] or 0 end},
     joaat=function(s) return groupKeys[s] or s end, log=function(s) table.insert(logs, s) end,
     on_tick=function(fn) tick=fn end, on_unload=function(fn) unload=fn end,
-    events={on=function(name,fn) assert(name=="vise.mods.restore_all") restore=fn end},
+    events={
+        on=function(name,fn)
+            if name=="rts03.pointer.delta" then motion=fn
+            else assert(name=="vise.mods.restore_all") restore=fn end
+        end,
+        emit=function(name,value)
+            assert(not inHud and name=="rts03.pointer.active")
+            lease=value
+        end,
+    },
     ui={
         available=function() return overlay end,
         on_hud=function(fn) hud=fn end,
@@ -138,6 +147,19 @@ end
 frame()
 assert(calls==0)
 tap(0x76) stopped()
+motion({dx=500,dy=500})
+tap(F2) active()
+assert(lease and cx==960 and cy==540)
+motion({dx=80,dy=25}) motion({dx=20,dy=-15})
+axes[U]={1,1} frame()
+assert(math.abs(cx-1060)<0.01 and math.abs(cy-550)<0.01 and rows[2]:find("MOUSE"))
+motion({dx=0/0,dy=1}) motion({dx=10000,dy=0}) frame()
+assert(math.abs(cx-1060)<0.01 and math.abs(cy-550)<0.01)
+axes[U]=nil keys[0x4A]=true frame() keys[0x4A]=false
+assert(cx<1060 and rows[2]:find("KEYS"))
+tap(END) stopped() assert(not lease)
+creates,destroys,offCalls=0,0,0
+print("PASS GameInput mouse lease, relative deltas, duplicate suppression, invalid events and AUTO keys")
 vehicle=true tap(F2) vehicle=false
 dead=true tap(F2) dead=false
 overlay=false tap(F2) overlay=true

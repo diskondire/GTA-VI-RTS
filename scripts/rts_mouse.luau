@@ -74,6 +74,23 @@ local function log(message)
     vise.log("[RTS Mouse] " .. message)
 end
 
+-- The runner may consume raw motion without populating either look axis.
+-- The optional VISE plugin supplies relative motion, never keyboard or clicks.
+local function requestMouse(active)
+    if vise.events.emit then pcall(vise.events.emit,"rts03.pointer.active",active) end
+end
+
+vise.events.on("rts03.pointer.delta",function(delta)
+    local s=session
+    if not s or mode~=1 or type(delta)~="table" then return end
+    local dx,dy=delta.dx,delta.dy
+    if type(dx)~="number" or type(dy)~="number"
+        or not (math.abs(dx)<=8192 and math.abs(dy)<=8192) then return end
+    if not s.connected then log("GameInput connected") s.connected=true end
+    s.rawX+=dx
+    s.rawY+=dy
+end)
+
 -- The trainer leaves LOOK_LR/UD readable while suppressing gameplay actions.
 local controls, mouseControls = {}, {}
 for _, name in {"ATTACK", "ATTACK2", "AIM", "MELEE_ATTACK_LIGHT", "MELEE_ATTACK_HEAVY"} do
@@ -133,6 +150,7 @@ local function stop(reason)
     local s = session
     if not s then return end
     session = nil
+    requestMouse(false)
     Terrain.clear(terrain)
     releaseGuard = down(1) or down(2)
     pending = {cam = s.cam, reason = reason, attempts = 0}
@@ -171,7 +189,7 @@ local function start()
         lefts = 0, rights = 0, drags = 0, ping = 0, source = "WAIT",
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
-        age = 0, hudGap = 0, screen = {},
+        age = 0, hudGap = 0, screen = {}, rawX=0, rawY=0, renew=0,
     }
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
@@ -236,6 +254,34 @@ local function strength(s, index, x, y)
 end
 
 local function pointer(s, dt)
+    local mx,my=s.rawX,s.rawY
+    s.rawX,s.rawY=0,0
+    if mode==1 then
+        if s.age>=s.renew then
+            s.renew=s.age+0.6
+            requestMouse(true)
+        end
+        if mx~=0 or my~=0 then
+            if not s.movedMouse then log("GameInput movement received") s.movedMouse=true end
+            s.source,s.pick="MOUSE",nil
+            local scale=gain/1080
+            s.u=math.clamp(s.u+mx*scale/s.aspect,0,1)
+            s.v=math.clamp(s.v+my*scale*flip,0,1)
+            s.mouseUntil=s.age+0.1
+            return
+        end
+        -- Give the physical keyboard priority over a runner mapping the
+        -- same keys to a stick. This fallback always works in AUTO.
+        local dx,dy=axis(0x4C,0x4A),axis(0x4B,0x49)
+        if dx~=0 or dy~=0 then
+            local distance=gain*dt*(if down(0x10) then 0.12 else 0.65)
+            s.source,s.pick="KEYS",nil
+            s.u=math.clamp(s.u+dx*distance/s.aspect,0,1)
+            s.v=math.clamp(s.v+dy*distance*flip,0,1)
+            return
+        end
+        if s.mouseUntil and s.age<s.mouseUntil then return end
+    end
     local ux = look("PAD::GET_CONTROL_UNBOUND_NORMAL", lookX)
     local uy = look("PAD::GET_CONTROL_UNBOUND_NORMAL", lookY)
     local nx = look("PAD::GET_CONTROL_NORMAL", lookX)
@@ -331,6 +377,7 @@ local function commands(s)
             if not s.click then s.click=left end
         else
             Battle.select(field,left)
+            log((if left.drag then "Box" else "Click").." selected "..#Battle.squad(field))
         end
     end
     local c=s.click
@@ -398,6 +445,8 @@ local function tick(dt)
     suppress(controls)
     if pressed(0x4D) then -- M
         mode = mode % #sources + 1
+        requestMouse(false)
+        s.renew,s.rawX,s.rawY=0,0,0
         s.pick, s.source = nil, "WAIT"
         log("mode " .. sources[mode] .. " | " .. summary(s))
     end
@@ -566,4 +615,4 @@ vise.on_tick(function(dt)
         if releaseGuard then pcall(suppress, mouseControls) end
     end
 end)
-log("03 ready | F2 on foot to start | End to exit")
+log("03 ready | F2 on foot | GameInput + IJKL | End exit")
