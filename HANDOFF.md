@@ -22,7 +22,7 @@ This entry queues investigation for the next development session. It does not re
 
 **Design reference chosen on 28 December 2026; catalogue redesign pending implementation.** The owner selected the compact black-and-gold layout with the right-hand catalogue and small combined squad/command dock at the bottom left. The later traditional-RTS minimap/command-grid alternative and interactive mockup were cancelled. Use the selected layout as the reference; do not continue that alternative.
 
-[Owner-selected compact mockup](https://chatgpt.com/library?file_id=libfile_8c558184f0d48191ae41f0662fb51853&account_id=personal). This private Library reference is a design image, not an implemented build.
+[Owner-selected compact mockup](docs/ui-preview/compact-catalogue/compact-faction-catalogue.webp), [original rendered GTA icon pack](docs/ui-preview/compact-catalogue/GTA_RTS_GTA_Theme_Pack.zip), and [UI design handoff](docs/ui-preview/compact-catalogue/README.md) are now stored in this branch. These are design assets and implementation requirements; the working catalogue redesign is still pending.
 
 ### Catalogue requirement
 
