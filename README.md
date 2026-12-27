@@ -11,9 +11,9 @@ For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. 
 ## Build a squad
 
 1. In **Units**, pick a side and appearance. **Loadout** sets a kit for new infantry on this side. Search filters the catalogue. Use Enter to leave search.
-2. Click **Infantry team (3)** or **Infantry squad (5)**, then click clear terrain. Shift repeats group placement. For individuals and shuttles choose **Place Unit**. The preview estimates positions. The engine validates each slot on placement.
+2. Click a role, team, squad or shuttle, then left-click open terrain. The selected tool stays armed for more clicks while you hold Shift. A preview shows estimated positions. GTA validates each slot before deployment.
 3. Left-click a soldier, squad badge or shortcut. Drag a box for several units or Shift-click to change the selection. Press **G** to form one squad from selected teammates. Each squad has one badge at ground level. **Shift+G** splits it. Open **Roster** to select individual members.
-4. Left-click clear ground to move a selection. Right-click also moves, attacks a hostile unit, boards a friendly shuttle or uses a marked entrance. Esc clears a tool or selection. **3** returns to command mode.
+4. Left-click empty ground to deselect. Right-click to move, attack a hostile unit, board a friendly shuttle or use a marked entrance. For a specific order, click **Move** or **Attack Move**, then left-click terrain. Attack Move stops for visible hostile teams along the route and resumes toward each soldier's formation position when contact ends. A fresh move or attack overrides it. Esc clears a tool or selection. **3** returns to command mode.
 5. Double-click a unit or choose **Edit**. Apply a loadout, speed, engagement rule or formation. Formation changes move a squad immediately when it has valid positions. Armor depends on the model's equipment. A verified weapon can still be applied without armor.
 
 **Factions** configures two to four sides and the relationship between each pair. **Battles** includes presets for the active factions. Hostile teams engage automatically and accept new orders and reinforcements during combat. The normal editor has no battle pause button.
@@ -35,7 +35,7 @@ Rampage is opt-in per selection. Only owned RTS actors receive orders. After obs
 | G / Shift+G | Group / split |
 | Ctrl+G | Manual door search or use the marked entrance |
 | U | Unload selected crews, or all crews with no selection |
-| M | Travel chart. Click a location or terrain, drag or use WASD to pan, scroll to zoom |
+| M | Travel chart. Drag or use WASD to pan, scroll to zoom. Click terrain to mark a point, then **Teleport to Waypoint** |
 | V / R / O | Open GTA's map / return on the tested build / fly to an existing waypoint |
 | Backspace | Clear owned units, casualties, vehicles, responders and pending placements |
 | Delete | Clear marked doors, pending picks and staging. Existing orders continue |
@@ -46,7 +46,9 @@ Use the top number row. Left and right panels capture clicks. Wheel input over t
 
 ## Finding a battlefield
 
-**F2 starts in free flight.** Fly directly to any streamed area, even with troops deployed. Shift accelerates while held. Zoom out to cover more ground. **O** uses an existing in-game waypoint. **N** is an optional higher survey view. Press it again over dry, stable terrain to set a new local Home point, or just choose a deployment tool. A placement or order works directly from the survey view.
+**F2 starts in free flight.** Fly directly to any streamed area, even with troops deployed. Shift accelerates while held. Zoom out to cover more ground. Location shortcuts travel immediately. Chart marks are local to the open chart. Click **Teleport to Waypoint** or press **O** to travel to a mark. Close with M, Esc or right-click to discard it. **N** is an optional higher survey view. Press it again over dry, stable terrain to set a new local Home point, or just choose a deployment tool. A placement or order works directly from the survey view.
+
+**Using GTA's map.** Press **V** from the editor or the travel chart. Pan to a destination, press **Shift** to set it on the tested keyboard layout, then **R** to return. Click **Teleport to Waypoint** on the toolbar or chart, or press **O**. On the chart, **Use GTA GPS** replaces a temporary mark with the game's waypoint. Existing waypoints never move the camera automatically. GTA's full map pauses simulation. The RTS travel chart uses a separate location survey and keeps the simulation running.
 
 Locations include West Lawn for infantry, North Field for a shuttle road, Motel for the office door and Meadow for large battles. The distance is measured from the player’s starting position. The editor leaves the player there.
 
@@ -54,23 +56,24 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 
 ## Shuttles and entrances
 
-- Place a shuttle on a clear road, select up to six teammates and right-click the shuttle to board. You can also select an empty shuttle and choose **Pick Crew**. Click the loaded shuttle, then click road ahead to drive. You can queue a destination while boarding. **U** unloads. Park before changing the engine or driving style in Edit.
+- Place a shuttle on a clear road, select up to six teammates and right-click the shuttle to board. You can also select an empty shuttle and choose **Pick Crew**. Select the loaded shuttle, then right-click clear road ahead or choose **Drive** and left-click. You can queue a destination while boarding. **U** unloads. Park before changing the engine or driving style in Edit.
 - **Parked Car** is experimental. It looks for an eligible empty, unlocked car near a ground click. Occupied or protected cars are excluded. Borrowed vehicles remain unowned and are never deleted on reset.
-- Select infantry and frame an entrance. A background scan marks an available door. Right-click it or use **Garrison**. If no marker is visible, Garrison searches nearby cells and sends the original selection to the closest candidate it finds. A new selection cancels a pending order. **Ctrl+G** remains available for a manual search. The editor never unlocks doors. A room readback confirms entry. Select one occupant and press **C** for a closer view. Use **Exit** at the marked door or move outside. Obstacles, unstreamed rooms and the navmesh can block entry.
+- Select infantry and frame an entrance. A background scan marks an available door. Right-click it or use **Garrison**. If no marker is visible, Garrison searches nearby cells and sends the original selection to the closest candidate it finds. A new selection cancels a pending order. **Ctrl+G** remains available for a manual search. The editor never unlocks doors. It skips ambiguous interior-to-interior doors for automatic entry. If a door object is missing at the gas station or office, the editor can retry a previously walked route after checking inside and outside collision. A room readback confirms entry. Select an occupant or squad and press **C** or choose **Room View** for an indoor view. Press **C** again to restore the previous camera. Use **Exit** at the marked door or move outside. Obstacles, unstreamed rooms and the navmesh can block entry.
 - A holstered weapon can prevent combat. Near Starlet Motel, try West Lawn instead of the courtyard.
 
 ## Camera and pointer controls
 
 | Input | Action |
 |---|---|
-| WASD / Shift | Pan relative to the current heading / move faster |
-| Wheel / Z and X | Dolly in and out. Wheel follows the pointer over terrain |
-| Middle drag | Orbit and tilt in AUTO |
+| WASD / Shift | Fly level relative to the current heading / accelerate |
+| Wheel | Zoom toward the pointer over terrain |
+| Z / X | Descend / ascend, including through walls or roofs |
+| Middle drag | Look around from a fixed position in AUTO |
 | Q and E / R and F | Rotate / tilt with keys |
 | C / Home | Frame selection or marker / reset view and recenter |
 | Shift+C | Follow selected troops, including passengers. With no selection, orbit the fight |
 | Shift+H during follow | Toggle the score-only view. Mouse orders are disabled while markers are hidden |
-| Page Up / Page Down | Original overhead zoom range of 16–60 m |
+| Page Up / Page Down | Zoom toward or away from the centre |
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | Minus and equals | Adjust gain. In diagnostics M / T / Y change source / timing / invert Y |
 
@@ -84,7 +87,7 @@ The local runner needs the [pointer plugin](native/rts_pointer.c) for relative m
 
 ## Survey credits
 
-The optional travel chart uses locations from [Ober Driver by armaku](https://github.com/armaku-mods/OberDriver), © 2026 armaku, [gtadb.org and contributors](https://gtadb.org) and RydeME R1 annotations and offsets, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build extracts 1,372 XYZ records, combines them into 1,232 cells of 40 m and colors the north-up survey by density and elevation. The chart shows sampled areas. It cannot determine road access or exact shorelines. Rebuild with `native/build-chart.ps1 -SurveyPath <path-to-R1-locations/index.luau>`. Appearance and weapon keys were cross-checked against the local VISE catalogue. The editor uses no external spawner at runtime.
+The optional travel chart uses locations from [Ober Driver by armaku](https://github.com/armaku-mods/OberDriver), © 2026 armaku, [gtadb.org and contributors](https://gtadb.org) and RydeME R1 annotations and offsets, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build extracts 1,372 XYZ records, combines them into 1,232 cells of 40 m and renders north-up density and elevation contours. The chart shows sampled areas. It cannot determine road access or exact shorelines. Rebuild with `native/build-chart.ps1 -SurveyPath <path-to-R1-locations/index.luau>`. Appearance and weapon keys were cross-checked against the local VISE catalogue. The editor uses no external spawner at runtime.
 
 ## Exit and recovery
 

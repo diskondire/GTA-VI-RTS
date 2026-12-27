@@ -15,6 +15,10 @@ end
 
 function Entry.clear(r)
     local scan=r.search
+    if scan and scan.pin then
+        call("INTERIOR::UNPIN_INTERIOR","i32->",scan.pin)
+        scan.pin=nil
+    end
     r.search,r.door=nil,nil
     release(scan)
 end
@@ -22,7 +26,7 @@ end
 -- Use the roster's cached state here. Entry.order verifies live ownership
 -- before issuing a task. Keep the original threshold while crossing or inside.
 local function selectedRoom(r,s)
-    local x,y,z=s.x+s.east,s.y+s.north,s.focusZ or s.z
+    local x,y,z=s.x+s.east,s.y+s.north,(s.roomView and s.focusZ) or s.surfaceZ or s.focusZ or s.z
     local floor,nearest=z,43^2
     local selected,room,id=false,nil,nil
     for _,u in r.units do
@@ -108,16 +112,35 @@ local function allowed(h)
         and call("OBJECT::_IS_PROP_A_DOOR","h->b",h)==true
 end
 
+-- Verified walking approaches on 1.0.2.1. These are hints for streamed
+-- rooms whose prop was omitted by the object query. They never authorize
+-- opening, overriding or assuming the state of a door. The AI still has
+-- to walk in, and Entry.check still requires a real room crossing.
+local approaches={
+    {x=-5280.29,y=3580.24,z=64.18,nx=0.18,ny=0.98,room=525825,id="station"},
+    {x=-5339.18,y=3509.02,z=65.81,nx=-0.48,ny=0.88,room=339201,id="office"},
+}
 local function doorAt(h,origin)
     if not allowed(h) then return end
     origin.doors=(origin.doors or 0)+1
     local id=call("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",h)
-    if not id or id==zero or (origin.id and origin.id~=id) then return end
+    if not id or id==zero then return end
+    local portal
+    if origin.id and origin.id~=id then
+        -- An overhead approach may resolve before the real doors stream.
+        -- Match only the same physical threshold and retain the native ID
+        -- separately for identity and lock checks on every subsequent order.
+        for _,d in approaches do
+            if d.id==origin.id and d.room==origin.room then portal=d break end
+        end
+        if not portal then return end
+    end
     if call("OBJECT::_IS_LOCKED_DOOR","u64->b",id)~=false then
         origin.locked=(origin.locked or 0)+1
         return
     end
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
+    if portal and ((portal.x-x)^2+(portal.y-y)^2>2.3^2 or math.abs(portal.z-z)>1.45) then return end
     local radius=if origin.auto then 16 else 43
     if not ((x-origin.x)^2+(y-origin.y)^2<=radius^2 and math.abs(z-origin.z)<3.5) then return end
     origin.nearby=(origin.nearby or 0)+1
@@ -125,15 +148,74 @@ local function doorAt(h,origin)
     local nx,ny=-math.sin(heading),math.cos(heading)
     local a=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",x+nx*2,y+ny*2,z+1)
     local b=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",x-nx*2,y-ny*2,z+1)
+    -- A door between two rooms is a poor destination for a street
+    -- approach. Ctrl+G can still inspect it. Keep known exits accessible.
+    if (origin.auto or origin.order) and not origin.room and (a>0)==(b>0) then
+        origin.ambiguous=(origin.ambiguous or 0)+1
+        return
+    end
     if b>0 and a<=0 then nx,ny=-nx,-ny end
     local room=if a>0 then a elseif b>0 then b else call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",x,y,z+1)
     if origin.room and origin.room~=room then return end
     if not (room>0 and call("INTERIOR::IS_VALID_INTERIOR","i32->b",room)
         and call("INTERIOR::IS_INTERIOR_READY","i32->b",room)) then return end
-    return {x=x,y=y,z=z,nx=nx,ny=ny,handle=h,id=id,room=room,both=(a>0)==(b>0),auto=origin.auto}
+    if portal and (a>0)==(b>0) then return end
+    return {x=x,y=y,z=z,nx=nx,ny=ny,handle=h,id=if portal then portal.id else id,
+        propId=id,room=room,both=(a>0)==(b>0),auto=origin.auto}
 end
 
-local function sweep(scan,origin)
+-- With a high camera the room can be known before the props are
+-- streamed. Only an explicit Garrison order can warm a nearby interior.
+-- Stagger the samples, request collision once and repeat the inner scan.
+local samples={{0,0},{0,4},{0,-4},{4,0},{-4,0},{-4,9},{4,9},{-4,-9},{4,-9},
+    {9,4},{9,-4},{-9,4},{-9,-4},{0,14},{0,-14},{14,0},{-14,0}}
+local function prepareRoom(scan,now)
+    if scan.retryAt then
+        if now<scan.retryAt then return end
+        scan.retryAt,scan.probe=nil,nil
+        scan.seen={}
+        table.insert(scan.areas,1,{scan.x,scan.y,16})
+        return
+    end
+    local p=samples[scan.probe]
+    if not p then scan.probe=nil return end
+    scan.probe+=1
+    local x,y,z=scan.x+p[1],scan.y+p[2],scan.z+0.3
+    local room=call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",x,y,z)
+    if room<=0 then room=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",x,y,z) end
+    if room<=0 or not call("INTERIOR::IS_VALID_INTERIOR","i32->b",room)
+        or (scan.room and scan.room~=room) then return end
+    local loaded=call("INTERIOR::IS_INTERIOR_READY","i32->b",room)
+    call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
+    if loaded==false then
+        call("INTERIOR::PIN_INTERIOR_IN_MEMORY","i32->",room)
+        scan.pin=room
+    end
+    scan.retryAt=now+(if loaded then 0.45 else 1.1)
+    vise.log(string.format("[RTS Entry] Stream interior %d ready=%s at %.1f %.1f",room,tostring(loaded),x,y))
+end
+
+local function matchesRoom(d)
+    return call("INTERIOR::IS_VALID_INTERIOR","i32->b",d.room)==true
+        and call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)==true
+        and call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",d.x+d.nx*2,d.y+d.ny*2,d.z+1)==d.room
+        and call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",d.x-d.nx*2,d.y-d.ny*2,d.z+1)==0
+end
+
+local function approach(scan,now)
+    if scan.doors or not (scan.auto or scan.order) then return end
+    for _,d in approaches do
+        if I.distance2(d,scan)<=16^2 and math.abs(scan.z-d.z)<3.5
+            and (not scan.room or scan.room==d.room) and (not scan.id or scan.id==d.id) and matchesRoom(d) then
+            local hint=table.clone(d)
+            hint.auto,hint.checked=scan.auto,now
+            return hint
+        end
+    end
+end
+
+local function sweep(scan,origin,now)
+    if scan.probe then return prepareRoom(scan,now) end
     if not scan.set then
         local a=table.remove(scan.areas,1)
         if not a then return true end
@@ -147,6 +229,13 @@ local function sweep(scan,origin)
     for _=1,8 do
         if scan.i>=scan.n then
             release(scan)
+            if scan.order and not scan.best and not scan.checked and #scan.areas==8 and not scan.locked then
+                scan.checked,scan.probe=true,1
+                return
+            end
+            if not scan.best and (#scan.areas==8 or scan.auto and #scan.areas==0) then
+                scan.best=approach(scan,now)
+            end
             -- Beyond the central cell the first direction searched might
             -- not contain the closest door. Compare all outer candidates.
             return #scan.areas==0 or (scan.best and (not scan.order or I.distance2(scan.best,scan)<=16^2))
@@ -180,7 +269,7 @@ function Entry.tick(r,s,note)
             return
         end
     end
-    local ok,done=pcall(sweep,scan,scan)
+    local ok,done=pcall(sweep,scan,scan,r.now)
     if not ok or done then
         Entry.clear(r)
         if not ok then
@@ -229,9 +318,17 @@ end
 
 function Entry.order(r,s,squad,note)
     local d=r.door
-    if not d or not allowed(d.handle) or call("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",d.handle)~=d.id
-        or call("OBJECT::_IS_LOCKED_DOOR","u64->b",d.id)~=false
-        or call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)~=true then
+    if d and d.checked and #squad>0 and r.now-d.checked>0.75 then
+        -- A door may have streamed since the marker was drawn. Give a
+        -- real prop and its current lock an unconditional veto.
+        Entry.find(r,s,note,nil,squad)
+        return
+    end
+    local usable=d and (if d.checked then matchesRoom(d)
+        else allowed(d.handle) and call("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",d.handle)==(d.propId or d.id)
+            and call("OBJECT::_IS_LOCKED_DOOR","u64->b",d.propId or d.id)==false
+            and call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)==true)
+    if not usable then
         Entry.clear(r)
         note(r,"Door unavailable")
         return
@@ -243,6 +340,7 @@ function Entry.order(r,s,squad,note)
     end
     -- Everyone crosses in the same direction. Only confirmed occupants
     -- may exit, so a mixed order never pulls a soldier back out by mistake.
+    if d.checked then vise.log("[RTS Entry] Walk approach "..d.id) end
     local exiting=true
     for _,u in squad do
         if not u.ride and u.inside~=d.room then exiting=false break end

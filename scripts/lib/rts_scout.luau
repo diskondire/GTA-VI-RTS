@@ -26,6 +26,7 @@ end
 
 local function launch(s,x,y)
     s.scout=true
+    s.roomView,s.surfaceZ,s.travelSet=nil,nil,nil
     s.streamX,s.groundTarget,s.mapWarning=nil,nil,nil
     s.lastX,s.lastY,s.since,s.lastGround=nil,nil,nil,nil
     s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
@@ -37,14 +38,23 @@ local function launch(s,x,y)
     s.mapMessage="LOADING TERRAIN"
 end
 
+function Scout.waypoint()
+    if call("MAP::IS_WAYPOINT_ACTIVE","->b")~=true then return nil,"Set a map waypoint first" end
+    local x,y=call("MAP::_GET_WAYPOINT_COORDS","->v3")
+    if type(x)~="number" or type(y)~="number" or not (math.abs(x)<100000 and math.abs(y)<100000) then
+        return nil,"No waypoint"
+    end
+    return {x=x,y=y,z=65}
+end
+
 function Scout.start(s,waypoint,site)
     local x,y=s.x+s.east,s.y+s.north
     if site then
         x,y=site.x,site.y
     elseif waypoint then
-        if call("MAP::IS_WAYPOINT_ACTIVE","->b")~=true then return "Set a map waypoint first" end
-        x,y=call("MAP::_GET_WAYPOINT_COORDS","->v3")
-        if not (math.abs(x)<100000 and math.abs(y)<100000) then return "No waypoint" end
+        local p,why=Scout.waypoint()
+        if not p then return why end
+        x,y=p.x,p.y
     end
     if not free() then return "Streaming busy" end
     if not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false then return "Focus already in use" end
@@ -70,7 +80,7 @@ function Scout.resume(s)
     if not s.scout then return end
     s.scout,s.lastX,s.collision=nil,nil,nil
     s.streamX,s.streamY,s.streamAt=nil,nil,0
-    s.autoGround,s.mapMoved=true,true
+    s.autoGround,s.mapMoved=not s.freeCamera,true
 end
 
 function Scout.home(s)
@@ -79,6 +89,7 @@ function Scout.home(s)
     s.x,s.y,s.z=s.origin.x,s.origin.y,s.origin.z
     s.origin,s.scout,s.mapMoved,s.collision,s.remote=nil,nil,nil,nil,nil
     s.focusZ,s.autoGround,s.streamStart=nil,nil,nil
+    s.surfaceZ,s.roomView,s.travelSet=nil,nil,nil
     s.streamX,s.streamY,s.groundTarget,s.mapWarning,s.streamAt=nil,nil,nil,nil,nil
 end
 
@@ -103,7 +114,7 @@ end
 -- waiting for the new cell. Idle fields do not poll streaming every frame.
 function Scout.track(s,dt)
     if s.scout then return end
-    if s.groundTarget and not s.tracking then
+    if s.groundTarget and not s.tracking and not s.freeCamera then
         local z=s.focusZ or s.z
         local delta=s.groundTarget-z
         s.focusZ=z+delta*(1-math.exp(-9*dt))
@@ -139,9 +150,10 @@ function Scout.track(s,dt)
     local height=ground(x,y)
     if height and call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,height+0.9) then
         s.mapWarning=nil
-        -- Keep the commanded height over changing terrain. Explicit focus
-        -- on a selected actor or an interior has its own vertical reference.
-        if s.autoGround and not s.tracking then s.groundTarget=height+0.9 end
+        -- Ground belongs to placement and door probes. Free flight never
+        -- changes altitude when a hill, roof or unloaded cell passes below.
+        s.surfaceZ=height+0.9
+        if s.autoGround and not s.freeCamera and not s.tracking then s.groundTarget=s.surfaceZ end
     else
         s.mapWarning="LOADING TERRAIN"
         if wait>2 then s.streamAt=s.age+0.45 end
@@ -176,9 +188,13 @@ function Scout.update(s)
         if s.lastGround and math.abs(h-s.lastGround)>0.45 then s.samples=0 end
         s.lastGround=h
         s.samples+=1
-        if math.abs(h+0.9-(s.focusZ or s.z))>0.1 then
-            s.focusZ=h+0.9
-            s.mapMoved=true
+        s.surfaceZ=h+0.9
+        if not s.freeCamera or (not s.travelSet and s.samples>=3) then
+            if math.abs(s.surfaceZ-(s.focusZ or s.z))>0.1 then
+                s.focusZ=s.surfaceZ
+                s.mapMoved=true
+            end
+            s.travelSet=true
         end
         if s.samples>=3 and s.age-start>=0.2 and nz>=0.71 then
             if submerged(x,y,h) then
@@ -208,6 +224,7 @@ function Scout.anchor(s)
     if submerged(p.x,p.y,h) then return false end
     s.x,s.y,s.z=p.x,p.y,p.z
     s.east,s.north,s.height,s.focusZ=0,0,34,nil
+    s.surfaceZ,s.roomView=p.z,nil
     s.pitch,s.yaw,s.scroll,s.mapMoved=math.rad(-72),0,0,true
     s.scout,s.remote,s.lastX=nil,true,nil
     s.streamX,s.streamY,s.streamAt,s.mapWarning=p.x,p.y,0,nil

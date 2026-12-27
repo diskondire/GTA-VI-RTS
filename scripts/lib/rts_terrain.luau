@@ -145,6 +145,7 @@ local function poll(t, dt)
     t.point,t.status = validate(t,p)
     if t.point then
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
+        t.point.attackMove=p.attackMove
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
@@ -156,6 +157,7 @@ local function update(t, ped, click, dt)
         if t.queued then
             t.queued.side,t.queued.squad,t.queued.add,t.queued.recipe=click.side,click.squad,click.add,click.recipe
             t.queued.parked=click.explicit=="PARKED CAR"
+            t.queued.attackMove=click.explicit=="ATTACK MOVE"
         end
         t.status = if t.queued then "Checking surface" else "Projection unavailable"
     end

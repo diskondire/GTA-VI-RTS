@@ -54,7 +54,13 @@ function Preview.tick(s,t,dt,n,van)
     local down=-d-up*c
     if down<0.01 then return end
     local arm=math.min(s.height/base,(if s.scout then 100 else 65)/c)
-    local depth=-arm*d/down
+    local rise=-arm*d
+    if s.freeCamera then
+        -- Free look rotates around the eye, not a fixed ground target.
+        local floor=(s.roomView and s.focusZ) or s.surfaceZ or s.z
+        rise=(s.focusZ or s.z)-floor-s.height*d/base
+    end
+    local depth=rise/down
     if depth<0.25 or depth*math.sqrt(1+right*right+up*up)>800 then return end
     for i=1,n do
         -- The layout rotates with the camera. Its zero-yaw offsets are

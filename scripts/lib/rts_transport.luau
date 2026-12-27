@@ -220,6 +220,7 @@ local function board(r,v,squad,note)
                 return false
             end
             I.hold(u)
+            u.advance=nil
             v.seats[i]=u
             u.ride={v=v,seat=i,check=seated,phase="boarding",since=r.now}
             call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,if v.borrowed then -1 else 25000,i,2,0)

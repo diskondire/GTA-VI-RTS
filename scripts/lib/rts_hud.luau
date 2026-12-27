@@ -185,7 +185,7 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
         local top=base+(i-1-c.offset)*46
         local role=if j>100 then j-100 else nil
         if role then j=1 end
-        local inside=g.hit(a,top,width,44,if j<0 then "fold"..(-j) elseif role and role>1 then "role"..role else "pick"..j)
+        local inside=g.hit(a,top,width,44,if j<0 then "fold"..(-j) elseif not canPlace then 0 elseif role and role>1 then "role"..role else "pick"..j)
         if j<0 then
             local closed=c.fold[-j]
             g.icon(if closed then "right" else "collapse",a+15,top+22,19,white,if closed then ">" else "-")
@@ -194,7 +194,7 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
             local item=Hud.templates[j]
             local active=j==c.index and (not role or role==kit.role)
             if active or inside then
-                g.box(a,top,width,43,if active then accent else raised)
+                g.box(a,top,width,43,if active and (s.spawn or item[5]) then accent else raised)
             end
             if not (g.compact and item[5]) then g.icon(item[3],a+53,top+21,28,white) end
             g.text(if role then I.roles[role].name else item[2],a+(if g.compact and item[5] then 43 else 86),top+9,19,white,0)
@@ -216,16 +216,17 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
     g.text(if preset then "Blue and Red" elseif infantry then Loadout.guns[kit.gun].name else teams[c.side],a+82,foot+51,18,if preset then dim else marks[c.side],0)
     if infantry then g.btn(if canPlace then "kit" else 0,a+width-122,foot+45,120,38,"LOADOUT",false,nil,16) end
     local placing=s.spawn and c.index==s.placeIndex and c.side==s.side
-    local button=if preset then "STAGE BATTLE" elseif placing then "FINISH PLACING" elseif item[4]>1 then "PLACE GROUP" else "PLACE UNIT"
-    g.btn(if placing then 3 elseif allow then "deploy" else 0,a+22,foot+96,width-44,48,button,placing)
-    if allow then
-        g.box(a+22,foot+96,width-44,2,gold)
-        g.box(a+22,foot+142,width-44,2,gold)
+    if preset then
+        g.btn(if allow then "deploy" else 0,a+22,foot+96,width-44,48,"STAGE BATTLE",allow)
+        g.text(if canStage then "At camera centre" else "Clear field first",x+w/2,foot+152,17,dim)
+    else
+        local line=if r.cleaning then "Resetting" elseif s.layout then "Deploying"
+            elseif placing then "Click ground to place" else "Choose a unit above"
+        g.text(line,x+w/2,foot+105,19,if placing then gold else white)
+        if placing then
+            g.text(if s.fromDrawer then "Shift to repeat" else "RMB / Esc    Cancel placing",x+w/2,foot+143,17,dim)
+        end
     end
-    local info=if r.cleaning then "Resetting" elseif s.layout then "Deploying"
-        elseif preset and not canStage then "Clear field first" elseif preset then "At camera centre"
-        elseif placing then "Approximate preview" else "Enter placement mode"
-    g.text(info,x+w/2,foot+152,17,if allow then dim else gold)
     g.box(a,foot+193,width,1,border)
     for side=1,r.sides do
         local X=a+8+(side-1)*width/r.sides
@@ -242,6 +243,7 @@ local function activity(u)
     if u.ride then return if u.ride.phase=="aboard" then "ABOARD" elseif u.ride.phase=="leaving" then "UNLOADING" else "BOARDING" end
     if u.street then return "RAMPAGE" end
     if u.target then return "ATTACKING" end
+    if u.advance then return "ATTACK MOVE" end
     if u.move then return "MOVING" end
     if u.inside then return "INSIDE" end
     if u.holstered then return "HOLSTERED" end
@@ -288,13 +290,14 @@ function Hud.selection(r)
         q.hp+=u.hp or 0
         q.max+=u.maxHp or 0
         local state=activity(u)
-        if not u.ride then q.foot+=1 end
+        if not u.ride then q.foot+=1 else q.seated=true end
+        if u.inside and not u.ride then q.inside=true end
         q.state=if not q.state or q.state==state then state else "MIXED"
     end
     for _,v in r.vehicles do
         if not live(v) then continue end
-        if next(v.seats) then q.seated=true end
         if Motor.selected(v) then
+            if next(v.seats) then q.seated=true end
             q.vans+=1
             q.van=q.van or v
             q.side=v.side
@@ -328,13 +331,20 @@ local function toolbar(g,s,r,q,totals)
         elseif s.layout then "DEPLOYING" elseif r.automatic then "AUTO" else "SETUP"
     g.card(edge-140,12,140,42)
     g.text(state,edge-70,21,18,if r.fighting or r.result then gold else white)
-    if edge>=1448 and not g.compact then
+    local gps=s.gps and not (s.layout or r.cleaning or s.typing or s.edit)
+    if gps then
+        local width=math.min(249,edge-982)
+        g.btn(21,834,12,width,42,"TELEPORT TO WAYPOINT",true,nil,if width<220 then 14 else 17)
+    elseif not s.typing then
+        g.text("V   GTA MAP",854,23,16,dim,0)
+    end
+    if edge>=(if gps then 1524 else 1448) and not g.compact then
         local start=s.origin or s
         local km=math.sqrt((s.x+s.east-start.x)^2+(s.y+s.north-start.y)^2)/1000
         local heading=(-math.deg(s.yaw))%360
         g.card(edge-432,12,283,42)
         g.text(compass[math.floor(heading/45+0.5)%8+1].." "..string.format("%03d",math.floor(heading+0.5)%360),edge-387,23,16,white)
-        g.text(string.format("%.0f M",s.height),edge-300,23,16,white)
+        g.text(string.format("Z %.0f",s.eyeZ or s.z+s.height),edge-300,23,16,white)
         g.icon("pin",edge-242,33,21,dim)
         g.text(string.format("%.2f KM",km),edge-163,23,16,dim,2)
     end
@@ -394,7 +404,7 @@ local function menus(g,s,r,canStage)
         g.box(x+12,y+48,w-24,1,border)
     end
     if which=="help" then
-        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Orbit     Q E    Rotate","R F    Tilt     Z X    Zoom",
+        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look     Q E    Turn","R F    Tilt     Z X    Down / up",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command","Drag    Select     RMB    Order",
             "RMB / Esc    Cancel placing","U    Unload     M    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
             "Shift H    Hide interface","F2 / End    Exit RTS"}
@@ -533,6 +543,7 @@ local function notice(s,r,t)
     if r.job or #r.queue>0 then return r.status end
     if r.noticeUntil and r.now<r.noticeUntil and r.status~=r.result then return r.status end
     if not t.point and s.pickNotice and s.pickNotice>s.age then return t.status end
+    if s.roomView then return "Room view    /    C to return" end
     if s.tracking then return "Following   /   WASD to release" end
 end
 
@@ -554,8 +565,8 @@ local function orders(g,s,r,q,t,totals)
         local item=Hud.templates[s.placeIndex]
         g.text(teams[s.side],mid-145,y+10,18,marks[s.side])
         g.text(if s.placeIndex==1 then I.roles[s.kits[s.side].role].name else item[2],mid+30,y+10,19,white)
-        g.btn(3,mid-129,y+39,258,44,"FINISH PLACING",true)
-        g.text(if item[4]>1 then "Click ground    /    Shift to repeat    /    RMB to cancel"
+        g.btn(3,mid-129,y+39,258,44,"CANCEL",true)
+        g.text(if s.fromDrawer then "Click ground    /    Shift to repeat    /    RMB to cancel"
             else "Click ground to place    /    RMB or Esc to cancel",mid,y+94,17,dim)
         return
     end
@@ -578,10 +589,13 @@ local function orders(g,s,r,q,t,totals)
                 table.insert(list,{"crew","PICK CREW","group"})
             end
             if next(v.seats) and not v.unload then table.insert(list,{24,"UNLOAD","leave"}) end
-            hint=if not next(v.seats) then "Select infantry and right-click this shuttle" else "Click road to drive    /    U to unload"
+            hint=if not next(v.seats) then "Select infantry and right-click this shuttle" else "RMB road to drive    /    U to unload"
         else
             title=if #q.troops>1 then "SQUAD ORDERS" else "UNIT ORDERS"
             list={{32,"MOVE","move"}}
+            if q.foot>0 and not q.seated and not r.equip then
+                table.insert(list,{"advance","ATTACK MOVE","target"})
+            end
             local enemies=false
             for _,u in q.troops do
                 for i=1,r.sides do if totals[i]>0 and Factions.hostile(r,u,i) then enemies=true break end end
@@ -597,7 +611,7 @@ local function orders(g,s,r,q,t,totals)
                         break
                     end
                 end
-                if #list<4 and q.foot>0 then
+                if #list<5 and q.foot>0 then
                     local inside=r.door~=nil
                     for _,u in q.troops do
                         if not u.ride and (not r.door or u.inside~=r.door.room) then inside=false break end
@@ -605,14 +619,16 @@ local function orders(g,s,r,q,t,totals)
                     table.insert(list,{19,if inside then "EXIT" elseif r.search and not r.search.auto then "CANCEL" else "GARRISON","building"})
                 end
             end
-            hint=if not q.team and #q.troops>1 then "G to group    /    Click ground to move"
-                else "Click ground to move    /    RMB to attack    /    Esc to clear"
+            hint=if not q.team and #q.troops>1 then "G to group    /    RMB to move"
+                else "RMB to move or attack    /    Click ground to deselect"
         end
-        if #list<3 then table.insert(list,{15,"FOCUS","eye"}) end
-        if #list<4 then table.insert(list,{31,if s.tracking then "RELEASE" else "FOLLOW","eye"}) end
+        if #list<5 and (q.inside or s.roomView) then
+            table.insert(list,{15,if s.roomView then "OVERHEAD" else "ROOM VIEW","eye"})
+        elseif #list<3 then table.insert(list,{15,"FOCUS","eye"}) end
+        if #list<5 then table.insert(list,{31,if s.tracking then "RELEASE" else "FOLLOW","eye"}) end
     else
         title=if s.layout then "DEPLOYMENT" elseif s.scout then "SCOUT" else "FREE CAMERA"
-        hint="WASD   Fly     Shift   Boost     Wheel   Zoom     MMB   Orbit"
+        hint="WASD   Fly     Shift   Boost     Wheel   Zoom     MMB   Look"
         if s.layout then list={{"cancelStage","CANCEL"}}
         else
             list={{"home","RECENTER","pin"},{29,"PIN"}}
@@ -625,7 +641,7 @@ local function orders(g,s,r,q,t,totals)
     local bw=math.min(201,(w-26-10*(#list-1))/#list)
     for i,btt in list do
         g.btn(if r.cleaning then 0 else btt[1],mid+(i-1-#list/2)*(bw+10)+5,y+37,bw,47,btt[2],
-            btt[1]==31 and s.tracking,btt[3],if bw<140 then 16 else 18)
+            btt[1]==31 and s.tracking,if bw<144 then nil else btt[3],if bw<120 then 13 elseif bw<160 then 15 else 18)
     end
     g.text(hint,mid,y+94,if w<605 then 15 else 17,dim)
 end

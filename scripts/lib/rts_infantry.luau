@@ -303,7 +303,7 @@ function Infantry.arm(u)
 end
 
 function Infantry.move(u,p,now,pace)
-    u.inside=nil
+    u.inside,u.advance=nil,nil
     local walking=(pace or u.pace)=="Walk"
     -- Inline 0x80-byte task struct. A positive engine timeout can warp a ped.
     local b=buffer.create(0x80)

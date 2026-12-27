@@ -369,6 +369,93 @@ do
     print("PASS door scans use nearby infantry height over a roof")
     print("PASS one-click garrison uses stable selected units and cancels on selection change")
 
+    -- No automatic entry into internal doors. A deliberate order can
+    -- request a short streaming retry, always returning the room lease.
+    local collision="INTERIOR::GET_INTERIOR_FROM_COLLISION"
+    local sample=actorNatives[collision]
+    actorNatives[collision]=function() return 10 end
+    scan(9)
+    assert(not r.door and not r.search and not u.move)
+    actorNatives[collision]=sample
+    fake.streamDoor,fake.unloaded=true,true
+    local function stream()
+        E.find(r,s,R.note,nil,{u})
+        for _=1,3 do E.tick(r,s,R.note) end
+        assert(r.search and fake.pin==10 and fake.sets==0 and not u.move)
+    end
+    stream()
+    u.selected=false
+    E.tick(r,s,R.note)
+    assert(not r.search and not fake.pin)
+    u.selected=true
+    stream()
+    fake.unloaded=nil
+    r.now+=1.3
+    E.tick(r,s,R.note)
+    E.tick(r,s,R.note)
+    assert(u.move and u.move.entry and not fake.pin and not r.search)
+    fake.streamDoor=nil
+    u.move,r.survey=nil,nil
+    E.clear(r)
+    print("PASS reject internal door and retry unloaded entry with release on completion or cancellation")
+
+    -- Known crossing is a walking hint only. A real locked object,
+    -- missing interior, or same room on both sides must veto it.
+    local saved=table.clone(s)
+    local handle=fake.door
+    local valid=actorNatives["INTERIOR::IS_VALID_INTERIOR"]
+    local oldPos=u.pos
+    s.x,s.y,s.z,s.east=-5280.29,3580.24,64.18,0
+    u.pos={x=s.x,y=s.y-9,z=s.z+0.8}
+    fake.door=nil
+    actorNatives["INTERIOR::IS_VALID_INTERIOR"]=function(_,id) return id==525825 end
+    actorNatives[collision]=function() return 525825 end
+    scan(9) assert(not r.door)
+    actorNatives[collision]=function(_,_,y) return if y>s.y then 525825 else 0 end
+    r.survey=nil
+    scan(9) assert(r.door and r.door.id=="station" and not u.move)
+    E.order(r,s,{u},R.note)
+    assert(u.move and u.move.entry and not u.inside)
+    u.pos=u.move.point
+    assert(not E.check(u,r.now))
+    u.move=nil
+    u.pos={x=s.x,y=s.y-9,z=s.z+0.8}
+    r.now+=1
+    fake.door,fake.locked=handle,true
+    E.order(r,s,{u},R.note)
+    assert(r.search and not u.move)
+    for _=1,14 do E.tick(r,s,R.note) end
+    assert(not r.door and not r.search and not u.move)
+    fake.locked=false
+    -- Descending into room view can cause the actual door props to stream
+    -- after an accepted walk-in. Match only the proven exterior entrance.
+    local prop=fake.actors[handle]
+    fake.actors[handle]={door=true,x=s.x+5,y=s.y,z=s.z}
+    u.inside,u.insideDoorId,u.insideYaw=525825,"station",0
+    u.pos={x=s.x,y=s.y+3,z=s.z+1}
+    a.area,a.room=525825,22
+    r.survey=nil scan(10)
+    assert(not r.door)
+    fake.actors[handle].x=s.x+0.5
+    r.survey=nil scan(10)
+    assert(r.door and r.door.id=="station" and r.door.propId=="0x0000000000000009")
+    fake.locked=true
+    E.order(r,s,{u},R.note)
+    assert(not u.move and not r.door)
+    fake.locked=false
+    r.survey=nil scan(10)
+    E.order(r,s,{u},R.note)
+    assert(u.move and u.move.entry.exiting)
+    u.pos,a.area,a.room=u.move.point,0,0
+    assert(E.check(u,r.now)=="Exited")
+    u.move=nil E.clear(r)
+    fake.actors[handle]=prop
+    print("PASS confirmed entrance resolves the same newly streamed unlocked door on exit")
+    actorNatives[collision],actorNatives["INTERIOR::IS_VALID_INTERIOR"]=sample,valid
+    u.pos,r.survey=oldPos,nil
+    s=saved
+    print("PASS walking hint needs an exterior crossing, a fresh search, real room proof and no lock")
+
     -- Simulate a dense cell so the first sweep retains an item set.
     local key="ITEMSETS::GET_ITEMSET_SIZE"
     local size=actorNatives[key]
@@ -774,4 +861,43 @@ do
     assert(target.dead and not r.fighting and r.result=="Blue wins")
     clear()
     print("PASS automatic skirmish retains selection across knockdowns until confirmed native death")
+
+    units=field(3)
+    local mover,foe,ally=units[1],units[2],units[3]
+    assert(F.set(r,1,3,1))
+    r.automatic=true
+    local sight=fake.sightChecks or 0
+    local order={x=28,y=29,z=5,squad={mover},attackMove=true}
+    actor(foe.handle).x,foe.pos.x=89,89
+    assert(B.point(r,origin,order)==1)
+    step(8)
+    assert(mover.move and mover.advance and not mover.target and (fake.sightChecks or 0)==sight)
+    local slot=mover.move.point
+    actor(foe.handle).x=18
+    actor(foe.handle).hidden=true
+    step(9)
+    assert(not mover.target and mover.move and fake.sightChecks>sight)
+    actor(foe.handle).hidden=nil
+    step(7)
+    assert(mover.target==foe and not mover.move and mover.advance)
+    actor(foe.handle).hidden=true
+    step(6)
+    assert(mover.target==foe)
+    step(17)
+    assert(mover.move and mover.move.point==slot and not mover.target)
+    actor(foe.handle).hidden=nil
+    step(9)
+    B.target(r,{mover},foe)
+    assert(mover.manual and not mover.advance)
+    B.point(r,origin,order)
+    step(6)
+    assert(mover.target==foe and mover.advance)
+    actor(foe.handle).hp=0
+    step(10)
+    assert(not r.fighting and mover.move and mover.move.point.x==28 and not mover.target)
+    actor(mover.handle).x,actor(mover.handle).y=28,29
+    step(6)
+    assert(not mover.move and not mover.advance)
+    clear()
+    print("PASS attack move respects allies, range, occlusion, cover grace, manual attack and post-victory resumption")
 end

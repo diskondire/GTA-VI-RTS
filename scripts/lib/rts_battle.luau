@@ -243,7 +243,7 @@ function Battle.target(r,squad,enemy)
         if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy) and alive(u) and table.find(r.units,u) and I.live(u) then
             if n==0 and not begin(r) then return end
             if u.target~=enemy or not u.manual then I.attack(u,enemy,r.now) end
-            u.manual=true
+            u.manual,u.advance=true,nil
             n+=1
         end
     end
@@ -287,8 +287,9 @@ function Battle.point(r,origin,p)
     if not squad or #squad==0 then return end
     local driven,vans,foot={},{},{}
     for _,u in squad do
-        if not alive(u) then continue end
+        if not alive(u) or not table.find(r.units,u) then continue end
         if u.ride then
+            if p.attackMove then continue end
             local v=u.ride.v
             if not driven[v] and fromVehicle(u,v) and table.find(r.vehicles,v) then
                 driven[v]=true
@@ -331,11 +332,12 @@ function Battle.point(r,origin,p)
             if not prior or prior.entry or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
                 I.move(u,q,r.now,pace)
             end
+            u.advance=if p.attackMove then {point=q,pace=pace,next=r.now+0.04*(i%5)} else nil
             table.insert(assigned,q)
             n+=1
         end
     end
-    R.note(r,string.format(if p.reform then "Form up %d/%d" else "Move %d/%d",n,#squad))
+    R.note(r,string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,#squad))
     return n
 end
 
@@ -378,6 +380,7 @@ local function progress(r,u)
         elseif r.now-m.start>=(m.limit or 35) then why="Timed out" end
     end
     if why then
+        u.advance=nil
         if I.live(u) then I.hold(u) end
         R.note(r,why.." #"..u.id)
     end
@@ -515,6 +518,53 @@ local function observe(r,u)
     progress(r,u)
 end
 
+-- Attack move owns a formation slot even when Rockstar replaces the
+-- navigation task with combat. Check visibility only on staggered actor
+-- updates. A short grace period lets targets duck behind cover.
+local function advance(r,u)
+    local a=u.advance
+    if not a or not alive(u) or u.ride or u.outSince or u.equipping or r.now<a.next then return end
+    a.next=r.now+0.32+0.025*(u.id%5)
+    if r.fighting and not u.holstered then
+        local function nearby(v,range)
+            return enemyOf(r,u,v) and not v.outSince and math.abs(u.pos.z-v.pos.z)<=8
+                and I.distance2(u.pos,v.pos)<=range^2
+        end
+        local function visible(v)
+            return call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,v.handle,false,false)==true
+        end
+        if nearby(u.target,42) then
+            if visible(u.target) then a.seen=r.now end
+            if a.seen and r.now-a.seen<1.5 then return end
+        end
+        -- Try a second contact when a nearer one is behind a wall.
+        local first,second,d1,d2=nil,nil,math.huge,math.huge
+        for _,v in r.units do
+            if not nearby(v,32) then continue end
+            local dist=I.distance2(u.pos,v.pos)
+            if dist<d1 then first,second,d1,d2=v,first,dist,d1
+            elseif dist<d2 then second,d2=v,dist end
+        end
+        local target=if first and visible(first) then first elseif second and visible(second) then second else nil
+        if target and I.live(target) and I.live(u) then
+            a.seen,u.retries,u.manual=r.now,0,nil
+            I.attack(u,target,r.now)
+            vise.log(string.format("[RTS Units] Attack move #%d engage #%d",u.id,target.id))
+            return
+        end
+    end
+    if u.move or not I.live(u) then return end
+    if not I.loaded(r.center,a.point) then
+        I.hold(u)
+        u.advance=nil
+        R.note(r,"Terrain still loading")
+        return
+    end
+    I.move(u,a.point,r.now,a.pace)
+    u.advance,a.seen=a,nil
+    vise.log("[RTS Units] Attack move resume #"..u.id)
+end
+
 local function auto(r)
     local totals=Factions.totals(r)
     if not Factions.hasEnemies(r,totals,r.contenders) then
@@ -537,7 +587,7 @@ local function auto(r)
         return checked[u]
     end
     for _,u in r.units do
-        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.equipping or u.holstered or u.move or u.street or enemyOf(r,u,u.target) then continue end
+        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.equipping or u.holstered or u.move or u.advance or u.street or enemyOf(r,u,u.target) then continue end
         local target,distance=nil,math.huge
         for _,v in r.units do
             if enemyOf(r,u,v) then
@@ -582,6 +632,7 @@ function Battle.tick(r,project,moved,bodies)
             refresh=true
             observe(r,u)
             if r.cleaning then return end
+            if u.dead then u.advance=nil elseif u.advance then advance(r,u) end
             u.nextRead=r.now+0.1
             r.cursor=index
             budget-=1

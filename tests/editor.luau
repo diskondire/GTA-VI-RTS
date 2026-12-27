@@ -66,8 +66,8 @@ do
             tap(27) assert(not session.map and not session.spawn)
             use("units") assert(not session.drawnDrawer and not has("Search units"))
             use("units") assert(session.drawnDrawer)
-            use("side2") use("pick4") assert(not session.spawn)
-            use("deploy") assert(session.spawn==4 and has("FINISH PLACING"))
+            use("side2") use("pick4")
+            assert(session.spawn==4 and has("CANCEL") and not has("PLACE UNIT") and not has("PLACE GROUP"))
             use(3,true) assert(not session.spawn)
             use(16) assert(has("CONTROLS")) tap(0x48)
             tap(END) stopped()
@@ -85,6 +85,25 @@ do
     motion({dx=0,dy=0,wheel=360}) frames(4) assert(c.offset==0 and camera.z==old)
     move(0.5,0.5) motion({dx=0,dy=0,wheel=120}) frames(5)
     assert(camera.z<old) tap(HOME)
+    fake.loaded,fake.ground=true,28
+    keys[0x44]=true frames(24) keys[0x44]=nil frames(6)
+    assert(fake.focus and session.surfaceZ>28 and camera.z==old)
+    local x0,y0=camera.x,camera.y
+    keys[0x46],keys[0x51]=true,true frames(16)
+    keys[0x46],keys[0x51]=nil,nil frames(2)
+    assert(session.pitch>0 and math.abs(camera.x-x0)<0.001 and math.abs(camera.y-y0)<0.001 and math.abs(camera.z-old)<0.001)
+    fake.ground=74
+    keys[0x5A]=true frames(5) keys[0x5A]=nil frames(5)
+    assert(camera.z<old-5 and math.abs(camera.x-x0)<0.001)
+    local lowered=camera.z
+    keys[0x57]=true frames(8) keys[0x57]=nil frames(4)
+    assert(camera.z==lowered and session.surfaceZ>74)
+    keys[0x58]=true frames(5) keys[0x58]=nil frames(6)
+    assert(math.abs(camera.z-old)<0.001)
+    tap(HOME) frames(2)
+    fake.loaded,fake.ground=nil,nil
+    assert(camera.z==old and not fake.focus)
+    print("PASS free-look rotation about a fixed eye, vertical flight and no terrain or roof lift")
     local X,Y=camera.x,camera.y
     use("search")
     tap(0x57) tap(0x55) tap(0x20) tap(0x32) tap(8)
@@ -111,11 +130,11 @@ do
     assert(c.side==1 and not t.point)
     click(0.49,0.38,true) frames(5)
     assert(not session.spawn and not t.point and not t.probe and fake.issued==start)
-    use("side2") use("pick1") use("deploy") tap(27)
+    use("side2") use("pick1") assert(session.spawn==2) tap(27)
     assert(not session.spawn and not t.point)
-    use("deploy") use("units")
+    use("pick1") use("units")
     assert(not session.drawer and not session.spawn and fake.issued==start)
-    use("units") use("deploy")
+    use("units") use("pick1")
     world.delay=6 click(0.36,0.42) assert(t.probe)
     tap(27) frames(10) world.delay=0
     assert(not t.probe and not session.spawn and not t.point and fake.issued==start)
@@ -138,11 +157,48 @@ do
     tap(2) frames(2) keys[0x57]=nil frame()
     assert(not session.map and not fake.focus and camera.y==oldY)
     tap(M) use("mapJump") frames(10)
+    assert(session.map.mark and has("TELEPORT TO WAYPOINT") and not fake.focus and camera.z==oldZ)
+    assert(math.abs(session.map.mark.x+2722)<0.5)
+    use("selectGPS") assert(not session.map.mark and session.map.waypoint)
+    use("mapJump") use("mapWaypoint") frames(10)
     assert(not session.map and fake.focus and math.abs(fake.focus.x+2722)<0.5 and math.abs(fake.focus.y-1084)<0.5)
     tap(HOME) frames(2) tap(M) use("region9") frames(10)
     assert(fake.focus and math.abs(fake.focus.x+5280.29)<0.5 and session.scout)
     tap(HOME) frames(2) assert(not fake.focus)
     print("PASS tactical map projection, travel, zoom, pan, cancel and held-key capture")
+    tap(M) frames(6)
+    assert(session.map.waypoint and not fake.focus and has("V   GTA MAP"))
+    use("region5")
+    frames(8)
+    assert(fake.focus and math.abs(fake.focus.x+1102.213)<0.01 and not session.map)
+    tap(HOME) frames(2)
+    tap(M) tap(0x4F) frames(8)
+    assert(fake.focus and fake.focus.x==-2000 and fake.focus.y==800 and not session.map)
+    tap(HOME) frames(2)
+    local coords=actorNatives["MAP::_GET_WAYPOINT_COORDS"]
+    actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
+    tap(M) frames(5)
+    assert(not session.map.waypoint and not fake.focus)
+    actorNatives["MAP::_GET_WAYPOINT_COORDS"]=coords
+    frames(6)
+    assert(session.map.waypoint and not fake.focus)
+    use("mapWaypoint",true) frames(8)
+    assert(fake.focus and fake.focus.x==-2000 and not session.map)
+    tap(HOME) frames(2)
+    print("PASS live map waypoint refresh, invalid coordinate, label, button and O from the travel view")
+    assert(session.gps and has("TELEPORT TO WAYPOINT"))
+    use(21) frames(9) assert(fake.focus and fake.focus.x==-2000 and fake.focus.y==800)
+    tap(HOME) frames(2)
+    actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
+    frames(10)
+    assert(not session.gps and not has("TELEPORT TO WAYPOINT"))
+    tap(M) use("mapJump")
+    assert(session.map.mark and not session.gps)
+    actorNatives["MAP::_GET_WAYPOINT_COORDS"]=coords
+    frames(8)
+    assert(not session.map.mark and session.map.waypoint and not fake.focus)
+    tap(27) assert(not fake.focus)
+    print("PASS two-step chart travel and GTA GPS change, toolbar teleport and removal")
     use("sites") assert(has("NORTH FIELD"))
     use(26) frames(10)
     assert(fake.focus and fake.focus.y>4600 and session.scout)
@@ -163,6 +219,18 @@ do
     local team=assert(r.units[1].team)
     for _,u in r.units do assert(u.side==1 and u.ready and u.selected and u.team==team) end
     local member=r.units[1]
+    local rx,ry,rz=camera.x,camera.y,camera.z
+    for i=1,4 do r.units[i].inside,r.units[i].insideYaw=10,0 end
+    frames(2) assert(has("ROOM VIEW"))
+    use(15) frames(3)
+    assert(session.roomView and camera.z>member.pos.z and camera.z<member.pos.z+1.5)
+    assert(has("OVERHEAD"))
+    keys[0x57]=true frames(5) keys[0x57]=nil
+    tap(0x43) frames(2)
+    assert(camera.x==rx and camera.y==ry and camera.z==rz and not session.roomView)
+    for _,u in r.units do u.inside,u.insideYaw=nil,nil end
+    frames(2)
+    print("PASS room view for partial squad, low eye, manual travel and exact C return")
     local groupCount=0
     for _,label in rows do if label=="pickedsquad1" then groupCount+=1 end end
     assert(groupCount==1 and not has("sel1"))
@@ -177,11 +245,21 @@ do
     local pair=assert(member.team)
     assert(pair~=team and r.units[2].team==pair and not r.units[3].team)
     tap(27) assert(not Hud.selection(r).side)
-    click(member.x,member.y) click(0.64,0.65) frames(5)
-    assert(#Hud.selection(r).troops==2 and member.move and r.units[2].move and not r.units[3].move)
     local prevMoves=fake.moves
-    click(0.49,0.55) frames(6)
+    click(member.x,member.y) click(0.64,0.65) frames(5)
+    assert(not Hud.selection(r).side and fake.moves==prevMoves and not t.probe)
+    click(member.x,member.y) click(0.49,0.55,true) frames(6)
     assert(fake.moves==prevMoves+2 and #Hud.selection(r).troops==2)
+    assert(member.move and r.units[2].move and not r.units[3].move)
+    print("PASS plain LMB deselects without a ray, RMB moves the full squad")
+    use("advance") assert(session.pointOrder=="ATTACK MOVE")
+    tap(2) assert(not session.pointOrder and member.selected)
+    use("advance") click(0.55,0.37) frames(5)
+    assert(member.advance and r.units[2].advance and not r.units[3].advance and not session.pointOrder)
+    assert(member.advance.point.x~=r.units[2].advance.point.x)
+    use(32) click(0.54,0.65) frames(5)
+    assert(member.move and not member.advance and not r.units[2].advance)
+    print("PASS squad Attack Move button, cancel, async ground pick, independent slots and Move override")
     tap(27) use(pair)
     assert(#Hud.selection(r).troops==2)
     click(0.52,0.64,true) frames(5)
@@ -194,8 +272,8 @@ do
     local unit=r.units[3]
     use(unit)
     assert(unit.selected and #Hud.selection(r).troops==1)
-    use("side2") use("pick1") assert(unit.selected and not session.spawn)
-    use("deploy") click(0.62,0.41,true) frames(4)
+    use("side2") use("pick1") assert(unit.selected and session.spawn==2)
+    click(0.62,0.41,true) frames(4)
     assert(unit.selected and not unit.move and not t.point and not session.spawn)
     use("edit") use("dropFORMATION")
     local before=fake.moves
@@ -207,7 +285,7 @@ do
     assert(session.pointOrder=="MOVE")
     click(0.52,0.68) frames(6)
     assert(not session.pointOrder and unit.move,r.status)
-    use("deploy") click(0.60,0.43) frames(14) tap(0x33)
+    use("pick1") click(0.60,0.43) frames(14) assert(not session.spawn)
     assert(#r.units==6 and r.units[6].side==2)
     local hostile=r.units[6]
     use("attack")
@@ -217,7 +295,7 @@ do
     click(hostile.x,hostile.y) frames(2)
     assert(fake.attacks>count and r.fighting and has("LIVE") and not has("HOLD BATTLE"))
     tap(0x20) frames(2) assert(r.fighting and not has("RESUME BATTLE"))
-    use("deploy") click(0.58,0.61) frames(16) tap(0x33)
+    use("pick1") click(0.58,0.61) frames(16) assert(not session.spawn)
     assert(#r.units==7 and r.units[7].target and r.fighting,"live reinforcements")
     use("factions") use("pair123") use("apply") frames(2)
     assert(not r.fighting and not r.units[7].target)
@@ -232,10 +310,10 @@ do
     frames(10) keys[1]=false frame()
     assert(unit.dead and not Hud.selection(r).side and not has("EDIT"),"stale row selected a replacement")
     reset()
-    print("PASS one-sided groups, exact selected actor, dead selections, LMB move, dropdown capture and targeted attack")
+    print("PASS one-sided groups, exact selected actor, dead selections, explicit Move, dropdown capture and targeted attack")
 
     fake.ground=5
-    use("side1") use("pick4") use("deploy") click(0.64,0.51) frames(11) tap(2)
+    use("side1") use("pick4") click(0.64,0.51) frames(11) assert(not session.spawn)
     local van=assert(r.vehicles[1],r.status)
     click(van.u,van.v)
     assert(has("VEHICLE ORDERS") and has("EDIT"))
@@ -248,6 +326,8 @@ do
     click(driver.x,driver.y) use("board") click(van.u,van.v) frames(2)
     assert(driver.ride and driver.selected and has("DRIVE"))
     click(0.69,0.27) frames(4)
+    assert(not van.pending and not driver.selected and not van.selected)
+    use(10) click(0.69,0.27,true) frames(4)
     assert(van.pending)
     local a,car=actor(driver.handle),actor(van.handle)
     car.seats[-1]=driver.handle
@@ -264,6 +344,17 @@ do
     fake.ground=nil
     print("PASS vehicle inspector, board and drive controls, delayed driver and preserved U unload")
 
+    for i=1,6 do
+        use("side1") use(if i==1 then "pick1" else "role"..i)
+        assert(session.spawn==1 and session.kits[1].role==i and not has("PLACE UNIT"))
+        if i==3 then use("kit") use("apply") assert(session.spawn==1) end
+        keys[16]=true click(0.42,0.42) keys[16]=nil frames(15)
+        assert(session.spawn and r.units[1].role==i)
+        click(0.60,0.46) frames(16)
+        assert(not session.spawn and #r.units==2 and r.units[2].role==i)
+        reset()
+    end
+    print("PASS direct catalogue deployment across all six roles, template return and Shift repeat")
     use("factions") use("count4") use("pair131") use("pair243")
     assert(r.sides==2 and session.edit)
     use("apply")

@@ -1,6 +1,7 @@
 -- Orthographic travel chart. Positions are world metres, north up. The
 -- survey image is optional. Clicks, saved locations and live markers use
 -- exactly the same transform with or without it.
+local Scout=require("rts_scout")
 local Map={}
 local west,north,width,height=-10156,10742,14868,19316
 local white,dim,gold={0.95,0.95,0.92},{0.72,0.77,0.71},{1,0.78,0.29}
@@ -17,8 +18,23 @@ local places={
     {name="GAS STATION",x=-5280.29,y=3580.24,z=64.18},
     {name="QUARRY",x=-5415.5,y=3667.5,z=66.1},
 }
+-- A chart marker is local to the open chart. Never overwrite the player's
+-- GPS. A new waypoint in GTA takes precedence over a pending chart mark.
+function Map.navigation(s,force)
+    if not force and s.nextGPS and s.age<s.nextGPS then return end
+    s.nextGPS=s.age+(if s.map then 0.35 else 0.65)
+    local p=Scout.waypoint()
+    local m=s.map
+    if m then
+        if p and (not s.gps or (p.x-s.gps.x)^2+(p.y-s.gps.y)^2>0.25) then m.mark=nil end
+        m.waypoint=p
+    end
+    s.gps=p
+end
+
 function Map.open(s)
     s.map={x=west,y=north,z=1}
+    Map.navigation(s,true)
     s.scroll,s.tracking,s.menu,s.help,s.hide=0,nil,nil,false,false
     s.orbitX,s.orbitY=0,0
     s.drawnMap=nil
@@ -123,7 +139,7 @@ function Map.draw(g,s,r,colors,teams,totals)
         if X>x+pad and X<x+w-pad and Y>y+pad and Y<y+h-pad then return X,Y end
     end
     local labels={}
-    local function label(p,name,color)
+    local function label(p,name,color,action)
         local X,Y=pos(p,14)
         if not X then return end
         g.box(X-3,Y-3,6,6,color)
@@ -131,24 +147,40 @@ function Map.draw(g,s,r,colors,teams,totals)
         local l=math.clamp(X+8,x+1,x+w-size-1)
         for _,item in labels do if math.abs(item.y-Y)<24 and l<item.r and item.l<l+size then return end end
         table.insert(labels,{y=Y,l=l,r=l+size})
-        g.box(l,Y-13,size,25,ink,0.89)
-        g.text(name,l+size/2,Y-10,15,color)
+        local hover=g.hit(l,Y-13,size,25,action)
+        g.box(l,Y-13,size,25,if hover then gold else ink,0.94)
+        g.text(name,l+size/2,Y-10,15,if hover then ink else color)
     end
-    for _,p in places do label(p,p.name,white) end
-    for _,p in s.sites do label(p,p.name,dim) end
-    if s.pin then label(s.pin,"PIN",gold) end
-    local seen={}
+    if m.mark then label(m.mark,"WAYPOINT",gold,"keepMark") end
+    if m.waypoint then label(m.waypoint,"GTA GPS",if m.mark then dim else gold,"selectGPS") end
+    if s.pin then label(s.pin,"PIN",gold,"mapPin") end
+    for i,p in places do label(p,p.name,white,"region"..i) end
+    for i,p in s.sites do label(p,p.name,dim,"quick"..i) end
+    -- One marker per group, with a bounded number of visible cells for
+    -- large, dispersed armies. Crew use the transport's marker.
+    local seen,groups,markers={},{},0
+    local function dot(p,side)
+        if markers>=80 then return end
+        local X,Y=pos(p,7)
+        if not X then return end
+        local key=math.floor(X/9)*1000+math.floor(Y/9)*4+side
+        if seen[key] then return end
+        seen[key]=true
+        g.box(X-5,Y-5,10,10,colors[side])
+        markers+=1
+    end
     for _,list in {r.vehicles,r.units} do
         for _,actor in list do
             if actor.dead or actor.gone or not actor.pos or not actor.ready or actor.ride then continue end
-            local X,Y=pos(actor.pos,7)
-            if not X then continue end
-            local key=math.floor(X/9)*1000+math.floor(Y/9)*4+actor.side
-            if seen[key] then continue end
-            seen[key]=true
-            g.box(X-5,Y-5,10,10,colors[actor.side])
+            if not actor.team then dot(actor.pos,actor.side) continue end
+            local p=groups[actor.team] or {x=0,y=0,count=0}
+            p.x+=actor.pos.x
+            p.y+=actor.pos.y
+            p.count+=1
+            groups[actor.team]=p
         end
     end
+    for team,p in groups do dot({x=p.x/p.count,y=p.y/p.count},team.side) end
     local X,Y=pos({x=s.x+s.east,y=s.y+s.north},16)
     if X then g.icon("target",X,Y,34,gold,"+") end
     g.text("N",x+w-18,y+10,17,white)
@@ -163,10 +195,11 @@ function Map.draw(g,s,r,colors,teams,totals)
     end
     g.btn("mapHome",left+14,y+h-147,271,42,"HOME")
     g.btn(if s.pin then "mapPin" else 0,left+14,y+h-100,271,42,"GO TO PIN")
-    g.btn("mapWaypoint",left+14,y+h-53,271,42,"WAYPOINT")
+    local dest=m.mark or m.waypoint
+    g.btn(if dest then "mapWaypoint" else 0,left+14,y+h-53,271,42,"TELEPORT TO WAYPOINT",dest~=nil,nil,17)
     g.card(right,y,299,h)
     g.text("NAVIGATION",right+18,y+16,19,white,0)
-    for i,l in {"Click to fly","Drag or WASD to pan","Wheel to zoom","M / Esc / RMB to close"} do
+    for i,l in {"Click to set a waypoint","Drag or WASD to pan","Wheel to zoom","M / Esc / RMB to close"} do
         g.text(l,right+18,y+60+(i-1)*34,17,dim,0)
     end
     g.btn("overview",right+14,y+220,271,46,"WORLD VIEW",false,nil,17)
@@ -177,25 +210,29 @@ function Map.draw(g,s,r,colors,teams,totals)
         g.text(teams[i],right+60,y+300+i*40,18,white,0)
         g.text(tostring(totals[i]),right+274,y+300+i*40,18,colors[i],2)
     end
-    if painted then
-        g.text("SURVEY POINTS",right+18,y+524,18,white,0)
-        g.text("Brighter areas have more",right+18,y+562,17,dim,0)
-        g.text("sampled locations.",right+18,y+592,17,dim,0)
+    g.box(right+14,y+501,271,137,{0.15,0.16,0.14})
+    g.box(right+14,y+501,4,137,gold)
+    g.text("V   GTA MAP",right+32,y+516,19,gold,0)
+    g.text("Set a waypoint in GTA",right+32,y+552,17,white,0)
+    g.text("R   Return to RTS",right+32,y+578,17,dim,0)
+    if m.mark then
+        g.btn("selectGPS",right+26,y+597,246,35,if m.waypoint then "USE GTA GPS" else "CLEAR MARK",false,nil,16)
+    else
+        g.text("O   Teleport to waypoint",right+32,y+604,17,if m.waypoint then gold else dim,0)
     end
     g.text("GRID",right+18,y+670,17,dim,0)
     g.text(step.." M",right+278,y+670,17,white,2)
     g.text("ZOOM",right+18,y+706,17,dim,0)
     g.text(string.format("%.1fx",m.z),right+278,y+706,17,gold,2)
-    if hot then
-        local dx,dy=fraction(a,s.u,s.v)
-        if dx then
-            g.text("DESTINATION",right+18,y+h-125,17,dim,0)
-            g.text(string.format("X    %.1f",m.x+dx*width/m.z),right+18,y+h-86,20,white,0)
-            g.text(string.format("Y    %.1f",m.y-dy*height/m.z),right+18,y+h-52,20,white,0)
-        end
+    local dx,dy=fraction(a,s.u,s.v)
+    local preview=if hot and dx then {x=m.x+dx*width/m.z,y=m.y-dy*height/m.z} else dest
+    if preview then
+        g.text(if hot then "DESTINATION" elseif m.mark then "WAYPOINT" else "GTA GPS",right+18,y+h-125,17,dim,0)
+        g.text(string.format("X    %.1f",preview.x),right+18,y+h-86,20,white,0)
+        g.text(string.format("Y    %.1f",preview.y),right+18,y+h-52,20,white,0)
     end
     g.card(left,y+h+6,w+622,46)
-    g.text("Camera only    /    Wait for terrain before placing    /    Simulation stays live",g.w/2,y+h+18,17,dim)
+    g.text(if painted then "Location survey    /    Camera only    /    Simulation stays live" else "Camera only    /    Wait for terrain before placing    /    Simulation stays live",g.w/2,y+h+18,17,dim)
 end
 
 return Map

@@ -44,7 +44,10 @@ function Editor.open(s,r,q,kind)
                 local other={}
                 snapshot(other,u)
                 for _,k in {"gun","armor","role","formation","pace","free"} do
-                    if e[k]~=other[k] then e[k]=nil end
+                    if e[k]~=other[k] then
+                        if k=="armor" then e.mixedArmor=true end
+                        e[k]=nil
+                    end
                 end
             end
         end
@@ -235,7 +238,7 @@ function Editor.draw(g,s,r,q,colors,names)
         for _,k in kits do if e.gun==k.gun and e.armor==k.armor then preset=k.name end end
         choice("LOADOUT",Y,kits,preset,editable)
         choice("PRIMARY",Y+55,L.guns,if e.gun then L.guns[e.gun].name else nil,editable)
-        choice("BODY ARMOR",Y+110,{"0%","25%","50%","75%","100%"},if e.armor then e.armor.."%" else nil,editable)
+        choice("BODY ARMOR",Y+110,{"0%","25%","50%","75%","100%"},if e.armor then e.armor.."%" elseif not e.mixedArmor then "STOCK" else nil,editable)
         if kit then
             g.text("Applies to new infantry on this side",x+w/2,Y+186,17,dim)
         else

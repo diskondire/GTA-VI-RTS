@@ -77,8 +77,8 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_patrol1")
-        chart=kit.picture("lib/rts_chart.png","rts03_chart1")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_orders3")
+        chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
     kit.end_frame()
@@ -233,10 +233,11 @@ local function playable(ped)
         and not call("CAMERA::IS_SCREEN_FADED_OUT", "->b")
 end
 
--- Orbit around the map point. At the default pitch the original altitude
--- and zoom are exact. Limit the arm to the old 60 m camera's horizontal reach.
+-- Store a virtual target for placement, travel and scripted follow.
+-- Manual look compensates its rotation below to keep the eye stationary.
 local function cameraPosition(s)
-    local length=math.min(s.height/-math.sin(pitch),(if s.scout then 100 else 65)/math.cos(s.pitch))
+    local length=s.height/-math.sin(pitch)
+    if not s.freeCamera then length=math.min(length,(if s.scout then 100 else 65)/math.cos(s.pitch)) end
     local arm=length*math.cos(s.pitch)
     local high=if s.pitch==pitch then s.height else -length*math.sin(s.pitch)
     return s.x+s.east+arm*math.sin(s.yaw),s.y+s.north-arm*math.cos(s.yaw),(s.focusZ or s.z)+high
@@ -255,7 +256,7 @@ local function start()
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if not down(0x42) then mode,gain,flip=1,1,1 end
     local s = {
-        debug=down(0x42),help=false,pages={1,1,1,1},sites=Scout.sites,
+        debug=down(0x42),freeCamera=not down(0x42),help=false,pages={1,1,1,1},sites=Scout.sites,
         yaw=0,pitch=pitch,orbitX=0,orbitY=0,
         ped = ped, x = x, y = y, z = z, east = 0, north = 0, height = 34,
         u = 0.5, v = 0.5, aspect = 16/9, left = down(1), right = down(2),
@@ -318,6 +319,48 @@ local function follow(s,dt,toggle)
     return if selected then 0 else dt*math.rad(5)
 end
 
+-- C frames the confirmed occupants of one interior. A second C restores
+-- the precise pose from before entering, even if the selection has changed.
+local function focusSelection(s)
+    local prev=s.roomView
+    if prev then
+        s.east,s.north,s.focusZ=prev.east,prev.north,prev.z
+        s.yaw,s.pitch,s.height=prev.yaw,prev.pitch,prev.height
+        s.roomView,s.u,s.v=nil,0.5,0.5
+        log("Room view restored")
+        return true
+    end
+    local squad=Battle.squad(field)
+    local p=terrain.point
+    local inside,n
+    for _,v in field.vehicles do
+        if Motor.selected(v) and v.pos then p=v.pos break end
+    end
+    if #squad>0 then
+        for _,u in squad do
+            if u.inside and not u.ride then inside=u break end
+        end
+        p,n={x=0,y=0,z=0},0
+        for _,u in squad do
+            if inside and (u.ride or u.inside~=inside.inside or math.abs(u.pos.z-inside.pos.z)>2.5) then continue end
+            p.x+=u.pos.x p.y+=u.pos.y p.z+=u.pos.z
+            n+=1
+        end
+        p.x,p.y,p.z=p.x/n,p.y/n,p.z/n
+    end
+    if not p then return false end
+    if inside then
+        s.roomView={east=s.east,north=s.north,z=s.focusZ,yaw=s.yaw,pitch=s.pitch,height=s.height}
+        s.height,s.pitch,s.yaw=if n>1 then 2.65 else 2,math.rad(-20),inside.insideYaw or s.yaw
+        log("Room view "..n.." inside "..inside.inside)
+    elseif s.freeCamera and s.pitch>math.rad(-12) then
+        s.pitch=math.rad(-24)
+    end
+    s.east,s.north,s.focusZ=p.x-s.x,p.y-s.y,p.z+(if inside then 0.12 else 0.65)
+    s.u,s.v=0.5,0.5
+    return true
+end
+
 local function pan(s, dt)
     if s.map then return false end
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
@@ -331,7 +374,9 @@ local function pan(s, dt)
     local toggle=(focus and down(0x10)) or s.toggleTrack
     focus=(focus and not toggle) or s.focus
     s.focus,s.toggleTrack=nil,nil
-    if reset or focus or s.focusDoor or toggle then Scout.resume(s) end
+    if reset or s.focusDoor or toggle then s.roomView=nil end
+    if reset or focus or s.focusDoor or toggle or (s.freeCamera and (dx~=0 or dy~=0 or zoom~=0 or dolly~=0
+        or yaw~=0 or tilt~=0 or s.scroll~=0)) then Scout.resume(s) end
     if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or #field.units==0 then
         s.tracking=nil
     elseif toggle or s.tracking then
@@ -345,7 +390,7 @@ local function pan(s, dt)
     local wheel=s.scroll*(1-math.exp(-22*dt))
     s.scroll-=wheel
     if math.abs(s.scroll)<0.01 then wheel+=s.scroll s.scroll=0 end
-    if reset or focus or s.focusDoor or s.tracking then
+    if s.freeCamera or reset or focus or s.focusDoor or s.tracking then
         s.autoGround,s.groundTarget=nil,nil
     elseif dx~=0 or dy~=0 or wheel~=0 then s.autoGround=true end
     Scout.track(s,dt)
@@ -365,44 +410,37 @@ local function pan(s, dt)
             Scout.home(s)
             Entry.clear(field)
         end
-        s.streamAt,s.groundTarget,s.scroll=0,nil,0
+        s.streamAt,s.groundTarget,s.scroll,s.surfaceZ=0,nil,0,s.z
         s.east, s.north, s.height = 0, 0, 34
         s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
     elseif dx~=0 or dy~=0 or zoom~=0 or dolly~=0 or wheel~=0 or rotate or focus then
-        if focus then
-            local squad=Battle.squad(field)
-            local p=terrain.point
-            for _,v in field.vehicles do
-                if Motor.selected(v) and v.pos then p=v.pos break end
-            end
-            if #squad>0 then
-                p={x=0,y=0,z=0}
-                for _,unit in squad do
-                    p.x+=unit.pos.x/#squad
-                    p.y+=unit.pos.y/#squad
-                    p.z+=unit.pos.z/#squad
-                end
-            end
-            if p then
-                s.east,s.north,s.focusZ=p.x-s.x,p.y-s.y,p.z+0.65
-                s.u,s.v=0.5,0.5
-                -- Entered troops are under a roof. Look in from the doorway
-                -- at eye level without mutating the building or the player.
-                if #squad==1 and squad[1].inside and not squad[1].ride then
-                    s.height,s.pitch,s.yaw=2,math.rad(-20),squad[1].insideYaw or s.yaw
-                    s.focusZ,s.scroll,wheel,rotate=p.z+0.12,0,0,true
-                end
-            end
+        if focus and focusSelection(s) then
+            s.scroll,wheel,rotate=0,0,true
         end
+        local look=s.freeCamera and not s.tracking and not focus and (yaw~=0 or tilt~=0)
+        local cx,cy,cz
+        if look then cx,cy,cz=cameraPosition(s) end
         s.yaw=(s.yaw+yaw)%(2*math.pi)
-        s.pitch=math.clamp(s.pitch+tilt,math.rad(-88),math.rad(-20))
-        if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,16,60) end
+        s.pitch=if s.freeCamera then math.clamp(s.pitch+tilt,math.rad(-89),math.rad(79))
+            else math.clamp(s.pitch+tilt,math.rad(-88),math.rad(-20))
+        if look then
+            local x,y,z=cameraPosition(s)
+            s.east+=cx-x
+            s.north+=cy-y
+            s.focusZ=(s.focusZ or s.z)+cz-z
+        end
+        if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,if s.freeCamera then 0.65 else 16,if s.freeCamera then 240 else 60) end
+        if s.freeCamera and dolly~=0 and not s.tracking then
+            local rate=math.max(2.5,s.height*0.57)*(if down(0x10) then 3 else 1)
+            s.focusZ=(s.focusZ or s.z)+dolly*dt*rate
+            dolly=0
+        end
         if dolly~=0 or wheel~=0 then
             -- Account for the camera boom limit at shallow angles.
             local px,py,pz=cameraPosition(s)
-            local ceiling=if s.scout then 240 else math.min(180,65*-math.sin(pitch)/math.cos(s.pitch))
-            s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),math.min(3.5,s.height),ceiling)
+            local ceiling=if s.scout or s.freeCamera then 240 else math.min(180,65*-math.sin(pitch)/math.cos(s.pitch))
+            s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),if s.freeCamera then 0.65 else math.min(3.5,s.height),ceiling)
             if wheel~=0 and not rotate and not focus and not s.layout and not s.tracking and s.viewportWidth
                 and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
                 local x,y,z=cameraPosition(s)
@@ -411,7 +449,7 @@ local function pan(s, dt)
                 if ok then s.east+=ex s.north+=ny end
             end
         end
-        local speed=if fast then math.min(405,math.max(20,s.height)*(1.1+1.76*s.boost)) else s.height*0.58
+        local speed=if fast then math.min(405,math.max(20,s.height)*(1.1+1.76*s.boost)) else math.max(2.5,s.height*0.58)
         local step=dt*speed/math.sqrt(math.max(1,dx*dx+dy*dy))
         local a,b=math.cos(s.yaw),math.sin(s.yaw)
         local x,y=s.east+(dx*a-dy*b)*step,s.north+(dy*a+dx*b)*step
@@ -420,7 +458,7 @@ local function pan(s, dt)
     else
         return
     end
-    if not reset and not s.scout and s.height<16 and (dx~=0 or dy~=0 or not s.focusZ) then
+    if not s.freeCamera and not reset and not s.scout and s.height<16 and (dx~=0 or dy~=0 or not s.focusZ) then
         local b,n=buffer.create(8),buffer.create(16)
         if call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",s.x+s.east,s.y+s.north,(s.focusZ or s.z)+4,b,n) then
             local ground=buffer.readf32(b,0)
@@ -428,6 +466,7 @@ local function pan(s, dt)
         end
     end
     local x, y, z = cameraPosition(s)
+    s.eyeZ=z
     if rotate then
         call("CAMERA::SET_CAM_ROT","i32,v3,i32,b->",s.cam,s.pitch,0,s.yaw,2,false)
         terrain.pitch,terrain.yaw=s.pitch,s.yaw
@@ -614,7 +653,9 @@ local function stage(s,n,sides)
     elseif not s.remote and s.east*s.east+s.north*s.north<10^2 then
         y+=7
     end
-    if s.origin and (s.height<34 or s.height>54 or n>=30 or s.pitch~=pitch) then
+    s.roomView=nil
+    if s.freeCamera then s.focusZ=s.surfaceZ or s.z end
+    if (s.origin or s.freeCamera) and (s.height<34 or s.height>54 or n>=30 or s.pitch~=pitch) then
         s.pitch,s.height,s.scroll,s.mapMoved=pitch,if n>=30 then 44 else 34,0,true
     end
     if sides>2 then s.pitch,s.height,s.scroll,s.mapMoved=pitch,46,0,true end
@@ -657,7 +698,7 @@ local function placeNext(s)
     if not plan or s.age<plan.settle or not s.viewportWidth or terrain.probe or terrain.queued or Roster.busy(field) then return end
     -- A preset requested straight after a jump may arrive before the first
     -- collision sample. Keep its horizontal target fixed while the view settles.
-    if plan.index==1 and not plan.pending and plan.tries==0 and s.origin then
+    if not plan.group and plan.index==1 and not plan.pending and plan.tries==0 and s.origin then
         if s.mapWarning or (s.groundTarget and math.abs(s.groundTarget-(s.focusZ or s.z))>0.5) then
             if s.age-plan.settle>6 then
                 s.layout=nil
@@ -665,7 +706,7 @@ local function placeNext(s)
             end
             return
         end
-        plan.z=s.focusZ or s.z
+        plan.z=s.surfaceZ or s.focusZ or s.z
     end
     if plan.pending then
         plan.pending=false
@@ -690,7 +731,7 @@ local function placeNext(s)
             local tag=if #made>=2 then Battle.group(field,false,made) else made[1]
             if not plan.repeatPlace then
                 Battle.roster(field,tag)
-                s.spawn,s.placeIndex,s.menu=nil,nil,nil
+                s.spawn,s.placeIndex,s.menu,s.fromDrawer=nil,nil,nil,nil
                 s.teamPage=nil
                 Terrain.clear(terrain)
             end
@@ -797,15 +838,16 @@ local function modeChange(s,keepSearch)
     if s.layout and s.layout.group then s.layout=nil end
     if not s.layout then Terrain.clear(terrain) end
     s.spawn,s.placeIndex,s.pointOrder,s.ping,s.typing,s.edit=nil,nil,nil,0,nil,nil
-    s.crewVan,s.pickNotice,s.lastPick=nil,nil,nil
+    s.crewVan,s.pickNotice,s.lastPick,s.fromDrawer=nil,nil,nil,nil
 end
 
-local function place(s,index,side)
+local function place(s,index,side,fromDrawer)
     if s.layout and not s.layout.group or field.cleaning or Factions.locked(field) then return end
     modeChange(s)
     local c=s.catalog
     s.tracking,s.hide,s.menu,s.help=nil,false,nil,false
     s.placeIndex,s.side,s.spawn=index,side,Roster.code(side,index==4)
+    s.fromDrawer=fromDrawer
     c.index,c.side=index,side
 end
 
@@ -824,8 +866,8 @@ local function board(s,v,squad)
     if Motor.board(field,v,squad,Roster.note) then Battle.roster(field,v) end
 end
 
--- Return unhandled actions to the order dispatcher. Infantry groups
--- arm directly, while browsing other items leaves selection unchanged.
+-- All unit rows arm on click. Staging a battle still requires an
+-- explicit confirmation because it creates both sides at the camera.
 local function uiAction(s,a)
     local c=s.catalog
     if a~="search" then s.typing=nil end
@@ -841,34 +883,34 @@ local function uiAction(s,a)
     elseif a=="up" or a=="down" then c.offset+=if a=="up" then -1 else 1
     elseif type(a)=="string" and a:match("^side[1234]$") then
         c.side=tonumber(a:sub(5))
-        if s.spawn and not s.layout then place(s,c.index,c.side) end
+        if s.spawn and not s.layout then place(s,c.index,c.side,s.fromDrawer) end
     elseif type(a)=="string" and string.sub(a,1,4)=="fold" then
         local key=tonumber(string.sub(a,5))
         c.fold[key]=not c.fold[key]
         c.offset=0
-    elseif type(a)=="string" and a:match("^role%d+$") then
-        s.kits[c.side].role=tonumber(a:sub(5))
-        c.index=1
-        if s.spawn and not s.layout then modeChange(s) end
-    elseif type(a)=="string" and string.sub(a,1,4)=="pick" then
-        c.index=tonumber(string.sub(a,5))
-        if c.index==1 then s.kits[c.side].role=1 end
-        -- Group rows are deployment tools. One click on the row, then
-        -- one on terrain. Other entries remain browsable without placing.
-        if (c.index==2 or c.index==3) and not s.layout and not Factions.locked(field) then
-            place(s,c.index,c.side)
-        elseif s.spawn and s.placeIndex~=c.index and not s.layout then modeChange(s) end
-    elseif a=="deploy" then
-        local item=Hud.templates[c.index]
+    elseif type(a)=="string" and (a:match("^role%d+$") or a:match("^pick%d+$")) then
+        if s.layout or field.cleaning or Factions.locked(field) then return end
+        local role=tonumber(a:match("^role(%d+)$"))
+        local index=if role then 1 else tonumber(a:sub(5))
+        local item=Hud.templates[index]
+        if not item then return end
         if item[5] then
-            if #field.units+#field.vehicles==0 and not Roster.busy(field) then
-                modeChange(s)
-                return item[5]
-            end
+            modeChange(s)
+            c.index=index
         else
-            place(s,c.index,c.side)
+            if index==1 then s.kits[c.side].role=role or 1 end
+            place(s,index,c.side,true)
         end
-    elseif a=="kit" or a=="factions" then editSelection(s,a)
+    elseif a=="deploy" then
+        local preset=Hud.templates[c.index][5]
+        if preset and not s.layout and #field.units+#field.vehicles==0 and not Roster.busy(field) then
+            modeChange(s)
+            return preset
+        end
+    elseif a=="kit" or a=="factions" then
+        local resume=a=="kit" and s.fromDrawer and s.spawn
+        editSelection(s,a)
+        if resume and s.edit then s.edit.resumePlacement=true end
     elseif a=="bank" then s.rosterBank=if s.rosterBank==3 then 1 else 3
     elseif a=="next3" or a=="next4" then
         local side=tonumber(a:sub(5))
@@ -896,11 +938,12 @@ local function uiAction(s,a)
         local v=q.van
         modeChange(s)
         board(s,v,q.troops)
-    elseif a==32 or a=="board" or a=="attack" or a=="parked" then
+    elseif a==32 or a=="advance" or a=="board" or a=="attack" or a=="parked" then
         local q=Hud.selection(field)
         modeChange(s)
         if #q.troops>0 then
-            s.pointOrder=if a=="attack" then "ATTACK" elseif a=="board" then "BOARD" elseif a=="parked" then "PARKED CAR"
+            if a=="advance" and (q.foot==0 or q.seated) then return end
+            s.pointOrder=if a=="advance" then "ATTACK MOVE" elseif a=="attack" then "ATTACK" elseif a=="board" then "BOARD" elseif a=="parked" then "PARKED CAR"
                 elseif q.vans>0 and q.foot==0 then "DRIVE" else "MOVE"
         end
     else return a end
@@ -917,16 +960,24 @@ local function travel(s,action,dt)
         Map.open(s)
         return
     end
+    Map.navigation(s)
+    if not action and pressed(0x4F) and not s.button then action="mapWaypoint" end
     if not action then
         Map.pan(s,dt,axis(0x44,0x41),axis(0x57,0x53))
         return
     end
     if action=="overview" then Map.open(s) return end
-    local site=if action=="mapJump" then s.map.jump else Map.site(s,action)
-    if site or action=="mapWaypoint" then
+    if action=="mapJump" then
+        s.map.mark,s.map.jump=s.map.jump,nil
+        return
+    end
+    if action=="selectGPS" then s.map.mark=nil return end
+    local waypoint=action=="mapWaypoint"
+    local site=if waypoint then s.map.mark else Map.site(s,action)
+    if site or waypoint then
         if field.cleaning or Roster.busy(field) then return end
-        local reason=Scout.start(s,action=="mapWaypoint",site)
-        if reason then Roster.note(field,reason) end
+        local reason=Scout.start(s,waypoint and not site,site)
+        if reason then Roster.note(field,reason) Map.navigation(s,true) return end
     elseif action~="closeMap" then return end
     s.map,s.drawnMap,s.redrawUnits=nil,nil,true
     modeChange(s)
@@ -941,7 +992,12 @@ local function commands(s,dt)
     if field.search and field.search.order and (s.pickLeft or s.click
         or (action~=nil and action~=19)) then Entry.clear(field) end
     if action~=nil then releasePress(s) end
-    if s.edit then Editor.action(s,field,Hud.selection(field),action) return end
+    if s.edit then
+        local resume=s.edit.resumePlacement and action=="apply"
+        Editor.action(s,field,Hud.selection(field),action)
+        if resume and not s.edit then place(s,s.catalog.index,s.catalog.side,true) end
+        return
+    end
     if s.map or action=="map" then travel(s,action,dt) return end
     if action~=nil then
         action=uiAction(s,action)
@@ -999,7 +1055,10 @@ local function commands(s,dt)
     end
     if reset or field.cleaning then
         s.pages,s.teamPage,s.rosterBank={1,1,1,1},nil,1
-        if reset then Roster.reset(field) end
+        if reset then
+            if s.roomView then focusSelection(s) s.mapMoved=true end
+            Roster.reset(field)
+        end
         s.layout,s.menu=nil,nil
         modeChange(s)
         return
@@ -1109,35 +1168,27 @@ local function commands(s,dt)
         else
             local van=Motor.hit(left)
             local unit=if left.drag then nil else Battle.hit(left.screen,left.u,left.v,left.w,left.h)
-            -- LMB on terrain is a move only after a real selection. Preserve
-            -- the displayed membership, ray and camera pose exactly as RMB.
-            -- Hits on actors, Shift toggles, empty boxes and UI still select.
+            -- Plain left clicks only select. Empty ground clears the
+            -- current selection without allocating a terrain ray.
             local target=van or (unit and (unit.team or unit))
             local previous=s.lastPick
             s.lastPick=nil
-            if not s.debug and not target and not left.drag and not left.add and not s.click
-                and #Battle.squad(field)>0 then
-                s.click=left
-                s.ping,s.pingU,s.pingV=0.25,left.u,left.v
-                log("LMB move "..#Battle.squad(field))
-            else
-                local same=if van then Motor.selected(van) else unit and unit.selected
-                    and (if unit.team then Hud.selection(field).team==unit.team else #Battle.squad(field)==1)
-                local vanSelected=Battle.select(field,left)
-                if target and not left.drag and not left.add and not s.debug then
-                    if same and previous and previous.target==target and s.age-previous.time<0.5
-                        and ((left.u-previous.u)*left.w)^2+((left.v-previous.v)*left.h)^2<=(0.024*left.h)^2 then
-                        editSelection(s)
-                    else s.lastPick={target=target,time=s.age,u=left.u,v=left.v} end
-                end
-                if vanSelected then
-                    s.spawn=nil
-                    Roster.note(field,if next(vanSelected.seats) then "Click clear road to drive" else "Pick crew or RMB with troops")
-                end
-                s.pointOrder=nil
-                log((if left.drag then "Box" else "Click").." selected "..#Battle.squad(field)
-                    ..(if vanSelected then " including van #"..vanSelected.id else ""))
+            local same=if van then Motor.selected(van) else unit and unit.selected
+                and (if unit.team then Hud.selection(field).team==unit.team else #Battle.squad(field)==1)
+            local vanSelected=Battle.select(field,left)
+            if target and not left.drag and not left.add and not s.debug then
+                if same and previous and previous.target==target and s.age-previous.time<0.5
+                    and ((left.u-previous.u)*left.w)^2+((left.v-previous.v)*left.h)^2<=(0.024*left.h)^2 then
+                    editSelection(s)
+                else s.lastPick={target=target,time=s.age,u=left.u,v=left.v} end
             end
+            if vanSelected then
+                s.spawn=nil
+                Roster.note(field,if next(vanSelected.seats) then "RMB on clear road to drive" else "Pick crew or RMB with troops")
+            end
+            s.pointOrder=nil
+            log((if left.drag then "Box" else "Click").." selected "..#Battle.squad(field)
+                ..(if vanSelected then " including van #"..vanSelected.id else ""))
         end
     end
     local c=s.click
@@ -1174,7 +1225,7 @@ local function commands(s,dt)
             end
             if #c.squad==0 or (Motor.selected(vanAt) and not boarders) then
                 Battle.roster(field,vanAt)
-                Roster.note(field,if next(vanAt.seats) then "Click clear road to drive" else "Select troops and RMB van")
+                Roster.note(field,if next(vanAt.seats) then "RMB on clear road to drive" else "Select troops and RMB van")
             elseif boarders then board(s,vanAt,c.squad)
             else Roster.note(field,"Choose a friendly shuttle") end
             s.click,s.spawn=nil,nil
@@ -1249,7 +1300,9 @@ local function tick(dt)
     suppress(controls)
     keyboard(s)
     if not s.map and not s.edit and pressed(0x42) then modeChange(s) s.debug=not s.debug s.regions=nil end
-    -- V opens the built-in map on this build. Keep it available for O.
+    -- V remains native. Offer the GPS action on return, without opening
+    -- another screen or moving the camera when a destination changes.
+    if not (s.map or s.debug or s.edit or s.typing or s.hide) then Map.navigation(s) end
     if not s.map and not s.edit and pressed(0x48) then
         releasePress(s)
         if down(0x10) then modeChange(s) s.hide=not s.hide else s.help=not s.help s.hide=false end
@@ -1317,6 +1370,7 @@ local function tick(dt)
         else
             point.manual=point.side~=nil and (not s.layout or s.layout.group)
             Battle.point(field,s,point)
+            if point.side and s.fromDrawer and not point.add and not s.layout then modeChange(s) end
         end
     end
     field.staging=s.layout~=nil
