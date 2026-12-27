@@ -29,6 +29,17 @@ Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Rein
 
 ## Phase 5 — UI refinement and persistence
 Simplify the split Battles/Teams and Map/Locations navigation without reviving the cancelled layout. Keep compact squad dock, separate roster faction and ownership team, original icons and explicit placement. Improve feedback and discoverability.
+### Owner-approved navigation consolidation (deferred)
+- Remove the top-level Battles tab only after migrating its functionality into Modules.
+- Modules → Quick Battle: standard battle presets. Modules → Custom Battle: custom lineups and three/four-team battle configuration.
+- Keep team diplomacy under Teams; move development-only stress tests and combat diagnostics under Menu → Developer Tools.
+- Preserve existing staging guards and supported battle sizes; verify parity, hotkey compatibility, and input capture before removing the old entry point.
+- Map/Locations consolidation remains a later proposal, not part of this specific approval.
+
+### Owner-approved visual direction (deferred; 28 December)
+Use the latest squared-off, bold military/RTS sans-serif typography mockup as the visual reference for the entire editor. Standardize charcoal panels, subtle borders, compact consistent spacing, original GTA icon assets, restrained team-color accents (Blue, Red, Green, Violet), and clear active/hover/disabled/focus states. Use dark team-tinted cards and a slim comma/period switch hint rather than a gold-filled selected card. Keep the compact lower-left command dock and right-hand faction catalogue; do not revive the cancelled large HUD. Use a single component/token system across navigation, roster, catalogue tabs, filters, dropdowns, buttons, tooltips, editors, squad builder, battle setup, diplomacy, map/location controls, notifications, confirmations, progress and empty/error states. Font candidate: Rajdhani or a comparable squared sans-serif with verified license and legibility; the generated mockup does not identify an exact font. Validate the actual Windows/VISE renderer and rebuild matching text/icon atlas metadata when necessary.
+World markers: approved minimalist design with small dark badge, team-color dot, unpadded headcount, thin selection brackets, health bar only on damage/selection, zoom-aware sizing, stable overlap handling and distinct vehicle symbols. Preserve accurate world hit targets, visible ownership and existing sprite budget. Defer marker and visual overhaul until after the core milestone; no immediate runtime implementation. The selected visual direction supersedes the old gold-heavy styling only for this future UI pass.
+
 Persistent squad templates are an immediate milestone item despite broader UI polish being later: replace session-only Alpha/Bravo/Charlie limitation with safe disk persistence, custom names and human-readable versioned JSON. Preserve existing templates and settings; handle invalid data and migration. Later consider saved battle configurations, custom locations, scenario import/export.
 
 ## Feasibility estimates (not native acceptance)
