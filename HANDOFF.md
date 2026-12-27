@@ -4,6 +4,10 @@
 
 The installed runtime is [112e73c](https://github.com/diskondire/GTA-VI-RTS/commit/112e73c75f156ce8d938e69a1a375c0cc8744ef3) on the [development branch](https://github.com/diskondire/GTA-VI-RTS/tree/develop/experiment-03). It includes the expanded catalogue, squad builder and battle selectors. The subsequent handoff commit changes documentation only. All 65 installed files matched this runtime. No release, tag, main-branch change, installer or release archive is part of this checkpoint. See the [controls and installation guide](README.md), [catalogue reference](docs/ui-preview/compact-catalogue/README.md) and [earlier experiments](docs/testing/earlier-experiments.md).
 
+## Next development milestone — owner approved
+
+See [RTS Core & Stability roadmap](docs/roadmap/rts-core-and-stability.md). Prioritize stability, a unified order lifecycle with Stop/Patrol/waypoint queues, keyboard control groups, persistent squad templates and extended regression testing. Later phases remain backlog. This documentation update does not change the installed runtime or establish owner acceptance.
+
 ## Review first
 
 1. **City recovery.** At the original waypoint, repeat the owner's camera path and gunfight. After victory command surviving troops, then deploy one individual and an ordinary group. Use Backspace and wait for Field clear. On a recurrence, preserve the first failed Move reason, collision recovery result and placement status privately. [Incident analysis for issue #1](docs/testing/city-recovery.md) distinguishes the confirmed reinforcement failure from the unproven cause of the Move rejections.
