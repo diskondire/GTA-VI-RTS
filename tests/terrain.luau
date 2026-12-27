@@ -19,7 +19,7 @@ keys[0x44]=true frame(0.1)
 marked()
 assert(camera.z==39 and rows[1]:find("34m"), "viewport height overwrote camera altitude")
 assert(world.marker.x < w/2-1, "marker lagged the first pan frame")
-for i=1,25 do frame(0.1) end
+for i=1,61 do frame(0.1) end -- precision pan at 34 m takes longer to cross 50 m
 assert(camera.x>60 and fake.focus, "camera did not cross the former pan boundary")
 keys[0x44]=false
 rejected("Offscreen")
@@ -163,8 +163,15 @@ do
         local x,y,z=expected(0.5,0.5)
         assert((x-10)^2+(y-20)^2+(z-5)^2<0.01^2,"orbit or zoom shifted the aim point")
     end
-    hold(0x51,10) -- Q
-    assert(math.sin(world.yaw)>0.98,"Q should face west after about a second")
+    local function turn(dx)
+        keys[4]=true
+        motion({dx=dx,dy=0})
+        frame(0.1)
+        keys[4]=false
+        frame(0.1)
+    end
+    turn(-449)
+    assert(math.sin(world.yaw)>0.98,"middle drag should face west")
     centered()
     local function panCheck(key,x,y)
         local ox,oy=camera.x,camera.y
@@ -178,8 +185,8 @@ do
     panCheck(0x44,a,b) -- D
     panCheck(0x41,-a,-b) -- A
     centered()
-    hold(0x45,4) -- E
-    assert(math.cos(world.yaw)>0.25 and math.sin(world.yaw)>0.25,"E should reverse Q")
+    turn(180)
+    assert(math.cos(world.yaw)>0.25 and math.sin(world.yaw)>0.25,"opposite drag should reverse yaw")
     hold(0x46,3) -- F
     assert(world.pitch>math.rad(-72) and world.pitch<0,"F should tilt toward the horizon")
     centered()
@@ -191,9 +198,10 @@ do
     local initialPitch=world.pitch
     world.delay=2
     keys[2]=true renderOnly() keys[2]=false renderOnly()
-    keys[0x51],keys[0x52]=true,true -- move on the very tick that submits the ray
+    keys[4],keys[0x52]=true,true -- turn on the same tick that submits the ray
+    motion({dx=-45,dy=0})
     frame(0.1)
-    keys[0x51],keys[0x52]=false,false
+    keys[4],keys[0x52]=false,false
     assert(world.pitch<initialPitch,"R should tilt toward overhead")
     checkRay(px,py,pz)
     for _=1,3 do frame() end
@@ -206,26 +214,28 @@ do
     tap(HOME)
     assert(world.yaw==0 and world.pitch==math.rad(-72) and camera.z==39 and cx==w/2 and cy==h/2)
     centered()
-    print("PASS Q/E orbit, R/F tilt, camera-relative WASD, sloped off-centre picks and delayed reprojection")
+    print("PASS diagnostic middle-drag orbit, R/F tilt, camera-relative WASD, sloped off-centre picks and delayed reprojection")
 
     hold(0x21,20)
     assert(camera.z==21,"Page Up should stop 16 m above origin")
-    hold(0x5A,10) -- Z
+    motion({dx=0,dy=0,wheel=1080})
+    for _=1,5 do frame(0.1) end
     local closeZ=camera.z
-    assert(closeZ>5 and closeZ<21,"Z should move closer than Page Up")
-    hold(0x45,3)
+    assert(closeZ>5 and closeZ<21,"wheel should move closer than Page Up")
+    turn(135)
     centered()
     axes[U]={-0.6,0.75} frame(0.1) axes[U]=nil
     assert(cx<w/2-40 and cy>h/2+30)
     pick()
-    hold(0x58,3) -- X
-    assert(camera.z>closeZ,"X should increase camera distance")
+    motion({dx=w/2-cx,dy=h/2-cy,wheel=-360})
+    for _=1,5 do frame(0.1) end
+    assert(camera.z>closeZ,"reverse wheel should increase camera distance")
     centered()
     pick()
     tap(HOME) tap(0x2E)
     assert(world.yaw==0 and world.pitch==math.rad(-72) and camera.z==39)
     centered()
-    print("PASS Page Up floor, Z/X close zoom, rotated near-ground picks and Home recovery")
+    print("PASS Page Up floor, wheel close zoom, rotated near-ground picks and Home recovery")
 end
 
 world.delay=5

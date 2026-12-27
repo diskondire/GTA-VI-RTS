@@ -8,7 +8,7 @@ $words = @(
     'NW','Security  /  K17','Infantry team (3)','Infantry squad (5)','Vapid Shuttle',
     'Infantry','Groups','Transport','Battle presets','UNITS',
     'Search units','No matching units','UP','Scroll catalogue','DN',
-    'ROOM VIEW','STAGE BATTLE','Choose a unit above','Shift to repeat','Resetting',
+    'NEAREST DRIVER','NEAREST CAR','STAGE BATTLE','Choose a unit above','Shift to repeat','Resetting',
     'Deploying','Clear field first','At camera centre','Click ground to place',
     'ROOM VIEW','ABOARD','UNLOADING','BOARDING','ATTACKING',
     'MOVING','INSIDE','HOLSTERED','READY','MIXED',
@@ -16,11 +16,11 @@ $words = @(
     'MENU','MAP   M','GARRISON','CUSTOM','Squads ready',
     'RMB on clear road to drive','RESET','RESETTING','LIVE','DEPLOYING',
     'AUTO','SETUP','ROSTER','WASD    Fly     Shift    Fast','Wheel    Zoom to cursor',
-    'MMB    Look     Q E    Turn','R F    Tilt     Z X    Down / up','Home    Recenter     C    Focus','Shift C    Follow or orbit','1  2    Place Blue or Red',
+    'MMB    Look around','R F    Tilt     Q E    Down / up','Home    Recenter     C    Focus','Shift C    Follow or orbit','1  2    Place Blue or Red',
     '0    Shuttle     3    Command','Drag    Select     RMB    Order','RMB / Esc    Cancel placing','U    Unload     M    Map','G    Group     Shift G    Split','Ctrl G    Scan or enter','4 - 9    Battle presets',
     'Hostiles fight on sight','Backspace    Reset field','Shift H    Hide interface','F2 / End    Exit RTS','CONTROLS',
     'ALL','NEXT','SHUTTLE','DRIVER','PASSENGER',
-    'SECURITY','LOCATIONS','PIN','GO','SET FIELD',
+    'Finding a stopped driver','LOCATIONS','PIN','GO','SET FIELD',
     'SCOUT','WAYPOINT','BATTLE PRESETS','SQUAD','EXIT',
     'PICK CREW','BOARD VAN','G   GROUP','SHIFT G   SPLIT','RECENTER','HIDE UI','EXIT RTS','INFANTRY',
     'SELECTED','VAN','EDIT','CREW HP','HEALTH',
@@ -29,7 +29,7 @@ $words = @(
     'VEHICLE ORDERS','DRIVE','UNLOAD','Select infantry and right-click this shuttle','RMB road to drive    /    U to unload',
     'SQUAD ORDERS','UNIT ORDERS','MOVE','ATTACK MOVE','RMB to move or attack    /    Click ground to deselect',
     'FOCUS','RELEASE','FOLLOW','DEPLOYMENT','FREE CAMERA',
-    'WASD   Fly     Shift   Boost     Wheel   Zoom     MMB   Look','BATTLES','HELP','EDIT SHUTTLE','EDIT INFANTRY',
+    'WASD   Fly    Q / E   Down / Up    Wheel   Zoom    MMB   Look','BATTLES','HELP','EDIT SHUTTLE','EDIT INFANTRY',
     'UNAVAILABLE','ENGINE','Off','On','Normal',
     'Cautious','Speed applies to the next drive','Park to change settings','FORMATION','Block',
     'Line','Column','Wedge','SPEED','Walk',
@@ -58,9 +58,15 @@ $words += @(
     'HOME','GO TO PIN','NAVIGATION','Click to set a waypoint','Drag or WASD to pan','Wheel to zoom','M / Esc / RMB to close',
     'WORLD VIEW','CAMERA','V   GTA MAP','Set a waypoint in GTA','R   Return to RTS','O   Teleport to waypoint','TELEPORT TO WAYPOINT','GTA GPS','USE GTA GPS','CLEAR MARK','Location survey    /    Camera only    /    Simulation stays live','STOCK','GRID','ZOOM','DESTINATION',
     'Camera only    /    Wait for terrain before placing    /    Simulation stays live','Vehicle identity lost - reset',
-    'Use one empty unlocked parked car','Factions updated','Template saved','No clear formation',
+    'HIJACK','HIJACKING','Taking driver seat','Click a car or choose a nearby target','Car locked','Car unavailable','Choose an empty car','Click directly on a car','Choose a stopped car','Factions updated','Template saved','No clear formation',
     'POLICE','Rampage','RAMPAGE','Targets nearby civilians, police and other teams','Armor unavailable',
     'No enemies','Wait for placement','Crossing in progress','Select two or more soldiers','Squad disbanded'
+)
+$words += @(
+    'Patrol detail (3)','Raid team (5)','Street crew (5)','2 Police + 1 SWAT','3 SWAT + 2 Police','2 Mafia + 2 Cartel + 1 Dealer',
+    'Checking interior','Scanning nearby doors','Door locked','No street entrance','Room unavailable',
+    'Inside    /    Exit to leave','Walk-in route    /    Garrison','Door found    /    Garrison',
+    'Stopping and unloading','Waiting for crew    /    U to cancel','Boarding    /    RMB to queue drive','Crew on foot - reissue drive'
 )
 $words += @(0..99 | ForEach-Object { '{0:D2}' -f $_ })
 $symbols = @('dot1','dot2','dot3','dot4','sel1','sel2','sel3','sel4','car1','car2','car3','car4','down1','down2','down3','down4',
@@ -83,10 +89,30 @@ $layout.Add('return {')
 $x=4
 $y=4
 $row=0
-foreach($text in @($symbols+($words | Select-Object -Unique))) {
+# Fit long captions first, then fill the remaining space with short ones.
+# Keep icons first and preserve the same gutters around every atlas cell.
+$lines = [System.Collections.Generic.List[object]]::new()
+$captions = $words | Select-Object -Unique | ForEach-Object {
+    [PSCustomObject]@{Label=$_; Width=[int][math]::Ceiling($g.MeasureString($_,$font,1850,$fmt).Width)+6}
+} | Sort-Object -Property @{Expression='Width';Descending=$true},Label -CaseSensitive
+foreach ($caption in $captions) {
+    $line = $null
+    foreach ($candidate in $lines) {
+        if ($candidate.Used+$caption.Width+6 -le 2048) { $line=$candidate; break }
+    }
+    if (-not $line) {
+        $line=[PSCustomObject]@{Used=4; Labels=[System.Collections.Generic.List[string]]::new()}
+        $lines.Add($line)
+    }
+    $line.Used+=$caption.Width+8
+    $line.Labels.Add($caption.Label)
+}
+$ordered = @($lines | ForEach-Object { $_.Labels })
+foreach($text in @($symbols+$ordered)) {
+    if ($text -ceq $ordered[0] -and $x -gt 4) { $x=4; $y+=$row+5; $row=0 }
     $icon = $symbols -ccontains $text
     $width = if ($icon) {60} else {[int][math]::Ceiling($g.MeasureString($text,$font,1850,$fmt).Width)+6}
-    $height=if ($icon) {60} else {46}
+    $height=if ($icon) {60} else {42}
     if ($x+$width+6 -gt 2048) { $x=4; $y+=$row+5; $row=0 }
     $row=[math]::Max($row,$height)
     if ($y+$height+2 -gt 2048) {throw "Atlas overflow at $text"}

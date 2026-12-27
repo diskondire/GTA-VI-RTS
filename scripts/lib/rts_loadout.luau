@@ -4,13 +4,29 @@ local Factions=require("rts_factions")
 local I=require("rts_infantry")
 local call=vise.native.call
 local Loadout={}
+-- Contact distances are editor tuning for Attack Move, not weapon stats.
 Loadout.guns={
-    {name="K17",      hash=0x5875B5DC,ammo=120},
-    {name="PD-90",    hash=0x78F78BAD,ammo=250},
-    {name="FRA",      hash=0xD20C3144,ammo=240},
-    {name="Duke 556", hash=0x298D4E30,ammo=240},
-    {name="M350",     hash=0xD1882243,ammo=300},
-    {name="Goodwin",  hash=0xF2FB85F4,ammo=300},
+    {name="K17",      hash=0x5875B5DC,ammo=120,contact=32},
+    {name="PD-90",    hash=0x78F78BAD,ammo=250,contact=36},
+    {name="FRA",      hash=0xD20C3144,ammo=240,contact=45},
+    {name="Duke 556", hash=0x298D4E30,ammo=240,contact=45},
+    {name="M350",     hash=0xD1882243,ammo=300,contact=45},
+    {name="Goodwin",  hash=0xF2FB85F4,ammo=300,contact=45},
+}
+
+-- Presets use stock appearances and the same verified equipment queue as
+-- the inspector. They never rewrite a faction's custom infantry template.
+Loadout.compositions={
+    {name="Patrol detail (3)",detail="2 Police + 1 SWAT",members={
+        {role=2,gun=1},{role=3,gun=2,armor=25},{role=2,gun=1},
+    }},
+    {name="Raid team (5)",detail="3 SWAT + 2 Police",members={
+        {role=3,gun=3,armor=50},{role=3,gun=4,armor=50},{role=3,gun=2,armor=50},
+        {role=2,gun=1},{role=2,gun=2},
+    }},
+    {name="Street crew (5)",detail="2 Mafia + 2 Cartel + 1 Dealer",members={
+        {role=4,gun=2},{role=4,gun=1},{role=6,gun=3},{role=6,gun=1},{role=5,gun=1},
+    }},
 }
 
 local gunNatives={
@@ -185,6 +201,7 @@ local function advance(r,j)
     end
     if j.index then
         u.gun,u.weapon,u.ammo=j.index,Loadout.guns[j.index].hash,j.ammo
+        u.contact=Loadout.guns[j.index].contact
         u.holstered=nil
     end
     vise.log(string.format("[RTS Loadout] #%d verified %s armor %s",u.id,Loadout.guns[u.gun or 1].name,tostring(u.armor)))

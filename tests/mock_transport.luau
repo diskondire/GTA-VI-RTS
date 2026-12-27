@@ -93,10 +93,33 @@ do
     api("VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS","h->i32",function(h)
         return van(h).capacity or 7
     end)
+    api("VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS","u64->i32",function(m)
+        guard(m==fake.streetModel)
+        return fake.totalSeats or 4
+    end)
+    api("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",function(h,seat)
+        local v=van(h)
+        guard(seat>=0 and seat<v.capacity)
+        return v.warpSeat==seat
+    end)
+    ped("PED::IS_PED_TRYING_TO_ENTER_A_LOCKED_VEHICLE","h->b",function(a) return a.boarding~=nil end)
+    api("VEHICLE::_FORCE_VEHICLE_THEFT_BY_PED","h,h,b->",function(car,p,enabled)
+        local v=passengerTarget(car)
+        local driver=controlled(actor(p))
+        guard(enabled and v.street and v.takeover and next(v.seats)==nil and v.speed<0.3)
+        guard((v.lock==7 or v.lock==2) and driver.boarding and driver.boarding.seat==-1)
+        guard((v.x-driver.x)^2+(v.y-driver.y)^2<3.3^2)
+        v.attempts=(v.attempts or 0)+1
+    end)
+    ped("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",function(a) return a.entering==true end)
+    api("VEHICLE::_GET_VEHICLE_DOORS_LOCKED_FOR_PED","h,h->b",function(h,p)
+        controlled(actor(p))
+        return van(h).lock==7
+    end)
     api("VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS","h->i32",function(h)
         local count=0
         for seat in van(h).seats do if seat>=0 then count+=1 end end
-        return count
+        return count+(van(h).passengerDelta or 0)
     end)
     api("VEHICLE::GET_PED_IN_VEHICLE_SEAT","h,i32->h",function(h,seat)
         return van(h).seats[seat] or null
@@ -118,23 +141,40 @@ do
         guard(v.vehicle)
         v.braking=true
     end)
+    setter("VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT","h->",function(v)
+        guard(v.vehicle and v.owned and not v.street and v.braking)
+        v.braking=nil
+        v.released=true
+    end)
     setter("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",function(a,h,ms,seat,_,flags)
         local v=passengerTarget(h)
         if v.street then
-            guard(ms==-1 and flags==0 and v.lock==1 and v.free and v.parked and not v.engine)
-            guard(v.speed<0.1 and seat<v.capacity)
+            guard(ms==-1 and flags==0 and seat<v.capacity)
+            if v.takeover then
+                guard(v.speed<4 and (seat<0 or (v.seats[-1] and actor(v.seats[-1]).owned)))
+            else
+                guard(v.lock==1 and v.free and v.parked and not v.engine and v.speed<0.1)
+            end
         end
-        guard(not a.vehicle and not a.seated and seat>=-1 and seat<=4 and not v.seats[seat])
-        guard(seat~=fake.busySeat)
+        guard(not a.vehicle and not a.seated and seat>=-1 and seat<=4)
+        guard(not v.seats[seat] or (v.takeover and seat==-1 and not actor(v.seats[seat]).mission))
+        guard(seat~=fake.busySeat and seat~=v.warpSeat)
         a.boarding={handle=h,seat=seat}
         fake.enters+=1
     end)
+    api("TASK::TASK_VEHICLE_TEMP_ACTION","h,h,i32,i32->",function(driver,h,action,duration)
+        local a=controlled(actor(driver))
+        local v=passengerTarget(h)
+        guard(a.inside==h and v.seats[-1]==driver and action==27 and duration>0)
+        a.driverStops=(a.driverStops or 0)+1
+    end)
     api("TASK::TASK_VEHICLE_DRIVE_TO_COORD","h,h,v3,f32,i32,u64,i32,f32,f32->",
-        function(driver,h,x,y,z,speed,_,m)
+        function(driver,h,x,y,z,speed,_,m,flags)
             local a=controlled(actor(driver))
             local v=passengerTarget(h)
             guard(a.inside==h and v.seats[-1]==driver and m==v.model and speed>0)
-            v.goal={x=x,y=y,z=z,speed=speed}
+            guard(not v.braking and (flags==0x00104083 or flags==0x00184183))
+            v.goal={x=x,y=y,z=z,speed=speed,flags=flags}
             fake.drives+=1
         end)
     api("TASK::TASK_LEAVE_VEHICLE","h,h,i32,u64,u64,u64,i32->",function(p,h)

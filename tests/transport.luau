@@ -112,7 +112,7 @@ assert(fake.drives==driven,"drove with a foreign passenger")
 car.seats[6]=nil
 M.drive(r,v,goal,R.note) step(2)
 assert(fake.drives==driven+1 and car.engine and car.goal.x==goal.x and car.goal.y==goal.y,r.status)
-assert(v.engine and car.goal.speed==5)
+assert(v.engine and car.goal.speed==5 and car.goal.flags==0x00184183)
 rejectedEdit(v)
 car.x,car.y,car.speed=goal.x,goal.y,5
 step(4)
@@ -238,7 +238,9 @@ actor(driver.handle).owned=false rejectedEdit(v) actor(driver.handle).owned=true
 assert(M.configure(r,v,true,true,R.note) and v.engine and v.cautious)
 assert(M.drive(r,v,goal,R.note) and car.goal.speed==3)
 car.x,car.y=goal.x,goal.y step(5)
-assert(M.drive(r,v,long,R.note) and car.goal.speed==6)
+assert(M.drive(r,v,long,R.note) and car.goal.speed==6 and car.goal.flags==0x00104083)
+assert(car.released and not car.braking and not v.haltApplied)
+print("PASS repeated shuttle orders release the previous halt before dispatching a new driver task")
 car.x,car.y=long.x,long.y step(5)
 assert(M.configure(r,v,nil,false,R.note))
 assert(M.drive(r,v,goal,R.note) and car.goal.speed==10)
@@ -315,6 +317,12 @@ do
     street.parked,street.free=false,false
     step(4)
     assert(borrowed.trip and fake.drives==orders+1 and street.goal.x==goal.x)
+    street.scripted=true step(47)
+    assert(borrowed.suspended and not M.drive(r,borrowed,goal,R.note))
+    assert(not foot.leaving and fake.drives==orders+1)
+    street.scripted=false step(5)
+    assert(not borrowed.suspended and borrowed.trip and not borrowed.unload)
+    print("PASS no task dispatch under temporary vehicle protection and subsequent manifest revalidation")
     assert(not M.drive(r,table.clone(borrowed),goal,R.note))
     street.seats[2]=foreign
     assert(not M.drive(r,borrowed,goal,R.note))
@@ -359,6 +367,192 @@ do
     leave(d) step(8)
     assert(street.seats[1]==foreign)
     cleared(street)
-    fake.streetQuery,fake.ground=nil,nil
     print("PASS foreign entrant, mission change, interrupted boarding and borrowed car reset leave ambient actors intact")
+
+    d,p=soldier(1,15,18),soldier(1,15,15)
+    street=parked()
+    local passer={x=21,y=20,z=5,hp=120,mission=false,owned=false}
+    fake.actors[foreign]=passer
+    street.takeover,street.free,street.parked,street.lock=true,false,false,2
+    street.seats[-1]=foreign
+    local point={x=21,y=20,z=5,vehicle=h,hijack=true}
+    local crew={d,p}
+    for _,key in {"mission","player","owned"} do
+        passer[key]=true refuse(crew,point) passer[key]=false
+    end
+    street.seats[1]=foreign refuse(crew,point) street.seats[1]=nil
+    street.speed=14 refuse(crew,point) street.speed=0
+    fake.lastCar=h refuse(crew,point) fake.lastCar=nil
+    street.story=true refuse(crew,point) street.story=false
+    street.seats[-1]=d.handle refuse(crew,point) street.seats[-1]=foreign
+    local start=fake.enters
+    fake.occupied=2 -- direct hit must win even in a packed parking lot
+    borrowed=assert(M.borrow(r,crew,point,R.note),r.status)
+    fake.occupied=nil
+    step(6)
+    assert(fake.enters==start+1 and borrowed.originalDriver==foreign and p.ride.waiting and not actor(p.handle).boarding)
+    local trips=fake.drives
+    M.drive(r,borrowed,goal,R.note)
+    assert(borrowed.pending and not borrowed.trip)
+    street.seats[-1]=nil
+    street.seats[0]=d.handle
+    step(7)
+    assert(borrowed.settling and borrowed.pending and not borrowed.unload and p.ride.waiting and fake.enters==start+1)
+    street.seats[0]=nil
+    enter(d,borrowed) step(5)
+    assert(not borrowed.settling)
+    print("PASS front-seat crossover is observed without adopting a driver as a passenger or dispatching early")
+    assert(not borrowed.originalDriver and fake.enters==start+2 and not p.ride.waiting and fake.drives==trips)
+    assert(actor(d.handle).driverStops==1)
+    -- GTA may reserve the passenger seat before either the count or the
+    -- actual seated animation agrees. No premature drive or mass ejection.
+    street.seats[0]=p.handle
+    street.passengerDelta=-1
+    step(5)
+    assert(not borrowed.unload and borrowed.pending and fake.drives==trips and p.ride)
+    street.seats[0]=nil
+    enter(p,borrowed) step(5)
+    assert(borrowed.pending and not borrowed.unload and not borrowed.trip)
+    street.passengerDelta=nil step(5)
+    assert(borrowed.trip and fake.drives==trips+1 and street.goal.x==goal.x)
+    street.speed=4
+    M.unload(r,borrowed,R.note) step(23)
+    assert(actor(d.handle).driverStops>=3 and not actor(d.handle).leaving)
+    street.speed=0.04 step(5)
+    print("PASS passenger animation and delayed counts retain the crew, driver brakes until safe unload")
+    leave(p) leave(d) step(5)
+    assert(#r.vehicles==0 and not d.ride and not p.ride)
+    assert(not passer.owned and not passer.mission and street.lock==2)
+    print("PASS explicit hijack filters, exact ray vehicle, occupied driver seat, passenger hold and deferred route")
+
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    enter(d,borrowed) step(4)
+    M.drive(r,borrowed,goal,R.note)
+    local dispatched=fake.drives
+    street.seats[2]=p.handle
+    step(4)
+    assert(borrowed.pending and not borrowed.unload and p.ride.seat==0 and fake.drives==dispatched)
+    street.seats[2]=nil
+    actor(p.handle).boarding.seat=2
+    enter(p,borrowed) step(5)
+    assert(borrowed.aboard==2 and p.ride.seat==2 and borrowed.seats[2]==p and not borrowed.seats[0])
+    assert(fake.drives==dispatched+1 and borrowed.trip)
+    M.unload(r,borrowed,R.note) step(4)
+    leave(d) leave(p) step(5)
+    print("PASS alternate passenger position requires an owned, fully seated rider before accepting the route")
+
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    enter(d,borrowed) step(4)
+    M.drive(r,borrowed,goal,R.note)
+    street.seats[1]=foreign step(4)
+    assert(not borrowed.pending and borrowed.unload and not p.ride and not borrowed.trip)
+    assert(street.seats[1]==foreign and actor(d.handle).leaving)
+    leave(d) step(5)
+    street.seats[1]=nil
+    print("PASS a real foreign passenger cancels the pending drive and releases our driver")
+
+    local observed=d.pos
+    street.lock=7
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    M.drive(r,borrowed,goal,R.note)
+    d.pos={x=14,y=18,z=5}
+    step(82)
+    assert(not street.attempts and borrowed.pending)
+    d.pos={x=20,y=19,z=5}
+    actor(d.handle).x,actor(d.handle).y=20,19
+    step(53)
+    assert(street.attempts==1 and borrowed.pending and not borrowed.trip and borrowed.aboard==0)
+    assert(borrowed.breakIn and borrowed.forced and street.attempts==1)
+    street.lock=1
+    local calls=fake.enters
+    actor(d.handle).entering=true
+    step(14)
+    assert(fake.enters==calls and not borrowed.reentered)
+    actor(d.handle).entering=false
+    step(30)
+    assert(fake.enters==calls+1 and street.attempts==1 and borrowed.reentered and borrowed.pending)
+    enter(d,borrowed) step(5)
+    assert(not borrowed.breakIn and not borrowed.trip and borrowed.pending)
+    enter(p,borrowed) step(5)
+    assert(borrowed.trip and borrowed.aboard==2)
+    M.unload(r,borrowed,R.note) step(5)
+    leave(d) leave(p) step(5)
+    d.pos=observed
+    street.lock=2
+    print("PASS native break-in limited to one close, empty-car attempt and actual seat confirmation")
+
+    local close=p.pos
+    p.pos={x=7,y=19,z=5}
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    M.drive(r,borrowed,goal,R.note)
+    enter(d,borrowed) step(10)
+    assert(p.ride.walkUntil and p.ride.waiting and actor(p.handle).order=="move")
+    assert(not actor(p.handle).boarding and borrowed.pending and not borrowed.trip)
+    p.pos={x=18,y=20,z=5}
+    step(5)
+    assert(not p.ride.waiting and actor(p.handle).boarding and not borrowed.trip)
+    enter(p,borrowed) step(5)
+    assert(borrowed.trip and borrowed.aboard==2)
+    M.unload(r,borrowed,R.note) step(4)
+    leave(d) leave(p) step(5)
+    p.pos=close
+    print("PASS a distant passenger walks up before entering, keeping the drive queued through seat confirmation")
+
+    street.warpSeat=0
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    assert(borrowed.capacity==3 and borrowed.crew==2 and p.ride.seat==1)
+    enter(d,borrowed) step(5)
+    M.drive(r,borrowed,goal,R.note)
+    local expected=fake.drives
+    step(65)
+    assert(borrowed.pending and fake.drives==expected and p.ride.seat==2 and not borrowed.seats[1])
+    local count=fake.enters
+    step(70)
+    assert(fake.enters==count and p.ride.seat==2)
+    enter(p,borrowed) step(5)
+    assert(borrowed.trip and fake.drives==expected+1 and borrowed.aboard==2)
+    M.unload(r,borrowed,R.note) step(4)
+    leave(d) leave(p) step(5)
+    street.warpSeat=nil
+    print("PASS warp-only seats skipped and one spare door retry without premature drive")
+
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    enter(d,borrowed) step(5)
+    M.drive(r,borrowed,goal,R.note)
+    expected=fake.drives
+    actor(p.handle).entering=true
+    count=fake.enters
+    step(75)
+    assert(fake.enters==count and p.ride.seat==0)
+    actor(p.handle).entering=false
+    step(200)
+    assert(not p.ride and not borrowed.pending and not borrowed.trip and fake.drives==expected)
+    assert(borrowed.crew==1 and d.ride.phase=="aboard")
+    assert(M.drive(r,borrowed,goal,R.note))
+    M.unload(r,borrowed,R.note) step(4)
+    leave(d) step(5)
+    print("PASS native entering animation is respected and missed reservation cancels queued drive")
+
+    street.seats[-1]=foreign
+    street.lock=7
+    assert(not M.nearest(r,crew,false,R.note))
+    borrowed=assert(M.nearest(r,crew,true,R.note))
+    assert(borrowed.originalDriver==foreign and fake.sets==0)
+    street.speed=12 step(5)
+    assert(#r.vehicles==0 and not d.ride and not p.ride and not actor(d.handle).boarding)
+    street.speed=0
+    street.seats[-1]=nil
+    assert(not M.nearest(r,crew,true,R.note))
+    street.seats[-1]=foreign
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    passer.mission=true step(5)
+    assert(#r.vehicles==0 and not d.ride and not p.ride)
+    passer.mission=false
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    R.reset(r) step(10)
+    assert(street.seats[-1]==foreign and not passer.mission and not passer.owned)
+    fake.actors[foreign]=nil
+    cleared(street)
+    fake.streetQuery,fake.ground=nil,nil
+    print("PASS interrupt a takeover on acceleration, mission change or reset without touching car or driver")
 end

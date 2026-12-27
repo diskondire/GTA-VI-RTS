@@ -36,8 +36,14 @@ local presets={4,5,6,12,17,18}
 for i,n in sizes do
     table.insert(Hud.templates,{"preset"..n,n.."v"..n,"battle",n,presets[i]})
 end
+-- Keep existing template indices stable for hotkeys and saved UI actions.
+local groups={2,3}
+for i,team in Loadout.compositions do
+    table.insert(Hud.templates,{"mixed"..i,team.name,"group",#team.members,composition=team})
+    table.insert(groups,#Hud.templates)
+end
 local categories={
-    {"Infantry",1,1},{"Groups",2,3},{"Transport",4,4},{"Battle presets",5,10}
+    {"Infantry",{1}},{"Groups",groups},{"Transport",{4}},{"Battle presets",{5,6,7,8,9,10}}
 }
 function Hud.init(s)
     s.drawer=true
@@ -157,7 +163,7 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
     for i,cat in categories do
         local first=#list
         local match=string.find(string.upper(cat[1]),c.query,1,true)
-        for j=cat[2],cat[3] do
+        for _,j in cat[2] do
             local item=Hud.templates[j]
             if j==1 then
                 for k,role in I.roles do
@@ -167,7 +173,8 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
                         if not c.fold[i] then table.insert(list,100+k) end
                     end
                 end
-            elseif match or string.find(string.upper(item[2]),c.query,1,true) then
+            elseif match or string.find(string.upper(item[2]),c.query,1,true)
+                or (item.composition and string.find(string.upper(item.composition.detail),c.query,1,true)) then
                 if #list==first then table.insert(list,-i) end
                 if not c.fold[i] then table.insert(list,j) end
             end
@@ -175,30 +182,31 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
     end
     local base=y+170
     local foot=y+h-266
-    local amount=math.floor((foot-base-38)/46)
+    local row=38
+    local amount=math.floor((foot-base-38)/row)
     area.max=math.max(0,#list-amount)
     s.drawnDrawer=area
     c.offset=math.clamp(c.offset,0,area.max)
     if #list==0 then g.text("No matching units",a+10,base+8,18,dim,0) end
     for i=c.offset+1,math.min(c.offset+amount,#list) do
         local j=list[i]
-        local top=base+(i-1-c.offset)*46
+        local top=base+(i-1-c.offset)*row
         local role=if j>100 then j-100 else nil
         if role then j=1 end
-        local inside=g.hit(a,top,width,44,if j<0 then "fold"..(-j) elseif not canPlace then 0 elseif role and role>1 then "role"..role else "pick"..j)
+        local inside=g.hit(a,top,width,row-2,if j<0 then "fold"..(-j) elseif not canPlace then 0 elseif role and role>1 then "role"..role else "pick"..j)
         if j<0 then
             local closed=c.fold[-j]
-            g.icon(if closed then "right" else "collapse",a+15,top+22,19,white,if closed then ">" else "-")
-            g.text(categories[-j][1],a+36,top+7,21,if inside then gold else white,0)
+            g.icon(if closed then "right" else "collapse",a+15,top+18,19,white,if closed then ">" else "-")
+            g.text(categories[-j][1],a+36,top+4,21,if inside then gold else white,0)
         else
             local item=Hud.templates[j]
             local active=j==c.index and (not role or role==kit.role)
             if active or inside then
-                g.box(a,top,width,43,if active and (s.spawn or item[5]) then accent else raised)
+                g.box(a,top,width,row-2,if active and (s.spawn or item[5]) then accent else raised)
             end
-            if not (g.compact and item[5]) then g.icon(item[3],a+53,top+21,28,white) end
-            g.text(if role then I.roles[role].name else item[2],a+(if g.compact and item[5] then 43 else 86),top+9,19,white,0)
-            if item[5] then g.text(tostring(j-1),a+width-16,top+10,17,dim,2) end
+            if not (g.compact and item[5]) then g.icon(item[3],a+53,top+18,26,if item.composition and not active then gold else white) end
+            g.text(if role then I.roles[role].name else item[2],a+(if g.compact and item[5] then 43 else 81),top+6,19,white,0)
+            if item[5] then g.text(tostring(j-1),a+width-16,top+7,17,dim,2) end
         end
     end
     if area.max>0 then
@@ -213,7 +221,9 @@ local function catalogue(g,s,r,totals,canPlace,canStage)
     g.icon(item[3],a+33,foot+51,58,white)
     local infantry=c.index<=3
     g.text(if c.index==1 then I.roles[kit.role].name else item[2],a+82,foot+14,20,white,0)
-    g.text(if preset then "Blue and Red" elseif infantry then Loadout.guns[kit.gun].name else teams[c.side],a+82,foot+51,18,if preset then dim else marks[c.side],0)
+    local detail=if preset then "Blue and Red" elseif item.composition then item.composition.detail
+        elseif infantry then Loadout.guns[kit.gun].name else teams[c.side]
+    g.text(detail,a+82,foot+51,if item.composition then 15 else 18,if preset then dim else marks[c.side],0)
     if infantry then g.btn(if canPlace then "kit" else 0,a+width-122,foot+45,120,38,"LOADOUT",false,nil,16) end
     local placing=s.spawn and c.index==s.placeIndex and c.side==s.side
     if preset then
@@ -306,8 +316,9 @@ function Hud.selection(r)
     if q.vans==1 and q.foot==0 then
         local v=q.van
         q.state=if v.unload then "UNLOADING" elseif v.pending then "DRIVE QUEUED"
-            elseif v.trip then "DRIVING" elseif not next(v.seats) then "EMPTY"
-            elseif not v.seats[-1] then "NO DRIVER" elseif v.seats[-1].ride.phase=="aboard" then "DRIVER READY" else "BOARDING"
+            elseif v.originalDriver then "HIJACKING" elseif v.trip then "DRIVING" elseif not next(v.seats) then "EMPTY"
+            elseif not v.seats[-1] then "NO DRIVER" elseif v.crew and (v.aboard or 0)<v.crew then "BOARDING"
+            elseif v.seats[-1].ride.phase=="aboard" then "DRIVER READY" else "BOARDING"
     end
     for _,team in q.groups do
         if team.selected==team.count and team.count==#q.troops then q.team=team.tag end
@@ -404,7 +415,7 @@ local function menus(g,s,r,canStage)
         g.box(x+12,y+48,w-24,1,border)
     end
     if which=="help" then
-        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look     Q E    Turn","R F    Tilt     Z X    Down / up",
+        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Down / up",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command","Drag    Select     RMB    Order",
             "RMB / Esc    Cancel placing","U    Unload     M    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
             "Shift H    Hide interface","F2 / End    Exit RTS"}
@@ -438,7 +449,7 @@ local function menus(g,s,r,canStage)
                 g.text(string.format("%02d",u.id),x+26,Y+8,17,white,0)
                 g.text(label,x+78,Y+8,17,white,0)
                 if u.transport then
-                    g.text((u.aboard or 0).." / "..math.min(6,(u.capacity or 5)+1),x+w-23,Y+8,17,white,2)
+                    g.text((u.aboard or 0).." / "..(u.crew or math.min(6,(u.capacity or 5)+1)),x+w-23,Y+8,17,white,2)
                 else
                     g.box(x+w-109,Y+17,82*math.clamp((u.hp or 0)/math.max(1,u.maxHp or 0),0,1),6,green)
                 end
@@ -488,7 +499,8 @@ local function inspector(g,s,q,alive,canBorrow)
     if not van and q.foot>0 and q.vans==0 and not s.menu and not s.help and not s.pointOrder and not s.spawn
         and not s.layout and canBorrow then
         local gap=if n>1 or q.grouped then 82 else 41
-        g.btn("parked",x,y-gap,208,36,"PARKED CAR",false,"transport",16)
+        g.btn("parked",x,y-gap,186,36,"PARKED CAR",false,"transport",16)
+        g.btn("hijack",x+190,y-gap,186,36,"HIJACK",false,"move",16)
     end
     g.card(x,y,376,238)
     g.text(if van and van.borrowed then "CAR" elseif van then "SHUTTLE" elseif q.team then "SQUAD" elseif q.role then I.roles[q.role].name else "INFANTRY",x+17,y+11,18,white,0)
@@ -499,9 +511,9 @@ local function inspector(g,s,q,alive,canBorrow)
     g.box(x+15,y+44,346,1,border)
     if van then
         g.icon("transport",x+52,y+89,54,c,"VAN")
-        g.text(if van.borrowed then "PARKED CAR" else "Vapid Shuttle",x+100,y+57,19,white,0)
+        g.text(if van.hijack then "CAR" elseif van.borrowed then "PARKED CAR" else "Vapid Shuttle",x+100,y+57,19,white,0)
         g.text(string.format("#%02d",van.id),x+351,y+57,18,dim,2)
-        g.text(string.format("%d / %d",van.aboard or 0,math.min(6,(van.capacity or 5)+1)),x+100,y+93,18,white,0)
+        g.text(string.format("%d / %d",van.aboard or 0,van.crew or math.min(6,(van.capacity or 5)+1)),x+100,y+93,18,white,0)
         g.text("ABOARD",x+188,y+95,15,dim,0)
         if van.trip then g.text(string.format("%.0f M",van.trip.remaining),x+350,y+92,18,gold,2) end
     elseif n>5 then
@@ -547,6 +559,32 @@ local function notice(s,r,t)
     if s.tracking then return "Following   /   WASD to release" end
 end
 
+-- Use only cached survey and crossing data. A ready entrance is not proof
+-- that anyone reached the room. Count only confirmed interior readbacks.
+local function entryHint(r,q)
+    if q.seated or q.foot==0 then return end
+    local count,crossing,leaving=0,false,false
+    for _,u in q.troops do
+        if u.inside then count+=1 end
+        local entry=u.move and u.move.entry
+        if entry then crossing=true leaving=entry.exiting end
+    end
+    if crossing then
+        return string.format(if leaving then "Outside   %d / %d" else "Inside   %d / %d",
+            if leaving then q.foot-count else count,q.foot)
+    end
+    if r.search then
+        if r.search.probe then return "Checking interior" end
+        return if r.search.auto then "Scanning nearby doors" else "Searching for doors"
+    end
+    if r.door then
+        if count==q.foot then return "Inside    /    Exit to leave" end
+        if count>0 then return string.format("Inside   %d / %d",count,q.foot) end
+        return if r.door.checked then "Walk-in route    /    Garrison" else "Door found    /    Garrison"
+    end
+    if r.survey and r.survey.reason then return r.survey.reason end
+end
+
 local function orders(g,s,r,q,t,totals)
     local right=if s.drawer then g.w-g.drawerW-26 else g.w-15
     local w=math.min(708,right-410)
@@ -576,10 +614,13 @@ local function orders(g,s,r,q,t,totals)
         title=s.pointOrder
         hint=if title=="ATTACK" then "Click an enemy marker    /    Esc to cancel"
             elseif title=="PICK CREW" then "Click or drag friendly infantry    /    Esc to cancel"
+            elseif title=="HIJACK" then if s.carSearch then "Finding a stopped driver" else "Click a car or choose a nearby target"
             elseif title=="PARKED CAR" then "Click beside an empty parked car    /    Esc to cancel"
             elseif title=="BOARD" then "Click a friendly shuttle    /    Esc to cancel"
             else "Click a destination    /    Esc to cancel"
-        list={{3,"CANCEL"}}
+        list=if title=="HIJACK" and not s.carSearch then {
+            {"nearDriver","NEAREST DRIVER"},{"nearEmpty","NEAREST CAR"},{3,"CANCEL"}
+        } else {{3,"CANCEL"}}
     elseif q.side then
         if q.vans>0 and q.foot==0 then
             title="VEHICLE ORDERS"
@@ -589,7 +630,13 @@ local function orders(g,s,r,q,t,totals)
                 table.insert(list,{"crew","PICK CREW","group"})
             end
             if next(v.seats) and not v.unload then table.insert(list,{24,"UNLOAD","leave"}) end
-            hint=if not next(v.seats) then "Select infantry and right-click this shuttle" else "RMB road to drive    /    U to unload"
+            hint=if not next(v.seats) then "Select infantry and right-click this shuttle"
+                elseif v.unload then "Stopping and unloading"
+                elseif v.breakIn then if v.forced then "Trying locked door" else "Approaching locked car"
+                elseif v.pending then "Waiting for crew    /    U to cancel"
+                elseif v.originalDriver then "Taking driver seat"
+                elseif q.state=="BOARDING" then "Boarding    /    RMB to queue drive"
+                else "RMB road to drive    /    U to unload"
         else
             title=if #q.troops>1 then "SQUAD ORDERS" else "UNIT ORDERS"
             list={{32,"MOVE","move"}}
@@ -621,6 +668,7 @@ local function orders(g,s,r,q,t,totals)
             end
             hint=if not q.team and #q.troops>1 then "G to group    /    RMB to move"
                 else "RMB to move or attack    /    Click ground to deselect"
+            if not Factions.locked(r) then hint=entryHint(r,q) or hint end
         end
         if #list<5 and (q.inside or s.roomView) then
             table.insert(list,{15,if s.roomView then "OVERHEAD" else "ROOM VIEW","eye"})
@@ -628,7 +676,7 @@ local function orders(g,s,r,q,t,totals)
         if #list<5 then table.insert(list,{31,if s.tracking then "RELEASE" else "FOLLOW","eye"}) end
     else
         title=if s.layout then "DEPLOYMENT" elseif s.scout then "SCOUT" else "FREE CAMERA"
-        hint="WASD   Fly     Shift   Boost     Wheel   Zoom     MMB   Look"
+        hint="WASD   Fly    Q / E   Down / Up    Wheel   Zoom    MMB   Look"
         if s.layout then list={{"cancelStage","CANCEL"}}
         else
             list={{"home","RECENTER","pin"},{29,"PIN"}}

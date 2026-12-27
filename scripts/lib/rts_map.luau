@@ -210,13 +210,13 @@ function Map.draw(g,s,r,colors,teams,totals)
         g.text(teams[i],right+60,y+300+i*40,18,white,0)
         g.text(tostring(totals[i]),right+274,y+300+i*40,18,colors[i],2)
     end
-    g.box(right+14,y+501,271,137,{0.15,0.16,0.14})
-    g.box(right+14,y+501,4,137,gold)
+    g.box(right+14,y+501,271,151,{0.15,0.16,0.14})
+    g.box(right+14,y+501,4,151,gold)
     g.text("V   GTA MAP",right+32,y+516,19,gold,0)
     g.text("Set a waypoint in GTA",right+32,y+552,17,white,0)
     g.text("R   Return to RTS",right+32,y+578,17,dim,0)
     if m.mark then
-        g.btn("selectGPS",right+26,y+597,246,35,if m.waypoint then "USE GTA GPS" else "CLEAR MARK",false,nil,16)
+        g.btn("selectGPS",right+26,y+606,246,38,if m.waypoint then "USE GTA GPS" else "CLEAR MARK",false,nil,16)
     else
         g.text("O   Teleport to waypoint",right+32,y+604,17,if m.waypoint then gold else dim,0)
     end

@@ -77,7 +77,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_orders3")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_ops8")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -361,12 +361,39 @@ local function focusSelection(s)
     return true
 end
 
+-- Wheel travel is proportional at squad scale and limited to 5.6 m
+-- per notch above 80 m. The inverse transform keeps opposite steps equal
+-- even when a single detent is delivered in several high-resolution events.
+local function wheelHeight(height,notches)
+    local u=height/80
+    local t=(if u>1 then u-1 else math.log(u))-0.07*notches
+    return 80*(if t>0 then 1+t else math.exp(t))
+end
+
+-- Start short adjustments at half speed. Release stops immediately.
+-- Average the linear acceleration over the frame for consistent taps.
+local function panSpeed(s,dx,dy,dt)
+    if dx==0 and dy==0 then s.ramp=0 return 0 end
+    if (s.panX or 0)*dx+(s.panY or 0)*dy<=0 then s.ramp=0 end
+    s.panX,s.panY=dx,dy
+    local duration=0.24
+    if down(0x10) then
+        s.ramp=duration
+        return math.min(405,math.max(20,s.height)*2.86)
+    end
+    local remaining=duration-(s.ramp or 0)
+    local nextRemaining=math.max(0,remaining-dt)
+    s.ramp=duration-nextRemaining
+    local gain=1-(remaining^2-nextRemaining^2)/(4*duration*math.max(0.00001,dt))
+    return gain*math.clamp(s.height*0.30,1.6,21)
+end
+
 local function pan(s, dt)
-    if s.map then return false end
+    if s.map then s.ramp=0 return false end
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
     local zoom = axis(0x22, 0x21) -- PgDn/PgUp
-    local dolly=axis(0x58,0x5A) -- X/Z
-    local yaw=axis(0x51,0x45)*dt*math.pi/2-s.orbitX*0.0035
+    local elevation=axis(0x45,0x51) -- E / Q
+    local yaw=-s.orbitX*0.0035
     local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
     s.orbitX,s.orbitY=0,0
     local reset,focus=pressed(0x24) or s.home,pressed(0x43)
@@ -375,18 +402,15 @@ local function pan(s, dt)
     focus=(focus and not toggle) or s.focus
     s.focus,s.toggleTrack=nil,nil
     if reset or s.focusDoor or toggle then s.roomView=nil end
-    if reset or focus or s.focusDoor or toggle or (s.freeCamera and (dx~=0 or dy~=0 or zoom~=0 or dolly~=0
+    if reset or focus or s.focusDoor or toggle or (s.freeCamera and (dx~=0 or dy~=0 or zoom~=0 or elevation~=0
         or yaw~=0 or tilt~=0 or s.scroll~=0)) then Scout.resume(s) end
-    if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or #field.units==0 then
+    if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or elevation~=0 or #field.units==0 then
         s.tracking=nil
     elseif toggle or s.tracking then
         local orbit=follow(s,dt,toggle)
         if yaw==0 then yaw=orbit end
     end
-    -- A brief Shift tap is precise. Sustained flight builds speed so
-    -- crossing town never requires another camera mode or a waypoint.
-    local fast=down(0x10) and (dx~=0 or dy~=0)
-    s.boost=if fast then math.min(1,(s.boost or 0)+dt*0.7) else 0
+    if reset or focus or s.focusDoor or (dx==0 and dy==0) then s.ramp=0 end
     local wheel=s.scroll*(1-math.exp(-22*dt))
     s.scroll-=wheel
     if math.abs(s.scroll)<0.01 then wheel+=s.scroll s.scroll=0 end
@@ -414,7 +438,7 @@ local function pan(s, dt)
         s.east, s.north, s.height = 0, 0, 34
         s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
-    elseif dx~=0 or dy~=0 or zoom~=0 or dolly~=0 or wheel~=0 or rotate or focus then
+    elseif dx~=0 or dy~=0 or zoom~=0 or elevation~=0 or wheel~=0 or rotate or focus then
         if focus and focusSelection(s) then
             s.scroll,wheel,rotate=0,0,true
         end
@@ -431,16 +455,15 @@ local function pan(s, dt)
             s.focusZ=(s.focusZ or s.z)+cz-z
         end
         if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,if s.freeCamera then 0.65 else 16,if s.freeCamera then 240 else 60) end
-        if s.freeCamera and dolly~=0 and not s.tracking then
+        if elevation~=0 then
             local rate=math.max(2.5,s.height*0.57)*(if down(0x10) then 3 else 1)
-            s.focusZ=(s.focusZ or s.z)+dolly*dt*rate
-            dolly=0
+            s.focusZ=(s.focusZ or s.z)+elevation*dt*rate
         end
-        if dolly~=0 or wheel~=0 then
+        if wheel~=0 then
             -- Account for the camera boom limit at shallow angles.
             local px,py,pz=cameraPosition(s)
             local ceiling=if s.scout or s.freeCamera then 240 else math.min(180,65*-math.sin(pitch)/math.cos(s.pitch))
-            s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),if s.freeCamera then 0.65 else math.min(3.5,s.height),ceiling)
+            s.height=math.clamp(wheelHeight(math.min(ceiling,s.height),wheel),if s.freeCamera then 0.65 else math.min(3.5,s.height),ceiling)
             if wheel~=0 and not rotate and not focus and not s.layout and not s.tracking and s.viewportWidth
                 and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
                 local x,y,z=cameraPosition(s)
@@ -449,7 +472,7 @@ local function pan(s, dt)
                 if ok then s.east+=ex s.north+=ny end
             end
         end
-        local speed=if fast then math.min(405,math.max(20,s.height)*(1.1+1.76*s.boost)) else math.max(2.5,s.height*0.58)
+        local speed=panSpeed(s,dx,dy,dt)
         local step=dt*speed/math.sqrt(math.max(1,dx*dx+dy*dy))
         local a,b=math.cos(s.yaw),math.sin(s.yaw)
         local x,y=s.east+(dx*a-dy*b)*step,s.north+(dy*a+dx*b)*step
@@ -710,13 +733,19 @@ local function placeNext(s)
     end
     if plan.pending then
         plan.pending=false
-        if #field.units>=(plan.base or 0)+plan.index then
+        if #field.units>=(plan.base or 0)+plan.index-(plan.skipped or 0) then
             plan.tries=0
             plan.index+=1
         elseif plan.tries>=(if plan.n>10 then 9 else 7) then
-            s.layout=nil
-            Roster.note(field,"Blocked - finish with 1 / 2")
-            return
+            if not plan.group then
+                s.layout=nil
+                Roster.note(field,"Blocked - finish with 1 / 2")
+                return
+            end
+            -- Keep successfully deployed members together even on a narrow
+            -- site. A subsequent role may still have a clear slot.
+            plan.index,plan.tries=plan.index+1,0
+            plan.skipped=(plan.skipped or 0)+1
         end
     end
     if plan.index>(if plan.group then plan.n else plan.n*plan.factions) then
@@ -735,16 +764,23 @@ local function placeNext(s)
                 s.teamPage=nil
                 Terrain.clear(terrain)
             end
-            Roster.note(field,if #made==plan.n then "Group deployed" else "Deployment under fire - "..#made.." remain")
+            Roster.note(field,if #made==plan.n then "Group deployed" elseif plan.skipped then
+                string.format("Blocked slots - deployed %d/%d",#made,plan.n)
+                else "Deployment under fire - "..#made.." remain")
         else Roster.note(field,if field.automatic then "Squads ready" else "Squads ready - Space") end
         return
     end
     local side=plan.side or (plan.index-1)%plan.factions+1
     local dx,dy
     if plan.group then
-        -- Click is the centre. Use staggered rows with the same validated
-        -- LOS and tracked creation path for each individual position.
+        -- Capture one immutable world slot per attempt. Changing the view
+        -- while the model loads cannot redirect the following members.
         dx,dy=Preview.offset(plan.yaw,plan.index,plan.tries)
+        s.click={side=Roster.code(side,false),groupSlot={x=plan.x+dx,y=plan.y+dy,z=plan.z-0.8},
+            recipe=if plan.members then plan.members[plan.index] else plan.recipe}
+        plan.pending=true
+        plan.tries+=1
+        return
     elseif plan.factions>2 then
         local i=math.floor((plan.index-1)/plan.factions)
         local theta=math.pi*2*(side-1)/plan.factions
@@ -763,7 +799,7 @@ local function placeNext(s)
         return
     end
     s.click={side=Roster.code(side,false),u=u,v=v,w=s.viewportWidth,h=s.viewportHeight,screen=s.screen,
-        recipe=if plan.group then plan.recipe else plan.kits[side]}
+        recipe=plan.kits[side]}
     plan.pending=true
     plan.tries+=1
 end
@@ -833,6 +869,7 @@ local function releasePress(s)
 end
 
 local function modeChange(s,keepSearch)
+    s.carSearch=nil
     if not keepSearch and field.search and field.search.order then Entry.clear(field) end
     releasePress(s)
     if s.layout and s.layout.group then s.layout=nil end
@@ -938,15 +975,39 @@ local function uiAction(s,a)
         local v=q.van
         modeChange(s)
         board(s,v,q.troops)
-    elseif a==32 or a=="advance" or a=="board" or a=="attack" or a=="parked" then
+    elseif (a=="nearDriver" or a=="nearEmpty") and s.pointOrder=="HIJACK" then
+        s.carSearch={squad=Battle.squad(field),driver=a=="nearDriver",next=s.age,deadline=s.age+10}
+    elseif a==32 or a=="advance" or a=="board" or a=="attack" or a=="parked" or a=="hijack" then
         local q=Hud.selection(field)
         modeChange(s)
         if #q.troops>0 then
             if a=="advance" and (q.foot==0 or q.seated) then return end
             s.pointOrder=if a=="advance" then "ATTACK MOVE" elseif a=="attack" then "ATTACK" elseif a=="board" then "BOARD" elseif a=="parked" then "PARKED CAR"
+                elseif a=="hijack" then "HIJACK"
                 elseif q.vans>0 and q.foot==0 then "DRIVE" else "MOVE"
         end
     else return a end
+end
+
+-- A short, explicitly armed search is useful for traffic that has not
+-- yet stopped. Cancel as soon as the original selection changes.
+local function nearbyOrder(s)
+    local search=s.carSearch
+    if not search then return end
+    if s.pointOrder~="HIJACK" or field.cleaning or s.map or s.edit or s.hide or s.typing then s.carSearch=nil return end
+    if s.age<search.next then return end
+    search.next=s.age+0.65
+    local squad=Battle.squad(field)
+    if #squad~=#search.squad or #squad==0 then modeChange(s) return end
+    for i,u in squad do if u~=search.squad[i] then modeChange(s) return end end
+    local v,committed=Motor.nearest(field,squad,search.driver,Roster.note)
+    if v then
+        modeChange(s)
+        Battle.roster(field,v)
+    elseif committed or not search.driver or s.age>=search.deadline then
+        modeChange(s)
+        if not committed then Roster.note(field,if search.driver then "No stopped driver nearby" else "No empty car nearby") end
+    end
 end
 
 -- The chart is modal for input only. Native AI keeps running. Never let
@@ -1118,7 +1179,7 @@ local function commands(s,dt)
         s.menu=nil
         if Factions.locked(field) then return end
         if field.search and not field.search.auto then Entry.clear(field) Roster.note(field,"Search cancelled")
-        elseif field.door then Entry.order(field,s,Battle.squad(field),Roster.note)
+        elseif field.door then Entry.order(field,s,Battle.squad(field),Roster.note,action==19)
         else
             local squad=Battle.squad(field)
             Entry.find(field,s,Roster.note,nil,if action==19 and #squad>0 then squad else nil)
@@ -1155,6 +1216,7 @@ local function commands(s,dt)
         end
         if s.pointOrder then
             if left.drag then return end
+            s.carSearch=nil
             left.side,left.explicit=nil,s.pointOrder
             s.click=left
         elseif left.side then
@@ -1334,6 +1396,7 @@ local function tick(dt)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
     if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
+    if s.carSearch then nearbyOrder(s) end
     if s.crewVan then
         if not s.crewVan.ready or s.crewVan.gone or not table.find(field.vehicles,s.crewVan) then modeChange(s) end
     elseif s.pointOrder and #Battle.squad(field)==0 then modeChange(s) end
@@ -1363,7 +1426,8 @@ local function tick(dt)
             Terrain.clear(terrain)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
-                s.layout={group=true,side=s.side,recipe=point.recipe,n=item[4],base=#field.units,x=point.x,y=point.y,
+                s.layout={group=true,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
+                    n=item[4],base=#field.units,x=point.x,y=point.y,
                     z=point.z+0.8,yaw=s.yaw,index=1,tries=0,settle=s.age,repeatPlace=point.add}
                 Roster.note(field,"Deploying group")
             else Roster.note(field,"Wait for placement") end

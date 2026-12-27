@@ -85,7 +85,7 @@ do
     step(1)
     assert(u.ammo==42 and not u.armor)
     step(2)
-    assert(u.gun==3 and u.weapon==L.guns[3].hash and u.ammo==43 and u.armor==50)
+    assert(u.gun==3 and u.contact==45 and u.weapon==L.guns[3].hash and u.ammo==43 and u.armor==50)
     assert(actorA.ammo==240 and actorA.gun==u.weapon and actorA.levels[6]==20)
     assert(grants==2 and actorB.waiting)
     grant(actorB)
@@ -118,7 +118,7 @@ do
     assert(apply({u},3,50)) step(3)
     assert(not r.equip and u.gun==3 and u.armor==0 and r.status:find("Armor unavailable"))
     assert(apply({u},1,0)) step(3)
-    assert(u.gun==1 and u.armor==0)
+    assert(u.gun==1 and u.contact==32 and u.armor==0)
     actorA.missingZone=nil
     print("PASS unavailable armor on all six zones does not roll back a verified weapon")
 

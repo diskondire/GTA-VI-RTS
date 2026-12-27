@@ -223,11 +223,11 @@ print("PASS 20v20 staging and reset with no per-side cap")
 tap(F2)
 local beforeZoom=camera.z
 motion({dx=230,dy=70,wheel=120}) frames(4)
-assert(camera.z<beforeZoom-3 and camera.x>10 and cx>1100)
+assert(math.abs((beforeZoom-camera.z)-2.3)<0.02 and camera.x>10 and cx>1100)
 motion({dx=0,dy=0,wheel=-120}) frames(4)
 assert(math.abs(camera.z-beforeZoom)<0.01 and math.abs(camera.x-10)<0.01)
 motion({dx=0,dy=0,wheel=6120}) frames(3) assert(math.abs(camera.z-beforeZoom)<0.01)
-motion({dx=0,dy=0,wheel=1860}) frames(6)
+for _=1,3 do motion({dx=0,dy=0,wheel=1860}) frames(6) end
 assert(math.abs(camera.z-8.5)<0.01)
 motion({dx=0,dy=0,wheel=-2400}) tap(HOME) frames(6)
 assert(camera.z==beforeZoom and cx==960 and cy==540)
@@ -364,8 +364,23 @@ do
     r.survey=nil
     scan(9)
     assert(r.door and r.door.auto and r.door.z==5)
+    -- The cached prop disappeared between scanning and clicking the HUD.
+    r.door.handle=string.rep("X",16)
+    E.order(r,s,{u},R.note,true)
+    assert(r.search and r.search.order and not u.move)
+    E.tick(r,s,R.note)
+    assert(u.move and u.move.entry and u.move.entry.door.handle==fake.door)
+    local started=u.move.start
+    fake.loaded=true
+    fake.locked=true
+    assert(not E.retry(u,r.now+5))
+    fake.locked=nil
+    assert(E.retry(u,r.now+5) and not E.retry(u,r.now+10))
+    assert(u.move.start==started and E.check(u,started+25)=="Entry timed out")
+    fake.loaded=nil u.move=nil
     E.clear(r)
     r.survey,s.focusZ=nil,nil
+    print("PASS stale Garrison button refreshes once, retry respects a new lock and the original deadline")
     print("PASS door scans use nearby infantry height over a roof")
     print("PASS one-click garrison uses stable selected units and cancels on selection change")
 
@@ -376,7 +391,12 @@ do
     actorNatives[collision]=function() return 10 end
     scan(9)
     assert(not r.door and not r.search and not u.move)
+    assert(r.survey.reason=="No street entrance")
     actorNatives[collision]=sample
+    fake.locked=true r.survey=nil scan(9)
+    assert(not r.door and r.survey.reason=="Door locked")
+    fake.locked=false r.survey=nil
+    print("PASS background survey distinguishes locked and internal doors without issuing orders")
     fake.streamDoor,fake.unloaded=true,true
     local function stream()
         E.find(r,s,R.note,nil,{u})
@@ -500,7 +520,7 @@ fake.focus=nil fake.ground=5
 tap(0x4E) frames(4)
 assert(fake.focus)
 tap(0x4E) assert(rows[11]:find("Find loaded"))
-keys[0x57]=true frames(25) keys[0x57]=nil frames(6)
+keys[0x57]=true frames(40) keys[0x57]=nil frames(6)
 assert(fake.focus.y>65)
 fake.loaded=true world.water=10 frames(12)
 tap(0x4E) assert(rows[11]:find("Find loaded"))
@@ -532,7 +552,7 @@ fake.loaded=true fake.ground=5
 setup(1)
 local oldId=fake.issued
 local owned=actor(handle(oldId))
-keys[0x44]=true frames(83) keys[0x44]=nil frames(8)
+keys[0x44]=true frames(182) keys[0x44]=nil frames(8)
 assert(camera.x>150 and fake.focus and math.abs(fake.focus.x-camera.x)<3)
 assert(owned.owned and fake.issued==oldId)
 tap(BLUE) spawn(960,540) frames(14)
@@ -549,7 +569,7 @@ print("PASS free camera past the start with a live roster, remote placement, way
 
 tap(F2)
 fake.loaded=true fake.ground=5
-keys[0x10]=true keys[0x57]=true frames(27)
+keys[0x10]=true keys[0x57]=true frames(32)
 keys[0x10]=nil keys[0x57]=nil frames(8)
 assert(fake.focus.y>190 and camera.y>190)
 local far=fake.issued
@@ -900,4 +920,135 @@ do
     assert(not mover.move and not mover.advance)
     clear()
     print("PASS attack move respects allies, range, occlusion, cover grace, manual attack and post-victory resumption")
+
+    units=field(2)
+    mover,foe=units[1],units[2]
+    r.automatic=true
+    actor(foe.handle).x,foe.pos.x=54,54
+    order={x=26,y=26,z=5,squad={mover},attackMove=true}
+    assert(B.point(r,origin,order)==1)
+    step(7)
+    assert(mover.move and not mover.target)
+    mover.contact=45
+    step(7)
+    assert(mover.target==foe and mover.advance and not mover.move)
+    actor(foe.handle).x=62
+    step(9)
+    assert(mover.target==foe and mover.advance)
+    actor(foe.handle).x=72
+    step(9)
+    assert(mover.move and not mover.target)
+    clear()
+    print("PASS rifle users can stop at a longer distance, keep contact through a short retreat and resume outside range")
+
+    units=field(2)
+    mover=units[1]
+    actor(units[2].handle).hidden=true
+    r.automatic=true
+    fake.ground,fake.route=5,2
+    order={x=26,y=26,z=5,squad={mover},attackMove=true}
+    assert(B.point(r,origin,order)==1)
+    slot=mover.advance.point
+    step(14)
+    local detour=assert(mover.move)
+    assert(detour.detour and mover.advance.retried and detour.point~=slot)
+    fake.route=nil
+    actor(mover.handle).x,actor(mover.handle).y=detour.point.x,detour.point.y
+    step(3)
+    assert(mover.move.point==slot)
+    fake.route=2 step(16)
+    assert(not mover.move and not mover.advance)
+    fake.ground,fake.route=nil,nil
+    clear()
+    print("PASS attack move retries a blocked route once via a separate waypoint and returns to the original slot")
+
+    units=field(2)
+    r.automatic=true
+    mover,foe=units[1],units[2]
+    local shooter=actor(mover.handle)
+    step(3)
+    assert(mover.fire.reserve==shooter.ammo and not mover.spent)
+    assert(shooter.ability==2 and shooter.combatFlags[102] and shooter.combatFlags[10])
+    assert(not shooter.combatFlags[16] and not shooter.combatFlags[13])
+    shooter.order,shooter.reloading="dropped",true
+    step(36)
+    assert(shooter.order=="dropped" and (mover.retries or 0)==0)
+    shooter.reloading,shooter.firing=false,true
+    step(28)
+    assert(shooter.order=="dropped" and mover.shot)
+    shooter.firing=false
+    step(25)
+    assert(shooter.order=="attack" and mover.retries==1)
+    local I=require("rts_infantry")
+    shooter.ammo-=1
+    assert(I.fireCheck(mover,r.now)=="busy" and mover.spent)
+    assert(I.fireCheck(mover,r.now+0.75)=="busy")
+    assert(I.fireCheck(mover,r.now+1.25)~="busy")
+    fake.noDraw=true
+    local reserve=shooter.ammo
+    assert(I.fireCheck(mover,r.now+2)=="redraw" and shooter.ammo==reserve)
+    assert(I.fireCheck(mover,r.now+3)=="busy" and shooter.ammo==reserve)
+    fake.noDraw=nil
+    clear()
+    print("PASS firing, ammo use and reload protect native actions, an interrupted fighter recovers, redraw keeps ammo")
+
+    units=field(3)
+    mover,foe,ally=units[1],units[2],units[3]
+    r.automatic=true
+    step(3)
+    local former=assert(mover.target)
+    actor(former.handle).hidden=true
+    step(60)
+    assert(mover.target and mover.target~=former)
+    B.target(r,{mover},former)
+    step(65)
+    assert(mover.target==former and mover.manual)
+    clear()
+    print("PASS automatic retarget through blocked sightline preserves a manual focus-fire order")
+
+    units=field(2)
+    mover,foe=units[1],units[2]
+    mover.inside=10
+    actor(foe.handle).hidden=true
+    r.automatic=true
+    step(12) assert(not mover.target)
+    actor(foe.handle).hidden=nil
+    step(10) assert(mover.target==foe and actor(mover.handle).combatMove==0)
+    actor(foe.handle).hidden=true
+    step(35) assert(not mover.target and mover.inside==10 and actor(mover.handle).order=="hold")
+    B.point(r,origin,{x=25,y=21,z=5,squad={mover}})
+    assert(not mover.inside and actor(mover.handle).combatMove==1)
+    clear()
+    print("PASS garrison stands and defends visible contacts only, leaving restores defensive movement")
+
+    -- Profile the automatic path separately from the legacy B session.
+    -- Half the actors shoot continuously, the rest need a dry-fire review.
+    r=R.new()
+    r.automatic,r.staging=true,true
+    fake.loaded=true
+    for i=0,39 do
+        for side=1,2 do
+            R.enqueue(r,side,{x=10+(if side==1 then -1 else 1)*(7+math.floor(i/8)*2.5),
+                y=11+(i%8)*2.5,z=5})
+        end
+    end
+    step(850)
+    assert(#r.units==80 and not r.fighting)
+    for i,u in r.units do actor(u.handle).firing=i%2==1 end
+    r.staging=nil
+    step(15)
+    local measured=fake.unitsCalls
+    local assignments=fake.attacks
+    for _=1,600 do R.tick(r,origin,1/60) B.tick(r,nil,false) end
+    local mean=(fake.unitsCalls-measured)/600
+    local changes=fake.attacks-assignments
+    print(string.format("INFO automatic 40v40 mixed firing and idle actors %.2f calls/tick, %d task changes over 10s",mean,changes))
+    assert(not unexpected and mean<65 and changes>0 and changes<=80)
+    for i,u in r.units do
+        assert(u.target and u.target.side~=u.side)
+        if i%2==1 then assert(u.shot and (u.retries or 0)==0) end
+    end
+    clear()
+    fake.loaded=nil
+    print("PASS automatic 40v40 honours firing and bounds the idle combat task rate")
 end

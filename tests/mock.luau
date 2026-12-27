@@ -256,8 +256,9 @@ keys[1]=true keys[2]=true renderOnly() frame() frame()
 keys[1]=false keys[2]=false frame()
 assert(rows[4]:find("L 3   R 3   Drag 1"))
 print("PASS between-tick clicks and no duplicate HUD or tick presses")
-keys[0x44]=true keys[0x22]=true
+keys[0x44],keys[0x22],keys[0x10]=true,true,true -- fast cross-map flight
 for _=1,200 do frame() end
+keys[0x10]=false
 assert(camera.x>100 and camera.z==65 and fake.focus)
 keys[0x44]=false keys[0x22]=false tap(HOME)
 assert(camera.x==10 and camera.z==39 and cx==1720)

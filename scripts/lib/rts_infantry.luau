@@ -228,7 +228,7 @@ function Infantry.hold(u)
     call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,false)
     call("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",u.handle,false,false)
     call("TASK::TASK_STAND_STILL","h,i32->",u.handle,-1)
-    u.move,u.target,u.street,u.manual=nil,nil,nil,nil
+    u.move,u.target,u.street,u.manual,u.fire=nil,nil,nil,nil,nil
 end
 
 function Infantry.remove(u)
@@ -278,6 +278,13 @@ function Infantry.prepare(u,group,point)
     if u.id==1 or u.responder or motion~=movement or reach~=2 then
         vise.log(string.format("[RTS AI] #%d movement %s range %s",u.id,tostring(motion),tostring(reach)))
     end
+    -- 1.0.2.1 eCombatAbility and eCombatAttributes. Keep cover and
+    -- reloading, avoid charging or switching to an arrest mid-firefight.
+    call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,102,true)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,10,true)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,16,false)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,13,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,115,false)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,7,true)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,50,false)
@@ -302,9 +309,16 @@ function Infantry.arm(u)
     return true
 end
 
-function Infantry.move(u,p,now,pace)
-    u.inside,u.advance=nil,nil
-    local walking=(pace or u.pace)=="Walk"
+local function posture(u,stationary)
+    if (u.stationary==true)==stationary then return end
+    call("PED::SET_PED_COMBAT_MOVEMENT","h,i32->",u.handle,if stationary then 0 elseif u.responder then 2 else 1)
+    u.stationary=stationary
+end
+
+-- Seat approaches and formation orders share the native walk task.
+-- Only the latter are completed by Battle.progress.
+function Infantry.walk(u,p,walking)
+    posture(u,false)
     -- Inline 0x80-byte task struct. A positive engine timeout can warp a ped.
     local b=buffer.create(0x80)
     buffer.writef32(b,0x08,p.x)
@@ -316,6 +330,12 @@ function Infantry.move(u,p,now,pace)
     buffer.writef32(b,0x2C,40000)
     buffer.writef32(b,0x58,40000)
     call("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",u.handle,b)
+end
+
+function Infantry.move(u,p,now,pace)
+    local walking=(pace or u.pace)=="Walk"
+    Infantry.walk(u,p,walking)
+    u.inside,u.advance,u.fire=nil,nil,nil
     u.target,u.street,u.manual=nil,nil,nil
     u.move={point=p,anchor=u.pos,start=now,changed=now,
         limit=math.max(35,12+math.sqrt(Infantry.distance2(p,u.pos))*(if walking then 1.5 else 1))}
@@ -328,7 +348,52 @@ function Infantry.drawn(u)
         and buffer.readu32(gun,0)==(u.weapon or pistol)
 end
 
-function Infantry.engage(u,handle)
+-- A short shooting sample can miss a complete burst. Ammo consumption
+-- and reload state also count as progress. Never interrupt an active burst,
+-- reload or knockdown just because the engine reports no combat task.
+function Infantry.fireCheck(u,now)
+    local f=u.fire
+    if not f then return end
+    if f.last and now-f.last<1 then return "busy" end
+    if call("PED::IS_PED_RELOADING","h->b",u.handle)==true
+        or call("PED::IS_PED_RAGDOLL","h->b",u.handle)==true then
+        f.last=now
+        return "busy"
+    end
+    local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)
+    if reserve and f.reserve and reserve<f.reserve then
+        -- Keep this separate from IS_PED_SHOOTING. A reserve change
+        -- alone must never trigger a street response.
+        if not u.spent then
+            vise.log(string.format("[RTS AI] Ammo #%d side %d %d -> %d",u.id,u.side,f.reserve,reserve))
+            u.spent=true
+        end
+        f.last=now
+    end
+    f.reserve=reserve
+    if f.last and now-f.last<1 then return "busy" end
+    if not Infantry.drawn(u) then
+        if f.redraw and now-f.redraw<4 then return "busy" end
+        local gun=u.weapon or pistol
+        if call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",u.handle,gun,0,false)==true and Infantry.live(u) then
+            call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",u.handle,gun,true,0,false,false,4)
+            if not f.redraw then vise.log("[RTS AI] Redraw #"..u.id) end
+            f.redraw=now
+            return "redraw"
+        end
+        return "missing"
+    end
+    if now-(f.last or f.start)>4.5 then return "quiet" end
+end
+
+function Infantry.engage(u,handle,now)
+    posture(u,u.inside~=nil)
+    if not u.fire or u.fire.handle~=handle then
+        -- Sample on acquisition so the first short burst is also visible
+        -- to a later review, even if every shot occurred between ticks.
+        local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)
+        u.fire={start=now or 0,handle=handle,reserve=reserve}
+    end
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,7,true)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,8,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,43,true)
@@ -338,7 +403,7 @@ function Infantry.engage(u,handle)
 end
 
 function Infantry.attack(u,enemy,now)
-    Infantry.engage(u,enemy.handle)
+    Infantry.engage(u,enemy.handle,now)
     u.target=enemy
     u.checkCombat=now+3
 end

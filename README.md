@@ -11,9 +11,9 @@ For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. 
 ## Build a squad
 
 1. In **Units**, pick a side and appearance. **Loadout** sets a kit for new infantry on this side. Search filters the catalogue. Use Enter to leave search.
-2. Click a role, team, squad or shuttle, then left-click open terrain. The selected tool stays armed for more clicks while you hold Shift. A preview shows estimated positions. GTA validates each slot before deployment.
+2. Click a role, team, squad or shuttle, then left-click open terrain. The selected tool stays armed for more clicks while you hold Shift. A preview shows estimated positions. GTA validates each slot before deployment. Infantry team and Infantry squad use the side's template. Patrol detail, Raid team and Street crew place mixed roles and weapons without changing that template.
 3. Left-click a soldier, squad badge or shortcut. Drag a box for several units or Shift-click to change the selection. Press **G** to form one squad from selected teammates. Each squad has one badge at ground level. **Shift+G** splits it. Open **Roster** to select individual members.
-4. Left-click empty ground to deselect. Right-click to move, attack a hostile unit, board a friendly shuttle or use a marked entrance. For a specific order, click **Move** or **Attack Move**, then left-click terrain. Attack Move stops for visible hostile teams along the route and resumes toward each soldier's formation position when contact ends. A fresh move or attack overrides it. Esc clears a tool or selection. **3** returns to command mode.
+4. Left-click empty ground to deselect. Right-click to move, attack a hostile unit, board a friendly shuttle or use a marked entrance. For a specific order, click **Move** or **Attack Move**, then left-click terrain. Attack Move pauses for visible enemies and resumes toward each soldier's formation position when contact ends. K17 users check within 32 m, PD-90 users within 36 m and longer guns within 45 m. A blocked soldier can try a short sidestep once. A fresh move or attack overrides it. Esc clears a tool or selection. **3** returns to command mode.
 5. Double-click a unit or choose **Edit**. Apply a loadout, speed, engagement rule or formation. Formation changes move a squad immediately when it has valid positions. Armor depends on the model's equipment. A verified weapon can still be applied without armor.
 
 **Factions** configures two to four sides and the relationship between each pair. **Battles** includes presets for the active factions. Hostile teams engage automatically and accept new orders and reinforcements during combat. The normal editor has no battle pause button.
@@ -24,7 +24,7 @@ For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. 
 | Free fire | All other RTS sides, including allies |
 | Rampage | Other sides and nearby eligible civilian and police NPCs. This can cause collateral damage. It excludes teammates, the player and protected actors |
 
-Rampage is opt-in per selection. Only owned RTS actors receive orders. After observed gunfire, the editor checks for nearby police before trying to send up to two tracked officers. It never sets the player's wanted level or takes control of bystanders. The game's own response may vary.
+Rampage is opt-in per selection. Attack Move may stop for a visible street target under this policy. A normal Move takes priority over street targeting. Only owned RTS actors receive orders. After observed gunfire, the editor checks for nearby police before trying to send up to two tracked officers. It never sets the player's wanted level or takes control of bystanders. The game's own response may vary.
 
 ## Quick controls
 
@@ -46,7 +46,7 @@ Use the top number row. Left and right panels capture clicks. Wheel input over t
 
 ## Finding a battlefield
 
-**F2 starts in free flight.** Fly directly to any streamed area, even with troops deployed. Shift accelerates while held. Zoom out to cover more ground. Location shortcuts travel immediately. Chart marks are local to the open chart. Click **Teleport to Waypoint** or press **O** to travel to a mark. Close with M, Esc or right-click to discard it. **N** is an optional higher survey view. Press it again over dry, stable terrain to set a new local Home point, or just choose a deployment tool. A placement or order works directly from the survey view.
+**F2 starts in free flight.** Fly directly to any streamed area, even with troops deployed. Shift immediately switches to fast travel and releasing it restores normal speed. Zoom out to cover more ground. Location shortcuts travel immediately. Chart marks are local to the open chart. Click **Teleport to Waypoint** or press **O** to travel to a mark. Close with M, Esc or right-click to discard it. **N** is an optional higher survey view. Press it again over dry, stable terrain to set a new local Home point, or just choose a deployment tool. A placement or order works directly from the survey view.
 
 **Using GTA's map.** Press **V** from the editor or the travel chart. Pan to a destination, press **Shift** to set it on the tested keyboard layout, then **R** to return. Click **Teleport to Waypoint** on the toolbar or chart, or press **O**. On the chart, **Use GTA GPS** replaces a temporary mark with the game's waypoint. Existing waypoints never move the camera automatically. GTA's full map pauses simulation. The RTS travel chart uses a separate location survey and keeps the simulation running.
 
@@ -57,19 +57,20 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 ## Shuttles and entrances
 
 - Place a shuttle on a clear road, select up to six teammates and right-click the shuttle to board. You can also select an empty shuttle and choose **Pick Crew**. Select the loaded shuttle, then right-click clear road ahead or choose **Drive** and left-click. You can queue a destination while boarding. **U** unloads. Park before changing the engine or driving style in Edit.
-- **Parked Car** is experimental. It looks for an eligible empty, unlocked car near a ground click. Occupied or protected cars are excluded. Borrowed vehicles remain unowned and are never deleted on reset.
-- Select infantry and frame an entrance. A background scan marks an available door. Right-click it or use **Garrison**. If no marker is visible, Garrison searches nearby cells and sends the original selection to the closest candidate it finds. A new selection cancels a pending order. **Ctrl+G** remains available for a manual search. The editor never unlocks doors. It skips ambiguous interior-to-interior doors for automatic entry. If a door object is missing at the gas station or office, the editor can retry a previously walked route after checking inside and outside collision. A room readback confirms entry. Select an occupant or squad and press **C** or choose **Room View** for an indoor view. Press **C** again to restore the previous camera. Use **Exit** at the marked door or move outside. Obstacles, unstreamed rooms and the navmesh can block entry.
+- **Parked Car** requests entry to an empty, unlocked parked car. Click the vehicle directly in a crowded lot. A ground click works when only one car is within four metres.
+- **Hijack** lets the selected infantry attempt to take a stopped civilian car. Click it, or choose **Nearest Driver** to watch for stopped traffic within 32 metres for up to ten seconds. **Nearest Car** checks once for an empty vehicle. Esc or right-click cancels the search. On an eligible locked, empty car, Hijack can try one native break-in when the driver reaches the door. A successful unlock still needs a confirmed driver. Distant passengers can walk closer before boarding. The first soldier takes the wheel before passengers board. You can queue a road destination while they enter. The car displays confirmed seats over reserved crew. A stalled passenger can try one spare door. A failed reservation cancels the queued drive. Right-click again to send the car and any selected troops on foot. The player’s last vehicle, mission vehicles and occupied passenger seats are excluded. Borrowed cars remain unowned and survive reset. During native vehicle control the HUD tracks the journey and waits to verify the crew again. A blocked route can end in a stop and unload. Use clear roads for best results.
+- Select infantry and frame an entrance. A background scan marks an available door. Right-click it or use **Garrison**. If no marker is visible, Garrison searches nearby cells and sends the original selection to the closest candidate it finds. A new selection cancels a pending order. **Ctrl+G** remains available for a manual search. The editor never unlocks building doors. It skips ambiguous interior-to-interior doors for automatic entry. If a door object is missing at the gas station or office, the editor can retry a previously walked route after checking inside and outside collision. A stalled crossing can retry through the middle of the entrance once. GTA must confirm the interior and room. Defenders use stationary combat and seek visible targets from inside. Select an occupant or squad and press **C** or choose **Room View** for an indoor view. Press **C** again to restore the previous camera. Use **Exit** at the marked door or move outside. Obstacles, unstreamed rooms and the navmesh can block entry.
 - A holstered weapon can prevent combat. Near Starlet Motel, try West Lawn instead of the courtyard.
 
 ## Camera and pointer controls
 
 | Input | Action |
 |---|---|
-| WASD / Shift | Fly level relative to the current heading / accelerate |
-| Wheel | Zoom toward the pointer over terrain |
-| Z / X | Descend / ascend, including through walls or roofs |
+| WASD / Shift | Fly level with a gentle start and immediate stop. Hold Shift for instant fast travel |
+| Wheel | Fine zoom toward the pointer over terrain. One notch moves about 2.3 m inward at the default view and at most 5.6 m at survey height |
+| Q / E | Descend / ascend without turning, including through walls or roofs |
 | Middle drag | Look around from a fixed position in AUTO |
-| Q and E / R and F | Rotate / tilt with keys |
+| R / F | Tilt down / up |
 | C / Home | Frame selection or marker / reset view and recenter |
 | Shift+C | Follow selected troops, including passengers. With no selection, orbit the fight |
 | Shift+H during follow | Toggle the score-only view. Mouse orders are disabled while markers are hidden |
@@ -77,7 +78,7 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | Minus and equals | Adjust gain. In diagnostics M / T / Y change source / timing / invert Y |
 
-There is no fixed battlefield radius. The engine must provide ground, collision, pathing and a valid environment for each action. Distant areas may stop simulating until the camera returns. Close inspection reaches 3.5 m at the default pitch. Shallow angles have a shorter boom. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
+There is no fixed battlefield radius. The engine must provide ground, collision, pathing and a valid environment for each action. Distant areas may stop simulating until the camera returns. Free flight can zoom to 0.65 m at the default pitch. There is no automatic ground clearance. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
 
 ## Installation
 

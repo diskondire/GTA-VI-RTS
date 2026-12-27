@@ -94,9 +94,10 @@ local function validate(t, ray)
     local rx,ry,rz = x-ray.x, y-ray.y, z-ray.z
     local along = rx*ray.dx + ry*ray.dy + rz*ray.dz
     local miss2 = (rx-along*ray.dx)^2 + (ry-along*ray.dy)^2 + (rz-along*ray.dz)^2
-    if along < 0.25 or along > RANGE+0.01 or miss2 > 0.1^2 then
+    if along < 0.25 or along > (ray.range or RANGE)+0.01 or miss2 > 0.1^2 then
         return nil, "Hit outside ray"
     end
+    if ray.floor and math.abs(z-ray.floor)>1.2 then return nil,"Wrong floor" end
     -- As in the VISE trainer, retry above deep water if the low query misses.
     for _,refZ in {z+3, math.max(z,0)+40} do
         buffer.fill(t.water,0,255)
@@ -145,7 +146,7 @@ local function poll(t, dt)
     t.point,t.status = validate(t,p)
     if t.point then
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
-        t.point.attackMove=p.attackMove
+        t.point.attackMove,t.point.hijack=p.attackMove,p.hijack
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
@@ -153,10 +154,19 @@ end
 local function update(t, ped, click, dt)
     if click then
         Terrain.clear(t)
-        t.queued = rayFor(t,click)
+        -- The initial mouse ray already chose a floor. Group members use a
+        -- short vertical check at that world position, independent of later
+        -- camera movement, roof occlusion and changes to the screen layout.
+        local slot=click.groupSlot
+        if slot and click.side and finite(slot.x) and finite(slot.y) and finite(slot.z) then
+            t.queued={x=slot.x,y=slot.y,z=slot.z+1.65,dx=0,dy=0,dz=-1,range=3.0,floor=slot.z}
+        elseif not slot then
+            t.queued=rayFor(t,click)
+        end
         if t.queued then
             t.queued.side,t.queued.squad,t.queued.add,t.queued.recipe=click.side,click.squad,click.add,click.recipe
-            t.queued.parked=click.explicit=="PARKED CAR"
+            t.queued.hijack=click.explicit=="HIJACK"
+            t.queued.parked=t.queued.hijack or click.explicit=="PARKED CAR"
             t.queued.attackMove=click.explicit=="ATTACK MOVE"
         end
         t.status = if t.queued then "Checking surface" else "Projection unavailable"
@@ -165,9 +175,10 @@ local function update(t, ped, click, dt)
     if not t.probe and t.queued then
         local r = t.queued
         t.queued = nil
+        local distance=r.range or RANGE
         local id = call("SHAPETEST::START_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32",
             r.x+0.25*r.dx, r.y+0.25*r.dy, r.z+0.25*r.dz,
-            r.x+RANGE*r.dx, r.y+RANGE*r.dy, r.z+RANGE*r.dz, -1,ped,4)
+            r.x+distance*r.dx, r.y+distance*r.dy, r.z+distance*r.dz, -1,ped,4)
         if not finite(id) or id == 0 or id == -1 then
             t.status = "Probe refused"
         else

@@ -83,6 +83,16 @@ do
     step(6) assert(u.move and not u.street and engaged==2)
     I.hold(u)
     step(6) assert(engaged==3)
+    civilian.x=49
+    B.point(r,home,{x=24,y=21,z=5,squad={u},attackMove=true})
+    local slot=u.move.point
+    step(9) assert(u.move and u.advance and not u.street)
+    civilian.x=19
+    step(9) assert(u.street and u.advance and not u.move and engaged==4)
+    visible=false step(12)
+    assert(u.move and u.move.point==slot and u.advance and not u.street)
+    I.hold(u) u.advance=nil visible=true
+    print("PASS only attack move interrupts a solo Rampage route for a visible contact then resumes the slot")
     assert(I.firePolicy(r,{u},false)) step(6)
     assert(not r.rampage and not u.street and not u.freeFire and u.group==301)
     civilian.badRead=true

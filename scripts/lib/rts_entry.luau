@@ -277,6 +277,10 @@ function Entry.tick(r,s,note)
             if not scan.auto then note(r,"Door search unavailable") end
         elseif scan.auto then
             r.door=scan.best
+            if r.survey then
+                r.survey.reason=if scan.best then nil elseif scan.locked then "Door locked"
+                    elseif scan.ambiguous then "No street entrance" elseif scan.nearby then "Room unavailable" else nil
+            end
         elseif scan.best and scan.order then
             r.door=scan.best
             Entry.order(r,s,scan.order,note)
@@ -289,7 +293,8 @@ function Entry.tick(r,s,note)
         else
             vise.log(string.format("[RTS Entry] Miss %.1f %.1f %.1f doors %d locked %d nearby %d",
                 scan.x,scan.y,scan.z,scan.doors or 0,scan.locked or 0,scan.nearby or 0))
-            note(r,"No unlocked door nearby")
+            note(r,if scan.locked then "No unlocked door nearby" elseif scan.ambiguous then "No street entrance"
+                elseif scan.nearby then "Room unavailable" else "No unlocked door nearby")
         end
     end
 end
@@ -316,7 +321,14 @@ local function insideTarget(m)
     return q
 end
 
-function Entry.order(r,s,squad,note)
+local function usable(d)
+    return d and (if d.checked then matchesRoom(d)
+        else allowed(d.handle) and call("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",d.handle)==(d.propId or d.id)
+            and call("OBJECT::_IS_LOCKED_DOOR","u64->b",d.propId or d.id)==false
+            and call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)==true)
+end
+
+function Entry.order(r,s,squad,note,refresh)
     local d=r.door
     if d and d.checked and #squad>0 and r.now-d.checked>0.75 then
         -- A door may have streamed since the marker was drawn. Give a
@@ -324,11 +336,11 @@ function Entry.order(r,s,squad,note)
         Entry.find(r,s,note,nil,squad)
         return
     end
-    local usable=d and (if d.checked then matchesRoom(d)
-        else allowed(d.handle) and call("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",d.handle)==(d.propId or d.id)
-            and call("OBJECT::_IS_LOCKED_DOOR","u64->b",d.propId or d.id)==false
-            and call("INTERIOR::IS_INTERIOR_READY","i32->b",d.room)==true)
-    if not usable then
+    if not usable(d) then
+        if refresh and #squad>0 then
+            Entry.find(r,s,note,nil,squad)
+            return
+        end
         Entry.clear(r)
         note(r,"Door unavailable")
         return
@@ -376,6 +388,35 @@ function Entry.order(r,s,squad,note)
     else
         note(r,string.format(if exiting then "Exit %d/%d" else "Enter %d/%d",n,#squad))
     end
+end
+
+-- A crowded entrance can reject the wide formation slots. Try one
+-- narrower crossing without resetting the original deadline. No second
+-- push once the actor is already in the room or its lock has changed.
+function Entry.retry(u,now)
+    local old=u.move
+    local e=old and old.entry
+    if not e or e.retry or e.crossed or now-old.start>=22 or u.ride or u.outSince
+        or not usable(e.door) or not I.live(u) then return false end
+    local d=e.door
+    local id=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)
+    if id~=(if e.exiting then d.room else 0) then return false end
+    e.retry=true
+    e.lane,e.rank=e.lane*0.25,0
+    local q
+    if e.exiting then
+        local outside={x=d.x+e.nx*2.8-e.ny*e.lane,y=d.y+e.ny*2.8+e.nx*e.lane,z=d.z}
+        q=I.destination(nil,outside,false)
+        if not q or depth(e,q)<1.6 then return false end
+    else
+        q=insideTarget(e)
+        if not I.loaded(nil,q) then return false end
+    end
+    I.move(u,q,now,u.pace)
+    if e.exiting then u.inside=d.room end
+    u.move.start,u.move.entry=old.start,e
+    vise.log("[RTS Entry] Retry crossing #"..u.id)
+    return true
 end
 
 -- Position alone cannot distinguish a roof, the street and a loaded room.

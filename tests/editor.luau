@@ -84,26 +84,86 @@ do
     assert(c.offset>0 and camera.z==old)
     motion({dx=0,dy=0,wheel=360}) frames(4) assert(c.offset==0 and camera.z==old)
     move(0.5,0.5) motion({dx=0,dy=0,wheel=120}) frames(5)
-    assert(camera.z<old) tap(HOME)
+    local function scroll(delta)
+        motion({dx=0,dy=0,wheel=delta}) frames(5)
+    end
+    assert(old-camera.z>2.2 and old-camera.z<2.5,"normal wheel step should be about 2.3 m")
+    scroll(-120)
+    assert(math.abs(camera.z-old)<0.001)
+    scroll(30) scroll(90) scroll(-120)
+    assert(math.abs(camera.z-old)<0.001,"high-resolution wheel events failed to cancel")
+    scroll(-1800)
+    local farZ=camera.z
+    assert(farZ>85)
+    scroll(-120)
+    assert(math.abs(camera.z-farZ-5.6)<0.001,"survey wheel jump")
+    scroll(120) scroll(1800)
+    assert(math.abs(camera.z-old)<0.001,"wheel reversed through the speed limit")
+    scroll(2160) scroll(2160)
+    local nearZ=camera.z
+    scroll(120)
+    assert(nearZ-camera.z>0.1 and nearZ-camera.z<0.2,"close zoom missed the fine adjustment")
+    scroll(2160) scroll(2160)
+    assert(math.abs(session.height-0.65)<0.001)
+    for _=1,8 do scroll(-2160) end
+    assert(session.height==240,"survey view no longer reachable")
+    tap(HOME)
+    print("PASS fine wheel zoom, reversible partial steps, close view, survey cap and full flight range")
+    local function travel(n,diagonal,shift)
+        local x,y=camera.x,camera.y
+        keys[0x44],keys[0x57],keys[0x10]=true,diagonal,shift
+        for _=1,n do frame(1/n) end
+        keys[0x44],keys[0x57],keys[0x10]=nil,nil,nil
+        local ex,ey=camera.x,camera.y
+        frames(2)
+        assert(camera.x==ex and camera.y==ey,"camera drift on release")
+        tap(HOME)
+        return math.sqrt((ex-x)^2+(ey-y)^2)
+    end
+    local normal=travel(10,false,false)
+    assert(math.abs(normal-9.588)<0.001,"ordinary WASD should ease into 10.2 m/s")
+    assert(math.abs(normal-travel(60,true,false))<0.001,"frame rate or diagonal speed changed")
+    assert(math.abs(travel(30,false,true)-97.24)<0.001,"Shift should run at full speed throughout")
+    local shiftStart=camera.x
+    keys[0x44],keys[0x10]=true,true
+    frame(0.1)
+    assert(math.abs(camera.x-shiftStart-9.724)<0.001,"Shift took more than one frame to reach top speed")
+    local shiftEnd=camera.x
+    keys[0x10]=nil frame(0.1)
+    assert(math.abs(camera.x-shiftEnd-1.02)<0.001,"releasing Shift did not immediately return to normal")
+    keys[0x44]=nil tap(HOME)
+    local x=camera.x
+    keys[0x44]=true frame(0.1) keys[0x44]=nil frame()
+    assert(camera.x-x>0.6 and camera.x-x<0.66,"short tap too fast")
+    tap(HOME)
+    print("PASS precise WASD taps, immediate stop, diagonal normalization, frame-independent pan and immediate Shift travel")
     fake.loaded,fake.ground=true,28
-    keys[0x44]=true frames(24) keys[0x44]=nil frames(6)
+    keys[0x44]=true frames(54) keys[0x44]=nil frames(6)
     assert(fake.focus and session.surfaceZ>28 and camera.z==old)
     local x0,y0=camera.x,camera.y
-    keys[0x46],keys[0x51]=true,true frames(16)
-    keys[0x46],keys[0x51]=nil,nil frames(2)
+    local heading=session.yaw
+    tap(0x5A) tap(0x58)
+    assert(session.yaw==heading and camera.z==old)
+    keys[4]=true motion({dx=260,dy=0}) frame() keys[4]=nil frame()
+    assert(session.yaw~=heading)
+    keys[0x46]=true frames(16)
+    keys[0x46]=nil frames(2)
     assert(session.pitch>0 and math.abs(camera.x-x0)<0.001 and math.abs(camera.y-y0)<0.001 and math.abs(camera.z-old)<0.001)
     fake.ground=74
-    keys[0x5A]=true frames(5) keys[0x5A]=nil frames(5)
+    local yaw0,pitch0=session.yaw,session.pitch
+    keys[0x51]=true frames(5) keys[0x51]=nil frames(5)
     assert(camera.z<old-5 and math.abs(camera.x-x0)<0.001)
     local lowered=camera.z
     keys[0x57]=true frames(8) keys[0x57]=nil frames(4)
     assert(camera.z==lowered and session.surfaceZ>74)
-    keys[0x58]=true frames(5) keys[0x58]=nil frames(6)
+    local x1,y1=camera.x,camera.y
+    keys[0x45]=true frames(5) keys[0x45]=nil frames(6)
+    assert(camera.x==x1 and camera.y==y1 and session.yaw==yaw0 and session.pitch==pitch0)
     assert(math.abs(camera.z-old)<0.001)
     tap(HOME) frames(2)
     fake.loaded,fake.ground=nil,nil
     assert(camera.z==old and not fake.focus)
-    print("PASS free-look rotation about a fixed eye, vertical flight and no terrain or roof lift")
+    print("PASS unbound Z/X, mouse rotation about a fixed eye, Q/E vertical flight and no terrain or roof lift")
     local X,Y=camera.x,camera.y
     use("search")
     tap(0x57) tap(0x55) tap(0x20) tap(0x32) tap(8)
@@ -325,10 +385,11 @@ do
     local driver=assert(r.units[1],r.status)
     click(driver.x,driver.y) use("board") click(van.u,van.v) frames(2)
     assert(driver.ride and driver.selected and has("DRIVE"))
+    assert(has("Boarding    /    RMB to queue drive"))
     click(0.69,0.27) frames(4)
     assert(not van.pending and not driver.selected and not van.selected)
     use(10) click(0.69,0.27,true) frames(4)
-    assert(van.pending)
+    assert(van.pending and has("Waiting for crew    /    U to cancel"))
     local a,car=actor(driver.handle),actor(van.handle)
     car.seats[-1]=driver.handle
     a.seated,a.inside,a.seat=true,van.handle,-1
@@ -355,6 +416,58 @@ do
         reset()
     end
     print("PASS direct catalogue deployment across all six roles, template return and Shift repeat")
+    do
+        local R,L=modules.rts_roster,modules.rts_loadout
+        local enqueue,resolve=R.enqueue,vise.native.resolve
+        local requests={}
+        R.enqueue=function(field,code,p)
+            table.insert(requests,table.clone(p.recipe))
+            enqueue(field,code,p)
+        end
+        -- This editor run deliberately has no weapon grant extension.
+        -- The dedicated inventory tests verify grants and native readbacks.
+        vise.native.resolve=function() return nil end
+        local original=session.kits[1]
+        fake.loaded=true
+        use("fold2") assert(not has("Raid team (5)"))
+        use("fold2")
+        for i,team in L.compositions do
+            table.clear(requests)
+            use("pick"..(10+i))
+            assert(has(team.detail) and session.spawn==1 and not has("LOADOUT"))
+            move(0.38,0.41) frames(3)
+            assert(session.preview and #session.preview==#team.members)
+            click(0.38,0.41) frames(2)
+            assert(session.layout)
+            local target=session.layout.x
+            keys[0x44],keys[0x10]=true,true frames(10)
+            keys[0x44],keys[0x10]=nil,nil frames(105)
+            assert(camera.x-target>75 and #r.units==#team.members and #requests==#team.members,
+                string.format("%s at %.1f delta %.1f z %.1f made %d requested %d",team.name,target,camera.x-target,session.height,#r.units,#requests))
+            local tag=assert(r.units[1].team)
+            for j,m in team.members do
+                local u=r.units[j]
+                assert(u.role==m.role and u.side==1 and u.selected and u.team==tag)
+                assert(requests[j].gun==m.gun and requests[j].armor==m.armor)
+                assert(math.abs(u.pos.x-target)<3 and session.kits[1]==original)
+            end
+            reset() tap(HOME)
+        end
+        print("PASS mixed loadouts, preview, world-anchored deployment during fast flight, grouping and reset")
+        use("pick11") click(0.38,0.41)
+        for _=1,8 do if session.layout then break end frame(0.1) end
+        assert(session.layout)
+        world.entity=true
+        for _=1,35 do if session.layout.index==2 then break end frame(0.1) end
+        assert(session.layout.skipped==1)
+        world.entity=false frames(85)
+        assert(not session.layout and #r.units==2 and r.units[1].role==3 and r.units[2].role==2)
+        assert(r.units[1].team and r.units[1].team==r.units[2].team and r.units[1].selected)
+        reset() tap(HOME)
+        fake.loaded=nil
+        R.enqueue,vise.native.resolve=enqueue,resolve
+        print("PASS blocked first slot leaves remaining members together with their own assigned roles")
+    end
     use("factions") use("count4") use("pair131") use("pair243")
     assert(r.sides==2 and session.edit)
     use("apply")
@@ -372,6 +485,15 @@ do
     assert(fake.moves>moves and session.edit and r.units[1].formation=="Wedge","no immediate reform")
     use("dropENGAGEMENT") use("setFree fire") use("apply")
     assert(r.units[1].freeFire and r.units[1].group==307)
+    use("hijack") assert(session.pointOrder=="HIJACK")
+    use("nearDriver") frames(3)
+    assert(session.carSearch and has("Finding a stopped driver"))
+    tap(27) assert(not session.carSearch and not session.pointOrder and #r.vehicles==0)
+    use("hijack") use("nearDriver") frames(115)
+    assert(not session.carSearch and not session.pointOrder and #r.vehicles==0 and not t.probe)
+    use("hijack") use("nearEmpty")
+    assert(not session.carSearch and not session.pointOrder and not t.probe)
+    print("PASS nearby traffic order is explicit, cancellable and bounded without world clicks")
     use("parked") assert(session.pointOrder=="PARKED CAR")
     tap(2) assert(not session.pointOrder and #r.vehicles==0)
     use("roster") use("bank") use(r.units[3])

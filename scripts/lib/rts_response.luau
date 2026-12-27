@@ -24,7 +24,8 @@ local function target(r,u,h,previous)
     for _,own in r.groups do if own==group then return end end
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     local d=(x-u.pos.x)^2+(y-u.pos.y)^2+(z-u.pos.z)^2
-    if not (d<=radius^2) then return end
+    local range=if u.advance then math.min(radius,(u.contact or 32)+(if previous then 10 else 0)) else radius
+    if not (d<=range^2) then return end
     if call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,h,false,false)~=true then return end
     local police=call("PED::_IS_PED_A_COP","h->b",h)==true
     if police then r.rampage.police=r.now end
@@ -68,10 +69,15 @@ local function scan(r,u)
     if old then
         local current=target(r,u,old.handle,old)
         if current then
-            if r.now>old.retry and call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)==false then
-                I.engage(u,old.handle)
-                old.retry=r.now+4
-                u.street=old
+            if r.now>=old.retry then
+                local state=I.fireCheck(u,r.now)
+                old.retry=r.now+2.5
+                if state~="busy" and state~="redraw" and (state=="quiet"
+                    or call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)==false) then
+                    I.engage(u,old.handle,r.now)
+                    old.retry=r.now+4
+                    u.street=old
+                end
             end
             return
         end
@@ -81,7 +87,7 @@ local function scan(r,u)
         and (u.manual or I.distance2(u.pos,u.target.pos)<=radius^2) then return end
     local t=nearest(r,u)
     if not t or not I.live(u) then return end
-    I.engage(u,t.handle)
+    I.engage(u,t.handle,r.now)
     t.retry=r.now+3
     u.street,u.manual=t,nil
     if not u.lastStreetLog or t.police or r.now-u.lastStreetLog>=5 then
@@ -145,10 +151,11 @@ local function patrol(r,state)
     for _,u in r.units do
         if u.target and u.target.responder and (not u.rampage or not F.alive(u.target)
             or I.distance2(u.pos,u.target.pos)>65^2) and F.alive(u) and not u.ride and I.live(u) then I.hold(u) end
-        if not u.rampage or not F.alive(u) or u.move or u.ride or u.holstered or u.equipping or u.outSince
+        if not u.rampage or not F.alive(u) or u.move or u.advance or u.ride or u.holstered or u.equipping or u.outSince
             or (u.target and F.alive(u.target)) then continue end
         for _,officer in r.responders do
-            if F.alive(officer) and I.distance2(u.pos,officer.pos)<=radius^2 and I.live(officer) and I.live(u) then
+            if F.alive(officer) and I.distance2(u.pos,officer.pos)<=radius^2 and I.live(officer) and I.live(u)
+                and (not u.inside or call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,officer.handle,false,false)==true) then
                 I.attack(u,officer,r.now)
                 break
             end
@@ -169,7 +176,7 @@ function Response.tick(r)
         local u=r.units[state.cursor]
         if not u.rampage or not F.alive(u) then continue end
         active=true
-        if u.ride or u.move or u.holstered or u.outSince or u.equipping or r.now<(u.streetCheck or 0) then continue end
+        if u.ride or (u.move and not u.advance) or u.holstered or u.outSince or u.equipping or r.now<(u.streetCheck or 0) then continue end
         state.next=r.now+0.045
         u.streetCheck=r.now+0.5
         local ok,err=pcall(scan,r,u)
