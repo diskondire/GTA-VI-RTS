@@ -30,6 +30,9 @@ end
 -- Check the real command and catalogue geometry against the sprite atlas.
 do
     local Hud,symbols=modules.rts_hud,modules.rts_symbols
+    for _,key in {"ALL TEAMS","Teams updated","Engage hostile teams only","Attacks other RTS teams, including allies","All factions","FACTION"} do
+        assert(symbols[key],"Separate team and faction labels missing from the atlas: "..key)
+    end
     local r=modules.rts_roster.new()
     r.automatic,r.sides=true,4
     r.units[1]={ready=true,pos={},side=1,role=1,gun=4,advance=true,selected=true}

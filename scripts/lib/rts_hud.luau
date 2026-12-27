@@ -449,7 +449,7 @@ local function menus(g,s,r,canStage)
         g.text(if canStage then "Blue and Red" else "Clear field first",x+w/2,y+220,18,dim)
         if r.sides>2 then
             g.box(x+12,y+258,w-24,1,border)
-            g.text("ALL FACTIONS",x+17,y+276,18,white,0)
+            g.text("ALL TEAMS",x+17,y+276,18,white,0)
             for i,n in {3,5,10} do
                 g.btn(if canStage then "multi"..n else 0,x+13+(i-1)*114,y+317,108,51,r.sides.." x "..n)
             end

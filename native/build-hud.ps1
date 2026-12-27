@@ -98,18 +98,18 @@ $travelHint='Camera only    /    Wait for terrain before placing    /    Simulat
 $words += @(
     'Green wins','Violet wins','Alliance wins','Truce','Draw','GREEN','VIOLET','FACTIONS',
     'SQUAD','Security','Police','SWAT','Mafia','Dealer','Cartel','K17','PD-90','FRA','Duke 556','M350','Goodwin',
-    'FORM','LOADOUT','Room view    /    C to return','Blue and Red','MORE SIDES','BACK','ALL FACTIONS','CAR','PARKED CAR',
+    'FORM','LOADOUT','Room view    /    C to return','Blue and Red','MORE SIDES','BACK','ALL TEAMS','CAR','PARKED CAR',
     'DIPLOMACY','SPAWN TEMPLATE','APPEARANCE','BODY ARMOR','PRIMARY','Guard','Patrol','Assault','Support',
     '0%','25%','50%','75%','100%','ENGAGEMENT','Diplomacy','Free fire','Ally','Neutral','Enemy',
     'Applies to new infantry on this side','Formation changes move the squad immediately','Formation used on squad orders',
-    'Attacks other RTS factions, including allies','Engage hostile factions only',
+    'Attacks other RTS teams, including allies','Engage hostile teams only',
     'RELATIONSHIPS','Applies to both sides','Read only','Click beside an empty parked car    /    Esc to cancel',
     'MT KALAGA','PORT GELLHORN','AMBROSIA','KOWAACHOBEE','VICE CITY','AIRPORT','SOUTH COAST',
     'VICE KEYS','GAS STATION','QUARRY','TACTICAL MAP','CAMERA TRAVEL','REGIONS','BATTLEFIELDS',
     'HOME','GO TO PIN','NAVIGATION','Click to set a waypoint','Drag or WASD to pan','Wheel to zoom','T / Esc / RMB to close',
     'WORLD VIEW','CAMERA','M   GTA MAP','Set a waypoint in GTA','R   Return to RTS','O   Teleport to waypoint','TELEPORT TO WAYPOINT','GTA GPS','USE GTA GPS','CLEAR MARK','Location survey    /    Camera only    /    Simulation stays live','STOCK','GRID','ZOOM','DESTINATION',
     $travelHint,'Vehicle identity lost - reset',
-    'HIJACK','HIJACKING','Taking driver seat','Click a car or choose a nearby target','Car locked','Car unavailable','Choose an empty car','Click directly on a car','Choose a stopped car','Factions updated','Template saved','No clear formation',
+    'HIJACK','HIJACKING','Taking driver seat','Click a car or choose a nearby target','Car locked','Car unavailable','Choose an empty car','Click directly on a car','Choose a stopped car','Teams updated','Template saved','No clear formation',
     'POLICE','Rampage','RAMPAGE','Targets nearby civilians, police and other teams','Armor unavailable',
     'No enemies','Wait for placement','Crossing in progress','Select two or more soldiers','Squad disbanded'
 )

@@ -66,7 +66,7 @@ local function settings(s,r,e)
             s.catalog.side=math.min(s.catalog.side,r.sides)
             s.commandSide=math.min(s.commandSide or 1,r.sides)
             s.rosterBank=1
-            R.note(r,"Factions updated")
+            R.note(r,"Teams updated")
         end
     elseif e.kind=="kit" then
         s.kits[e.side]={role=e.role,gun=e.gun,armor=e.armor}
@@ -251,8 +251,8 @@ function Editor.draw(g,s,r,q,colors,names)
             choice("FORMATION",Y+275,formations,e.formation,true)
             g.text(e.notice or (if #e.troops>1 then "Formation changes move the squad immediately" else "Formation used on squad orders"),x+w/2,Y+338,16,gold)
             g.text(if e.free=="Rampage" then "Targets nearby civilians, police and other teams"
-                elseif e.free=="Free fire" then "Attacks other RTS factions, including allies"
-                else "Engage hostile factions only",x+w/2,Y+369,16,dim)
+                elseif e.free=="Free fire" then "Attacks other RTS teams, including allies"
+                else "Engage hostile teams only",x+w/2,Y+369,16,dim)
         end
     end
     g.btn("closeEdit",x+15,y+h-62,165,46,"CANCEL")
