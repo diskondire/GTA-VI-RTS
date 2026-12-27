@@ -36,7 +36,7 @@ Catalogue.formations={"Block","Line","Column","Wedge"}
 -- Saved recipes are scoped to one script load. Each catalogue gets a
 -- separate selection, even when it reuses the same library after F2.
 function Catalogue.new(saved)
-    return {saved=saved or {},library=false,side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
+    return {saved=saved or {},matchup={1,1},library=false,side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
 end
 
 local function supports(c,role)
@@ -112,6 +112,29 @@ function Catalogue.rows(c,kit)
         for _,role in Catalogue.collections[c.collection].roles do row(1,role) end
     end
     return rows,chosen
+end
+
+-- Modules choose an equipment sequence for each team. A normal team
+-- loadout remains the default and shortcuts always use that loadout.
+function Catalogue.lineups(c,side)
+    local choices={{"lineup"..side.."_1","LOADOUT",c.matchup[side]==1}}
+    for i=11,#templates+#Catalogue.slots do
+        local item=Catalogue.template(c,i)
+        if item and item.composition then
+            table.insert(choices,{"lineup"..side.."_"..i,item[2],c.matchup[side]==i})
+        end
+    end
+    return choices
+end
+
+-- Freeze the composition before the first terrain probe. Retrying a
+-- blocked position must keep its role, gun and armor, even with 40 slots.
+function Catalogue.battleKits(c,side,kit)
+    local item=c and Catalogue.template(c,c.matchup[side])
+    if not item or not item.composition then return {table.clone(kit)} end
+    local result={}
+    for i,m in item.composition.members do result[i]=table.clone(m) end
+    return result
 end
 
 -- Copy the visible choice only. Search can hide a stale selection.

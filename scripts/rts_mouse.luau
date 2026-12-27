@@ -87,7 +87,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue4")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue5")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -674,7 +674,7 @@ end
 
 -- Stage through the ordinary terrain and tracked creation paths. Try nearby
 -- ranks for a blocked slot. Never slide a unit to another block.
-local function stage(s,n,sides)
+local function stage(s,n,sides,catalog)
     sides=sides or 2
     if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 or #field.vehicles>0 then
         Roster.note(field,"Reset first")
@@ -701,7 +701,7 @@ local function stage(s,n,sides)
     end
     if sides>2 then s.pitch,s.height,s.scroll,s.mapMoved=pitch,46,0,true end
     local kits={}
-    for i=1,sides do kits[i]=table.clone(s.kits[i]) end
+    for i=1,sides do kits[i]=Catalogue.battleKits(catalog,i,s.kits[i]) end
     s.layout={x=x,y=y,z=s.focusZ or s.z,n=n,index=1,tries=0,spare={0,0,0,0},settle=s.age+0.15,factions=sides,kits=kits}
     local size=if sides==2 then n.."v"..n else sides.." x "..n
     Roster.note(field,string.format("Staging %s at %.1f %.1f",size,x,y))
@@ -749,7 +749,9 @@ local function placeNext(s)
             s.teamPage=nil
             Terrain.clear(terrain)
         end
-        Roster.note(field,if #made==plan.n then "Group deployed" elseif plan.skipped then
+        Roster.note(field,if #made==plan.n and plan.verifiedKits<plan.n then
+            string.format("Deployed %d - kits verified %d/%d",plan.n,plan.verifiedKits,plan.n)
+            elseif #made==plan.n then "Group deployed" elseif plan.skipped then
             string.format("Blocked slots - deployed %d/%d",#made,plan.n)
             else "Deployment under fire - "..#made.." remain")
         return
@@ -802,8 +804,10 @@ local function placeNext(s)
         Roster.note(field,"View lost - finish with 1 / 2")
         return
     end
+    local kits=plan.kits[side]
+    local member=math.floor((plan.index-1)/plan.factions)%#kits+1
     s.click={side=Roster.code(side,false),u=u,v=v,w=s.viewportWidth,h=s.viewportHeight,screen=s.screen,
-        recipe=plan.kits[side]}
+        recipe=kits[member]}
     plan.pending=true
     plan.tries+=1
 end
@@ -948,6 +952,20 @@ local function uiAction(s,a)
         s.drawer=not s.drawer
         if not s.drawer and s.spawn and not s.layout then modeChange(s) end
     elseif a=="dismiss" then releasePress(s)
+    elseif a=="army1" or a=="army2" then
+        if s.layout or c.tab~=3 then return end
+        modeChange(s)
+        s.popup=a
+    elseif type(a)=="string" and a:match("^lineup[12]_%d+$") then
+        if s.layout or c.tab~=3 then return end
+        local side,index=a:match("^lineup([12])_(%d+)$")
+        for _,choice in Catalogue.lineups(c,tonumber(side)) do
+            if a==choice[1] then
+                modeChange(s)
+                c.matchup[tonumber(side)]=tonumber(index)
+                break
+            end
+        end
     elseif a=="cars" or a=="more" or a=="collection" then
         if s.layout then return end
         modeChange(s)
@@ -995,14 +1013,17 @@ local function uiAction(s,a)
         if s.layout or field.cleaning or Factions.locked(field) then return end
         local _,item=Catalogue.rows(c,s.kits[c.side])
         if not item then return end
-        local preset=Catalogue.template(c,item.index)[5]
-        if a=="deploy" and preset then
+        local template=Catalogue.template(c,item.index)
+        if a=="deploy" and template[5] then
             if #field.units+#field.vehicles==0 and not Roster.busy(field) then
                 modeChange(s)
-                return preset
+                Scout.resume(s)
+                s.menu=nil
+                stage(s,template[4],2,c)
+                return
             end
             Roster.note(field,"Clear field first")
-        elseif a=="placeChoice" and not preset then
+        elseif a=="placeChoice" and not template[5] then
             if c.index<=3 then s.kits[c.side].role=c.role end
             place(s,c.index,c.side,true)
         end
@@ -1489,7 +1510,7 @@ local function tick(dt)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
     if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
-    if s.popup and s.popup~="collection" then
+    if s.popup=="cars" or s.popup=="more" then
         local q=Hud.selection(field)
         if not q.side or q.foot==0 then latchHeld(s) s.popup=nil end
     end

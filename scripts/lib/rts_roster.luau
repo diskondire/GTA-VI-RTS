@@ -74,6 +74,7 @@ local function summary(plan)
     local function elapsed(t)
         return if t then string.format("%.3fs",t-plan.clicked) else "n/a"
     end
+    plan.verifiedKits=kits
     -- Never infer visibility from a create result, or equipment from a grant.
     vise.log(string.format("[RTS Group] side %d visible %d/%d first %s last %s kits %d/%d complete %s",
         plan.side,seen,plan.n,elapsed(first),elapsed(seen==plan.n and last),kits,plan.n,elapsed(kits==plan.n and equipped)))

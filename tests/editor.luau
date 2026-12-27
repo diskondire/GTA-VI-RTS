@@ -628,6 +628,7 @@ do
         assert(#session.preview==4 and session.preview[1].v>session.preview[2].v)
         click(0.38,0.41) frames(105)
         assert(#r.units==4 and #requests==4)
+        assert(r.status=="Deployed 4 - kits verified 1/4",r.status)
         for i,m in alpha.composition.members do
             local u=r.units[i]
             assert(u.formation=="Wedge" and u.role==m.role and u.team==r.units[1].team)
@@ -649,6 +650,39 @@ do
         assert(not session.layout and #r.units==2 and r.units[1].role==3 and r.units[2].role==2)
         assert(r.units[1].team and r.units[1].team==r.units[2].team and r.units[1].selected)
         reset() tap(HOME)
+        local C=modules.rts_catalogue
+        local selectedSide=session.commandSide
+        use("tab3") use("army2")
+        local z=camera.z
+        motion({wheel=-120,dx=0,dy=0}) frames(3) click(0.6,0.6)
+        assert(not session.popup and not session.layout and not t.probe and camera.z==z)
+        use("army1") use("lineup1_"..(#C.templates+2))
+        use("army2") use("lineup2_21")
+        assert(has("Bravo") and has("Trail patrol (4)") and has("Kits repeat to fill each team"))
+        assert(not next(fake.actors) and not session.layout and session.commandSide==selectedSide)
+        local sequence=C.battleKits(session.catalog,1,session.kits[1])
+        local enemy=C.battleKits(session.catalog,2,session.kits[2])
+        assert(#sequence==2 and #enemy==4 and sequence[1]~=shelf[2].composition.members[1])
+        table.clear(requests)
+        use("pick6") use("deploy")
+        assert(session.layout and session.layout.n==5)
+        frames(165)
+        assert(#r.units==10 and #requests==10,r.status)
+        for i=1,10 do
+            local side=(i-1)%2+1
+            local list=if side==1 then sequence else enemy
+            local m=list[math.floor((i-1)/2)%#list+1]
+            assert(r.units[i].role==m.role and r.units[i].side==side)
+            assert(requests[i].gun==m.gun and requests[i].armor==m.armor)
+        end
+        assert(has("Clear field first") and session.kits[1]==original)
+        reset() tap(HOME)
+        tap(0x34) frames(112)
+        assert(#r.units==6 and r.units[1].role==original.role and r.units[2].role==session.kits[2].role)
+        reset() tap(HOME)
+        use("army1") use("lineup1_1") use("army2") use("lineup2_1")
+        use("tab1")
+        print("PASS module lineup selection, saved versus stock rotation, empty field guard and shortcut isolation")
         fake.loaded=nil
         R.enqueue,vise.native.resolve=enqueue,resolve
         print("PASS blocked first slot leaves remaining members together with their own assigned roles")
@@ -763,7 +797,11 @@ do
         use("build") use("draftSize5") frames(2)
         print("INFO "..n.."v"..n.." squad builder "..kit.n)
         assert(kit.n<=360 and has("SQUAD BUILDER"))
-        use("closeEdit",true) use("tab1")
+        use("closeEdit",true) use("tab3")
+        use("army2") frames(2)
+        print("INFO "..n.."v"..n.." module menu "..kit.n)
+        assert(has("River patrol (3)") and kit.n<=360)
+        tap(27) use("tab1")
         both(0x48) assert(not has("MENU"))
         use(9) assert(has("MENU"))
         frames(16)

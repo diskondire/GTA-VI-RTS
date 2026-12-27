@@ -138,10 +138,10 @@ $symbols = @('dot1','dot2','dot3','dot4','sel1','sel2','sel3','sel4','car1','car
 # Keep the section headings in the gap beside the second row of icons.
 $headings=@('CATALOGUE','TEAMS','GROUPS','MODULES','FACTION','All factions')
 $extra=@(
-    'PERSONNEL','VEHICLES','GROUP TEMPLATES','Search modules','Search vehicles',
+    'PERSONNEL','VEHICLES','Armor varies by model','Search modules','Search vehicles',
     'Search Police','Search Security','Search Mafia','Search Cartel','Search Dealer',
     'Up to 6 seats','PLACE ON:','PLACE UNIT','PLACE VAN','PLACE GROUP','HOLD','HOLDING','SPLIT','MORE',
-    ',  /  .     Switch teams','Loading destination','Ground unavailable - retry'
+    ',  /  .     Switch teams','Loading destination','Ground unavailable - retry','Kits repeat to fill each team'
 )
 $bmp=[System.Drawing.Bitmap]::new(2048,2048)
 $g=[System.Drawing.Graphics]::FromImage($bmp)

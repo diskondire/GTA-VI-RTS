@@ -534,8 +534,8 @@ return {
     ["SE"]={1129,1898,38,40},
     ["PERSONNEL"]={1172,1898,173,40},
     ["VEHICLES"]={1350,1898,137,40},
-    ["GROUP TEMPLATES"]={1492,1898,277,40},
-    ["Search modules"]={1774,1898,221,40},
+    ["Armor varies by model"]={1492,1898,318,40},
+    ["Search modules"]={1815,1898,221,40},
     ["Search vehicles"]={4,1940,213,40},
     ["Search Police"]={222,1940,187,40},
     ["Search Security"]={414,1940,215,40},
@@ -554,4 +554,5 @@ return {
     [",  /  .     Switch teams"]={630,1982,287,40},
     ["Loading destination"]={922,1982,278,40},
     ["Ground unavailable - retry"]={1205,1982,367,40},
+    ["Kits repeat to fill each team"]={1577,1982,382,40},
 }

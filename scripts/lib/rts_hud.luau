@@ -141,18 +141,30 @@ local function catalogue(g,s,r,canPlace,canStage)
         g.text(collection.name,a+110,y+125,18,white,0)
         g.icon("collapse",a+width-20,y+137,18,white,"v")
     else
-        g.text("BATTLE PRESETS",a+8,y+127,17,dim,0)
+        for side=1,2 do
+            local top=y+116+(side-1)*52
+            local id="army"..side
+            local hot=g.hit(a,top,width,43,if not s.layout then id else 0)
+            local index=c.matchup[side]
+            local title=if index==1 then I.roles[s.kits[side].role].name else Catalogue.template(c,index)[2]
+            g.box(a,top,width,43,if hot or s.popup==id then gold else border)
+            g.box(a+1,top+1,width-2,41,ink)
+            g.text(teams[side],a+12,top+11,16,marks[side],0)
+            g.text(title,a+90,top+10,17,white,0)
+            g.icon("collapse",a+width-20,top+21,18,white,"v")
+        end
     end
-    local hot=g.hit(a,y+172,width-39,40,"search")
-    g.box(a,y+172,width,40,if s.typing or hot then gold else border)
-    g.box(a+1,y+173,width-2,38,panel)
-    g.icon("lens",a+19,y+192,22,dim,"?")
+    local searchY=y+(if c.tab==3 then 222 else 172)
+    local hot=g.hit(a,searchY,width-39,40,"search")
+    g.box(a,searchY,width,40,if s.typing or hot then gold else border)
+    g.box(a+1,searchY+1,width-2,38,panel)
+    g.icon("lens",a+19,searchY+20,22,dim,"?")
     local placeholder=if c.tab==3 then "Search modules" elseif c.tab==2 then "Search groups" elseif c.vehicles and c.tab==1 then "Search vehicles"
         elseif c.collection==1 then "Search units" else "Search "..collection.name
     g.text(if #c.query==0 and not s.typing then placeholder else c.query..(if s.typing then "_" else ""),
-        a+39,y+180,if #c.query>13 then 14 else 17,if s.typing then white else dim,0)
+        a+39,searchY+8,if #c.query>13 then 14 else 17,if s.typing then white else dim,0)
     if #c.query>0 or s.typing then
-        g.text("X",a+width-19,y+180,18,if g.hit(a+width-38,y+172,38,40,"clearSearch") then gold else white)
+        g.text("X",a+width-19,searchY+8,18,if g.hit(a+width-38,searchY,38,40,"clearSearch") then gold else white)
     end
     if c.tab==1 then
         g.btn("personnel",a,y+226,width/2-3,42,"PERSONNEL",not c.vehicles,nil,16)
@@ -161,8 +173,6 @@ local function catalogue(g,s,r,canPlace,canStage)
         g.btn("presets",a,y+226,part-6,42,"PRESETS",not c.library,nil,16)
         g.btn("saved",a+part,y+226,part-6,42,"SAVED",c.library,nil,16)
         g.btn(if canPlace then "build" else 0,a+2*part,y+226,part-6,42,"BUILD",false,nil,16)
-    else
-        g.text(if canStage then "At camera centre" else "Clear field first",a+8,y+239,17,if canStage then dim else gold,0)
     end
     local rows,chosen=Catalogue.rows(c,s.kits[c.side])
     local base,foot,row,amount=y+285,y+635,50,5
@@ -214,6 +224,11 @@ local function catalogue(g,s,r,canPlace,canStage)
         g.text(chosen.gun,a+74,foot+65,if kit.armor then 15 else 17,marks[c.side],0)
         if kit.armor then g.text(kit.armor.."%",a+149,foot+65,14,dim,0) end
         g.btn(if canPlace then "kit" else 0,a+width-101,foot+49,101,39,"LOADOUT",false,nil,15)
+    elseif c.tab==3 then
+        g.text(if canStage then "At camera centre" else "Clear field first",a+74,foot+42,16,if canStage then dim else gold,0)
+        if c.matchup[1]~=1 or c.matchup[2]~=1 then
+            g.text("Kits repeat to fill each team",a+74,foot+69,15,dim,0)
+        end
     else
         g.text(chosen.detail,a+74,foot+48,if #chosen.detail>22 then 14 else 17,dim,0)
     end
@@ -568,7 +583,7 @@ end
 local function popup(g,s,which,x,y,w,items)
     if s.popup~=which then return end
     local h=8+#items*41
-    local top=if which=="collection" then y else y-h
+    local top=if which=="collection" or which=="army1" or which=="army2" then y else y-h
     g.hit(0,0,g.w,g.h,"dismiss")
     g.card(x,top,w,h)
     for i,item in items do
@@ -773,7 +788,10 @@ function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
         else
             menus(g,s,r,canStage)
             orders(g,s,r,q,t,totals)
-            if s.popup=="collection" and s.drawer then
+            if s.drawer and (s.popup=="army1" or s.popup=="army2") then
+                local side=if s.popup=="army1" then 1 else 2
+                popup(g,s,s.popup,g.w-g.drawerW+2,175+(side-1)*52,g.drawerW-28,Catalogue.lineups(s.catalog,side))
+            elseif s.popup=="collection" and s.drawer then
                 local choices={}
                 for i,group in Catalogue.collections do
                     table.insert(choices,{"collection"..i,group.name,s.catalog.collection==i})

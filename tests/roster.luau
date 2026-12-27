@@ -229,7 +229,7 @@ do
     plan=group(2,{{role=1,gun=3},{role=1,gun=1,armor=0}})
     send() send() step(7)
     made=observed()
-    assert(#made==2 and not made[2].armor and logs[#logs]:find("kits 0/2 complete n/a"))
+    assert(#made==2 and not made[2].armor and plan.verifiedKits==0 and logs[#logs]:find("kits 0/2 complete n/a"))
     R.reset(r) step(2) empty()
     print("PASS failed rifle and unverified zero armor requests cannot count as completed kits")
 

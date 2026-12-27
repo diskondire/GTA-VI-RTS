@@ -249,6 +249,7 @@ local function builder(g,e)
     end
     grid("APPEARANCE",72,I.roles,3,"Role",m.role)
     grid("PRIMARY",311,L.guns,3,"Gun",m.gun)
+    g.text("Armor varies by model",x+w-22,y+452,15,dim,2)
     grid("BODY ARMOR",452,{"STOCK","0%","25%","50%","75%","100%"},6,"Armor",if m.armor==nil then 1 else m.armor/25+2)
     grid("FORMATION",540,formations,4,"Shape",table.find(formations,d.formation))
     g.box(left,y+624,w-44,1,heading)
