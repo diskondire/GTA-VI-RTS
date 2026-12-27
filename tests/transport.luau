@@ -172,6 +172,38 @@ R.reset(r) step(10) empty()
 print("PASS driving detour brakes early and waits for a stopped vehicle before unloading")
 
 local B=require("rts_battle")
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,16,15)
+    for _,rate in {0/0,-1,1} do
+        body.speed=rate
+        assert(not M.board(r,van,{a,b},R.note) and not a.ride and not b.ride)
+    end
+    body.speed=0
+    a.holding,b.holding=true,true
+    assert(M.board(r,van,{a,b},R.note))
+    assert(not a.holding and not b.holding)
+    enter(a,van) step(4)
+    local dispatched=fake.drives
+    M.drive(r,van,goal,R.note)
+    body.seats[0]=foreign
+    step(270)
+    assert(not b.ride and not actor(b.handle).boarding and not van.pending and fake.drives==dispatched)
+    assert(body.seats[0]==foreign and not M.drive(r,van,goal,R.note))
+    assert(B.point(r,origin,{x=17,y=12,z=5,squad={b}})==1)
+    body.seats[0]=nil
+    local capacity=van.capacity
+    body.capacity=2
+    assert(not M.drive(r,van,goal,R.note) and van.capacity==capacity)
+    body.capacity=nil
+    fake.busySeat=6
+    assert(not M.drive(r,van,goal,R.note) and fake.drives==dispatched)
+    fake.busySeat=nil
+    M.unload(r,van,R.note) leave(a) step(4)
+    R.reset(r) step(10) empty()
+    print("PASS foreign occupant of a reserved shuttle seat, capacity drift and unverified rear seats block driving")
+end
+
 v,car=create(3)
 driver=soldier(1,15,18)
 local passenger=soldier(1,16,15)
@@ -295,6 +327,7 @@ do
     foot.owned=false refuse() foot.owned=true
     foot.seated=true refuse() foot.seated=false
     foot.inside=h refuse() foot.inside=nil
+    foot.entering=true refuse() foot.entering=false
     r.fighting=true refuse() r.fighting=false
     for _,query in {"MISC::_GET_ENTITY_FROM_ITEM","ENTITY::_GET_ENTITIES_NEAR_POINT",
         "VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING","VEHICLE::_IS_VEHICLE_TREATED_AS_MISSION",
@@ -341,8 +374,10 @@ do
     leave(p) leave(d) step(5)
     assert(not d.ride and not p.ride and #r.vehicles==0 and not borrowed.ready)
     assert(not M.drive(r,borrowed,goal,R.note))
+    assert(B.point(r,origin,{x=17,y=12,z=5,squad={d,p}})==2)
+    assert(actor(d.handle).order=="move" and actor(p.handle).order=="move" and fake.drives==orders+1)
     R.reset(r) step(8) cleared(street)
-    print("PASS borrowed car driver and seat checks, queued route, measured unload and no vehicle writes")
+    print("PASS parked car driver and seat checks, queued route, measured unload and fresh foot orders")
 
     d=soldier(1,15,18)
     street=parked()
@@ -354,6 +389,21 @@ do
     borrowed=assert(M.borrow(r,{d},spawn,R.note))
     street.mission=true step(5)
     assert(not d.ride and not actor(d.handle).boarding and #r.vehicles==0 and street.mission)
+    street.mission=false
+    borrowed=assert(M.borrow(r,{d},spawn,R.note))
+    enter(d,borrowed) step(5)
+    street.mission=true
+    step(5)
+    assert(d.ride and not borrowed.ready and not actor(d.handle).leaving)
+    street.seats[-1]=nil
+    actor(d.handle).seated=false
+    step(6)
+    assert(d.ride,"one negative occupancy read lost a rider with an active vehicle handle")
+    actor(d.handle).inside,actor(d.handle).seat=nil,nil
+    step(6)
+    assert(not d.ride and #r.vehicles==0 and street.mission)
+    assert(B.point(r,origin,{x=17,y=12,z=5,squad={d}})==1)
+    print("PASS lost borrowed car retains the rider until confirmed on foot, then releases orders without reset")
     street.mission=false
     borrowed=assert(M.borrow(r,{d},spawn,R.note))
     R.reset(r) step(8) cleared(street)
@@ -425,6 +475,23 @@ do
     assert(not passer.owned and not passer.mission and street.lock==2)
     print("PASS explicit hijack filters, exact ray vehicle, occupied driver seat, passenger hold and deferred route")
 
+    do
+        d.holding,p.holding=true,true
+        borrowed=assert(M.borrow(r,crew,point,R.note))
+        assert(not d.holding and not p.holding)
+        local enters=fake.enters
+        enter(d,borrowed)
+        actor(d.handle).owned=false
+        step(5)
+        assert(p.ride.waiting and fake.enters==enters and not actor(p.handle).boarding)
+        actor(d.handle).owned=true
+        step(5)
+        assert(fake.enters==enters+1 and not p.ride.waiting)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) step(5)
+        print("PASS passenger dispatch waits for verified driver ownership even after a matching seat observation")
+    end
+
     borrowed=assert(M.borrow(r,crew,point,R.note))
     enter(d,borrowed) step(4)
     M.drive(r,borrowed,goal,R.note)
@@ -450,6 +517,21 @@ do
     leave(d) step(5)
     street.seats[1]=nil
     print("PASS a real foreign passenger cancels the pending drive and releases our driver")
+
+    borrowed=assert(M.borrow(r,crew,point,R.note))
+    enter(d,borrowed) step(5)
+    enter(p,borrowed) step(5)
+    assert(M.drive(r,borrowed,goal,R.note))
+    local stops=actor(d.handle).driverStops
+    street.speed,street.seats[1]=2,foreign
+    step(25)
+    assert(borrowed.unload and not borrowed.trip and not borrowed.pending)
+    assert(actor(d.handle).driverStops==stops and not actor(d.handle).leaving)
+    street.speed=0 step(5)
+    leave(d) leave(p) step(5)
+    assert(street.seats[1]==foreign)
+    street.seats[1]=nil
+    print("PASS moving car with unrelated occupant receives no brake task, owned riders exit once stopped")
 
     local observed=d.pos
     street.lock=7
@@ -497,6 +579,26 @@ do
     leave(d) leave(p) step(5)
     p.pos=close
     print("PASS a distant passenger walks up before entering, keeping the drive queued through seat confirmation")
+
+    do
+        for _,lost in {"missing","dead"} do
+            local reserve=soldier(1,10,13)
+            borrowed=assert(M.borrow(r,{d,reserve},point,R.note))
+            M.drive(r,borrowed,goal,R.note)
+            enter(d,borrowed) step(6)
+            assert(reserve.ride.waiting and reserve.ride.walkUntil and borrowed.pending)
+            local drives,enters=fake.drives,fake.enters
+            if lost=="missing" then fake.actors[reserve.handle]=nil
+            else actor(reserve.handle).hp=0 end
+            step(5)
+            assert(not reserve.ride and not borrowed.pending and not borrowed.trip and borrowed.crew==1)
+            assert((lost~="missing" or reserve.gone) and table.find(r.units,reserve))
+            assert(d.ride.phase=="aboard" and fake.drives==drives and fake.enters==enters)
+            M.unload(r,borrowed,R.note) step(4)
+            leave(d) step(5)
+        end
+        print("PASS missing and dead passengers awaiting dispatch cancel the route without losing their cleanup records")
+    end
 
     street.warpSeat=0
     borrowed=assert(M.borrow(r,crew,point,R.note))
@@ -555,6 +657,37 @@ do
         leave(d) leave(p) step(5)
         print("PASS grouped passenger misses two doors, splits off selectable on foot and confirmed crew drives once")
 
+        team=B.group(r,false,group)
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        M.drive(r,borrowed,goal,R.note)
+        enter(d,borrowed) step(5)
+        enter(p,borrowed) step(5)
+        actor(rear.handle).entering=true
+        step(270)
+        assert(rear.ride and rear.team==team and borrowed.pending and not borrowed.trip)
+        actor(rear.handle).entering=false
+        enter(rear,borrowed) step(5)
+        assert(borrowed.trip and borrowed.aboard==3 and rear.team==team)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) leave(p) leave(rear) step(5)
+        assert(B.point(r,origin,{x=17,y=12,z=5,squad=group})==3)
+        print("PASS passenger still climbing in at timeout retains reservation, joins route and obeys next foot order")
+
+        borrowed=assert(M.borrow(r,group,point,R.note))
+        M.drive(r,borrowed,goal,R.note)
+        enter(d,borrowed) step(5)
+        enter(p,borrowed) step(5)
+        street.seats[0]=nil
+        local rider=actor(p.handle)
+        rider.seated,rider.inside,rider.seat=false,nil,nil
+        enter(rear,borrowed) step(5)
+        assert(not p.ride and not borrowed.pending and not borrowed.trip and borrowed.crew==2)
+        assert(p.team==team and not rider.leaving)
+        M.unload(r,borrowed,R.note) step(4)
+        leave(d) leave(rear) step(5)
+        print("PASS unexpected exit of a previously confirmed passenger cancels the queued drive")
+
+        prior=fake.drives
         fake.totalSeats=2
         team=B.group(r,false,group)
         B.roster(r,team)
@@ -568,7 +701,7 @@ do
         assert(not rear.team and not rear.selected and not rear.ride and d.team==team and p.team==team)
         assert(borrowed.pending and not borrowed.trip)
         enter(p,borrowed) step(5)
-        assert(borrowed.trip and fake.drives==prior+2)
+        assert(borrowed.trip and fake.drives==prior+1)
         M.unload(r,borrowed,R.note) step(4)
         leave(d) leave(p) step(5)
 
@@ -600,10 +733,23 @@ do
     assert(#r.vehicles==0 and not d.ride and not p.ride)
     passer.mission=false
     borrowed=assert(M.borrow(r,crew,point,R.note))
-    R.reset(r) step(10)
-    assert(street.seats[-1]==foreign and not passer.mission and not passer.owned)
+    M.drive(r,borrowed,goal,R.note)
+    actor(d.handle).entering=true
+    M.unload(r,borrowed,R.note) step(4)
+    assert(not borrowed.pending and d.ride and not p.ride and street.seats[-1]==foreign)
+    fake.pending=true
+    R.enqueue(r,1,{x=10,y=10,z=5}) step(5)
+    assert(next(fake.requests))
+    R.reset(r) step(5)
+    assert(r.cleaning and d.ride and fake.actors[d.handle] and next(fake.requests))
+    fake.pending=false
+    step(6)
+    assert(r.cleaning and d.ride and not next(fake.requests))
+    actor(d.handle).entering=false
+    step(10)
+    assert(street.seats[-1]==foreign and not passer.mission and not passer.owned and not borrowed.trip)
     fake.actors[foreign]=nil
     cleared(street)
     fake.streetQuery,fake.ground=nil,nil
-    print("PASS interrupt a takeover on acceleration, mission change or reset without touching car or driver")
+    print("PASS cancel takeover on acceleration, mission change or reset, drain late spawn during entry without touching bystanders")
 end

@@ -44,6 +44,7 @@ do
     local clear=actorNatives["TASK::CLEAR_PED_TASKS_IMMEDIATELY"]
     actorNatives["TASK::CLEAR_PED_TASKS_IMMEDIATELY"]=function(sig,h,...)
         local a=actor(h)
+        guard(not a.entering)
         if a.inside then guard(not actor(a.inside).street) end
         a.boarding=nil
         return clear(sig,h,...)
@@ -63,6 +64,7 @@ do
     local delete=actorNatives["ENTITY::DELETE_ENTITY"]
     actorNatives["ENTITY::DELETE_ENTITY"]=function(sig,b)
         local a=actor(buffer.tostring(b))
+        guard(not a.entering)
         if a.vehicle then guard(not next(a.seats) and not a.street) end
         return delete(sig,b)
     end
@@ -156,7 +158,7 @@ do
                 guard(v.lock==1 and v.free and v.parked and not v.engine and v.speed<0.1)
             end
         end
-        guard(not a.vehicle and not a.seated and seat>=-1 and seat<=4)
+        guard(not a.vehicle and not a.seated and not a.entering and not a.inside and seat>=-1 and seat<=4)
         guard(not v.seats[seat] or (v.takeover and seat==-1 and not actor(v.seats[seat]).mission))
         guard(seat~=fake.busySeat and seat~=v.warpSeat)
         a.boarding={handle=h,seat=seat}
