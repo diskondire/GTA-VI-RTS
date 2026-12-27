@@ -568,7 +568,7 @@ local function firstFire(r,u,shot)
     end
 end
 
--- Only replace a repeatedly dropped mobile pursuit. Keep the exact contact
+-- Only replace a stalled, dropped mobile pursuit. Keep the exact contact
 -- and ammo sample during navigation. Ordinary orders discard the fire record,
 -- so there is no independent route or target to resume after cancellation.
 local function approach(r,u,sight)
@@ -602,7 +602,12 @@ local function approach(r,u,sight)
             u.checkCombat=r.now+0.45
             return true
         end
-    elseif (u.retries or 0)<1 or r.now-f.progress<5 then return false end
+    elseif (u.retries or 0)<1 then
+        -- A first native task can run its full 12 s without closing or
+        -- firing. Avoid a second idle cycle only after ten quiet seconds
+        -- on this contact, counted from the latest sign of activity.
+        if r.now-math.max(f.progress,f.last or f.start)<10 then return false end
+    elseif r.now-f.progress<5 then return false end
     if distance<=start or (f.steps or 0)>=3 or math.abs(u.pos.z-v.pos.z)>8 then return false end
     local h=u.handle
     if call("PED::IS_PED_ON_FOOT","h->b",h)~=true

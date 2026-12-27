@@ -1319,6 +1319,50 @@ do
         clear()
         print("PASS dropped 90 m pursuits recover on both sides and retain first shot, ammo, HP, range and retries")
 
+        -- The native task can report active for a full 12 s and only
+        -- drop on the next review. A brief drop still gets a retry first.
+        for _,case in {"quiet","short","shot","ammo","closure","occupied"} do
+            u,v,a,b=pair(false)
+            local f=u.fire
+            moves=fake.moves
+            step(64)
+            if case=="shot" then a.firing=true
+            elseif case=="ammo" then a.ammo-=1
+            elseif case=="closure" then a.x+=3 end
+            step(4)
+            a.firing=false
+            step(if case=="short" then 4 else 50)
+            assert(u.retries==0 and a.order=="attack" and fake.moves==moves and not f.approach)
+            if case=="occupied" then fake.occupied=2 end
+            a.order="dropped"
+            step(23)
+            fake.occupied=nil
+            if case=="quiet" then
+                assert(f.approach and f.approach.start-f.start>=10 and f.approach.start-f.start<15)
+                assert(u.fire==f and u.retries==0 and a.order=="move" and fake.moves==moves+1)
+            else
+                assert(u.retries==1 and a.order=="attack" and fake.moves==moves and not f.approach,case)
+                if case=="shot" or case=="ammo" then assert(f.first==case and r.now-f.last<10) end
+                if case=="closure" then assert(r.now-f.progress<10) end
+                if case=="occupied" then assert(f.steps==1) end
+            end
+            clear()
+        end
+        u,v,a,b=pair(false)
+        step(118)
+        local original=u.fire
+        R.enqueue(r,2,{x=16,y=23,z=5}) step(10)
+        local nextTarget=assert(r.units[3])
+        local c=actor(nextTarget.handle)
+        c.x,nextTarget.pos.x,c.hidden,nextTarget.holding=b.x,b.x,true,true
+        b.hp=0 step(4)
+        assert(u.target==nextTarget and u.fire~=original and u.fire.start-original.start>10)
+        moves=fake.moves
+        dropped(a,nil,42)
+        assert(u.retries==1 and fake.moves==moves and not u.fire.approach)
+        clear()
+        print("PASS first drop after ten quiet seconds, shorter drops, recent fire, closure, hazards and fresh targets")
+
         u,v,a,b=pair(false)
         dropped(a,nil,78)
         assert(u.fire.approach and v.holding and b.order=="hold")
