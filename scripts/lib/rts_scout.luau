@@ -1,5 +1,5 @@
--- Move streaming focus with the empty editor. Once deployed, keep the focus
--- stationary until every owned entity has been removed. Never move the player.
+-- Keep streaming focus near the editor, including while units are deployed.
+-- The player remains at the actual gameplay position.
 local Scout={}
 -- Only camera destinations. Always resample streamed terrain even at a site
 -- that has worked before. Pins live in this F2 session and never touch GPS.
@@ -10,7 +10,7 @@ Scout.sites={
     {name="MEADOW",x=-1948.56,y=1493.6,z=5.7},
 }
 function Scout.pin(s)
-    local p=if s.scout then s.collision else s
+    local p=if s.scout then s.collision else {x=s.x+s.east,y=s.y+s.north,z=s.focusZ or s.z}
     if not p or (s.scout and (p.x-s.x-s.east)^2+(p.y-s.y-s.north)^2>0.5^2) then
         return "Wait for loaded ground"
     end
@@ -26,6 +26,7 @@ end
 
 local function launch(s,x,y)
     s.scout=true
+    s.streamX,s.groundTarget,s.mapWarning=nil,nil,nil
     s.lastX,s.lastY,s.since,s.lastGround=nil,nil,nil,nil
     s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
     s.east,s.north=x-s.x,y-s.y
@@ -47,7 +48,7 @@ function Scout.start(s,waypoint,site)
     end
     if not free() then return "Streaming busy" end
     if not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false then return "Focus already in use" end
-    if x < -10156 or x > 4712 or y < -8574 or y > 10742 then return "Outside map" end
+    if not (math.abs(x)<100000 and math.abs(y)<100000) then return "Invalid coordinates" end
     launch(s,x,y)
     if site then s.focusZ=site.z elseif waypoint then s.focusZ=65 end
     log(string.format("Search %.1f %.1f",x,y))
@@ -63,11 +64,22 @@ function Scout.release(s)
     return true
 end
 
+-- Site shortcuts and N only change the view. An actual editor command
+-- can leave the survey view in place without a separate confirmation.
+function Scout.resume(s)
+    if not s.scout then return end
+    s.scout,s.lastX,s.collision=nil,nil,nil
+    s.streamX,s.streamY,s.streamAt=nil,nil,0
+    s.autoGround,s.mapMoved=true,true
+end
+
 function Scout.home(s)
     if not s.origin then return end
     assert(Scout.release(s),"Streaming focus pending")
     s.x,s.y,s.z=s.origin.x,s.origin.y,s.origin.z
     s.origin,s.scout,s.mapMoved,s.collision,s.remote=nil,nil,nil,nil,nil
+    s.focusZ,s.autoGround,s.streamStart=nil,nil,nil
+    s.streamX,s.streamY,s.groundTarget,s.mapWarning,s.streamAt=nil,nil,nil,nil,nil
 end
 
 local function ground(x,y)
@@ -85,6 +97,55 @@ local function submerged(x,y,h)
     local water=buffer.create(16)
     return call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",x,y,math.max(0,h+0.9)+40,water)
         and buffer.readf32(water,0)>=h-0.05
+end
+
+-- WASD needs no mode switch. Request collision only while travelling or
+-- waiting for the new cell. Idle fields do not poll streaming every frame.
+function Scout.track(s,dt)
+    if s.scout then return end
+    if s.groundTarget and not s.tracking then
+        local z=s.focusZ or s.z
+        local delta=s.groundTarget-z
+        s.focusZ=z+delta*(1-math.exp(-9*dt))
+        if math.abs(delta)<0.04 then s.focusZ,s.groundTarget=s.groundTarget,nil end
+        s.mapMoved=true
+    end
+    if s.age<(s.streamAt or 0) then return end
+    if not s.ownsFocus and s.east^2+s.north^2<22^2 then
+        s.mapWarning=nil
+        return
+    end
+    local x,y=s.x+s.east,s.y+s.north
+    if not (math.abs(x)<100000 and math.abs(y)<100000) then s.mapWarning="NO WORLD DATA" return end
+    local moved=not s.streamX or (s.streamX-x)^2+(s.streamY-y)^2>=2^2
+    if not moved and not s.mapWarning then return end
+    s.streamAt=s.age+0.12
+    if not free() or (not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false) then
+        s.streamAt,s.mapWarning=s.age+0.5,"STREAMING BUSY"
+        return
+    end
+    if moved then s.streamStart=s.age end
+    local z=s.focusZ or s.z
+    local wait=s.age-(s.streamStart or s.age)
+    if wait>1.5 and s.mapWarning=="LOADING TERRAIN" then
+        z=({10,80,250})[1+math.floor(wait/1.5)%3]
+    end
+    s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
+    if not s.ownsFocus then log("Free travel") end
+    s.ownsFocus=true
+    s.streamX,s.streamY=x,y
+    call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",x,y,z,0,0,0)
+    call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
+    local height=ground(x,y)
+    if height and call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,height+0.9) then
+        s.mapWarning=nil
+        -- Keep the commanded height over changing terrain. Explicit focus
+        -- on a selected actor or an interior has its own vertical reference.
+        if s.autoGround and not s.tracking then s.groundTarget=height+0.9 end
+    else
+        s.mapWarning="LOADING TERRAIN"
+        if wait>2 then s.streamAt=s.age+0.45 end
+    end
 end
 
 function Scout.update(s)
@@ -128,7 +189,7 @@ function Scout.update(s)
                 log(string.format("Ground %.2f %.2f %.2f after %.2fs",x,y,h,s.age-start))
             end
             s.collision={x=x,y=y,z=h+0.9}
-            s.mapMessage="READY    N  SET FIELD"
+            s.mapMessage="GROUND READY"
             s.nextFocus=s.age+0.45
             return
         end
@@ -149,6 +210,7 @@ function Scout.anchor(s)
     s.east,s.north,s.height,s.focusZ=0,0,34,nil
     s.pitch,s.yaw,s.scroll,s.mapMoved=math.rad(-72),0,0,true
     s.scout,s.remote,s.lastX=nil,true,nil
+    s.streamX,s.streamY,s.streamAt,s.mapWarning=p.x,p.y,0,nil
     call("STREAMING::SET_FOCUS_POS_AND_VEL","v3,v3->",p.x,p.y,p.z,0,0,0)
     log(string.format("Field %.2f %.2f %.2f distance %.0f m",p.x,p.y,p.z,
         math.sqrt((p.x-s.origin.x)^2+(p.y-s.origin.y)^2)))

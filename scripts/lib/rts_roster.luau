@@ -151,7 +151,7 @@ local function advance(r,origin,j)
             return
         end
         if not j.vehicle and not r.groups[1] then I.register(r.groups) end
-        r.center={x=origin.x,y=origin.y}
+        r.center={x=origin.x,y=origin.y,z=origin.z}
         local id
         if j.vehicle then
             id=call("VISE::_CREATE_VEHICLE_TRACKED","u64,v3,f32->u32",j.model,p.x,p.y,p.z,p.heading)

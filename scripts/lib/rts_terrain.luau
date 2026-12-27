@@ -1,7 +1,7 @@
 -- Experiment 02. All projection and collision work runs on the script tick.
 local Terrain = {}
 local call = vise.native.call
-local RANGE, TIMEOUT = 240, 1.5
+local RANGE, TIMEOUT = 800, 1.5
 local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
 end

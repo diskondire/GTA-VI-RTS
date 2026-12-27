@@ -20,7 +20,7 @@ marked()
 assert(camera.z==39 and rows[1]:find("34m"), "viewport height overwrote camera altitude")
 assert(world.marker.x < w/2-1, "marker lagged the first pan frame")
 for i=1,25 do frame(0.1) end
-assert(camera.x==55, "camera did not reach pan boundary")
+assert(camera.x>60 and fake.focus, "camera did not cross the former pan boundary")
 keys[0x44]=false
 rejected("Offscreen")
 tap(HOME) marked()

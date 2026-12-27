@@ -90,8 +90,12 @@ local driven=fake.drives
 for i=2,6 do enter(squad[i],v) end
 step(4)
 M.drive(r,v,goal,R.note)
-assert(fake.drives==driven,"driver reservation treated as occupied")
+assert(fake.drives==driven and v.pending,"driver reservation treated as occupied")
+-- A stranger entering during the last boarding animation must invalidate
+-- both a previously queued command and subsequent explicit commands.
+car.seats[6]=string.rep("F",16)
 enter(squad[1],v) step(5)
+assert(not v.pending and fake.drives==driven,"queued order ignored a foreign occupant")
 for i,u in squad do assert(u.ride.phase=="aboard" and car.seats[i-2]==u.handle) end
 assert(v.aboard==6)
 car.seats[6]=string.rep("F",16)
@@ -154,5 +158,38 @@ car.speed=0 step(5)
 leave(driver) step(6)
 assert(not driver.ride and not v.unload and not v.trip)
 R.reset(r) step(10) empty()
-fake.ground=nil
 print("PASS driving detour brakes early and waits for a stopped vehicle before unloading")
+
+local B=require("rts_battle")
+v,car=create(3)
+driver=soldier(1,15,18)
+local passenger=soldier(1,16,15)
+M.board(r,v,{driver,passenger},R.note)
+M.project(v,function(p) return 0.5+(p.x-21)*0.02,0.5-(p.y-20)*0.02 end)
+local evt={u=0.4,v=0.4,x0=0.6,y0=0.6,w=1920,h=1080,screen={},vehicles={v.box},drag=true}
+assert(B.select(r,evt)==v and #B.squad(r)==2 and M.selected(v))
+local long={x=132.5,y=20,z=5,squad=B.squad(r)}
+B.point(r,origin,long)
+assert(not v.pending and not v.trip,"accepted a distant order without streamed terrain")
+fake.loaded=true
+B.point(r,origin,long)
+assert(v.pending and not v.trip)
+local deliveries=fake.drives
+enter(driver,v) step(5) assert(fake.drives==deliveries)
+enter(passenger,v) step(5)
+assert(v.trip and not v.pending and fake.drives==deliveries+1 and car.goal.x==132.5)
+-- A moving van can cross the former radius, and slow long drives can
+-- exceed the former fixed time limit while making progress.
+for i=1,28 do car.x+=3.7 step(10) end
+assert(v.trip and not v.unload)
+car.x=132.4 step(5) assert(car.braking and not v.trip)
+evt.drag=false evt.u,evt.v=0.5,0.548
+assert(B.select(r,evt)==v and #B.squad(r)==2,"missed a click on the van body")
+B.roster(r,nil)
+assert(#B.squad(r)==0 and not M.selected(v))
+B.roster(r,v) assert(#B.squad(r)==2 and M.selected(v))
+M.unload(r,v,R.note) step(6)
+leave(driver) leave(passenger) step(5)
+R.reset(r) step(10) empty()
+fake.ground,fake.loaded=nil,nil
+print("PASS loaded van selection, reserved crew, queued drive and distant orders")

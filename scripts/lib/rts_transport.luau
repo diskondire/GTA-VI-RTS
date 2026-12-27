@@ -54,7 +54,7 @@ local function manifest(v,expectEmpty)
 end
 
 function Motor.position(s,p)
-    if I.distance2(s,p)>40^2 or math.abs(p.z-s.z)>6 then return nil,"Outside field" end
+    if not I.loaded(s,p) then return nil,"Terrain still loading" end
     local q,why=I.ground(p)
     if not q then return nil,why end
     if I.distance2(s.origin or s,q)<5^2 then return nil,"Too close to player" end
@@ -79,8 +79,52 @@ function Motor.prepare(v,p)
     call("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY","h,b,i32,b->b",h,true,0,true)
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert((x-p.x)^2+(y-p.y)^2<2^2 and math.abs(z-p.z)<2,"Van moved while placing")
-    v.pos,v.ready={x=x,y=y,z=z},true
+    v.pos,v.ready,v.heading={x=x,y=y,z=z},true,p.heading
+    v.transport,v.dirty=true,true
     log(string.format("Van #%d at %.1f %.1f %.1f passenger slots %d",v.id,x,y,z,v.capacity))
+end
+
+-- A shuttle is selectable by its projected body as well as its badge.
+-- Save the last presented rectangle for press / release hit testing.
+function Motor.project(v,project)
+    local p=v.pos
+    local x,y=project({x=p.x,y=p.y,z=p.z+0.95})
+    v.u,v.v,v.box=x,y,nil
+    if not x then return end
+    local h=v.heading or 0
+    local a,b=math.cos(h),math.sin(h)
+    local box={vehicle=v,x=x,y=y,l=x,t=y,r=x,b=y}
+    for _,offset in {{0,2.6},{0,-2.6},{1.1,0},{-1.1,0}} do
+        local u,w=project({x=p.x+offset[1]*a-offset[2]*b,y=p.y+offset[1]*b+offset[2]*a,z=p.z+0.45})
+        if u then
+            box.l,box.r=math.min(box.l,u),math.max(box.r,u)
+            box.t,box.b=math.min(box.t,w),math.max(box.b,w)
+        end
+    end
+    v.box=box
+end
+
+function Motor.hit(event)
+    if event.drag then return end
+    local match,best=nil,math.huge
+    for _,box in event.vehicles or {} do
+        local v=box.vehicle
+        local d=((box.x-event.u)*event.w)^2+((box.y-event.v)*event.h)^2
+        local pad=event.h*0.009
+        local body=event.u>=box.l-pad/event.w and event.u<=box.r+pad/event.w
+            and event.v>=box.t-pad/event.h and event.v<=box.b+pad/event.h
+        if v.ready and not v.gone and d<best and (body or d<=(0.03*event.h)^2) then
+            match,best=v,d
+        end
+    end
+    return match
+end
+
+function Motor.selected(v)
+    if not v.ready or v.gone then return false end
+    if v.selected then return true end
+    for _,u in v.seats do if u.selected then return true end end
+    return false
 end
 
 local function speed(v)
@@ -109,30 +153,47 @@ function Motor.board(r,v,squad,note)
         end
     end
     note(r,if count>0 then string.format("Boarding %d / %d",count,#squad) else "Select same-side infantry")
+    return count>0
 end
 
 function Motor.drive(r,v,p,note)
     local driver=v.seats[-1]
-    if r.fighting or not driver or not driver.ride or driver.ride.phase~="aboard" or v.unload
-        or not seated(driver.ride,driver) or not I.live(driver) or not manifest(v,false) then
-        note(r,"Wait for driver")
+    v.pending=nil
+    if r.cleaning or r.fighting or not v.ready or v.gone or v.unload or not owner(v,false) then
+        note(r,"Transport unavailable")
         return
     end
+    if not driver or not driver.ride then note(r,"Board a driver first") return end
+    if not I.loaded(r.center,p) then note(r,"Terrain still loading") return end
+    -- A destination entered while the doors are still open must survive
+    -- boarding. Recheck the entire manifest and ground before dispatch.
+    for _,u in v.seats do
+        if u.ride and u.ride.phase=="boarding" then
+            v.pending={x=p.x,y=p.y,z=p.z,untilTime=r.now+27}
+            note(r,"Drive queued for van #"..v.id)
+            return
+        end
+    end
+    if driver.ride.phase~="aboard" or not seated(driver.ride,driver) or not I.live(driver)
+        or not manifest(v,false) then note(r,"Check driver and seats") return end
     for index,u in v.seats do
         if not u.ride or u.ride.phase~="aboard" or seat(v,index)~=u.handle then note(r,"Wait for boarding") return end
     end
-    if not r.center or I.distance2(p,r.center)>39^2 then note(r,"Outside driving area") return end
     local dest=I.ground(p)
     if not dest or I.near(dest,1,2.5) or I.near(dest,2,3.5) then note(r,"Choose clear road") return end
+    local length=math.sqrt(I.distance2(v.pos,dest))
+    if length<4.5 then note(r,"Choose a point farther ahead") return end
     call("VEHICLE::SET_VEHICLE_ENGINE_ON","h,b,b,b->",v.handle,true,true,false)
     -- These are local manoeuvres. Avoid a long road-network detour
     -- through an adjacent block when the unit is already in the car park.
     call("TASK::TASK_VEHICLE_DRIVE_TO_COORD","h,h,v3,f32,i32,u64,i32,f32,f32->",
-        driver.handle,v.handle,dest.x,dest.y,dest.z,5.0,0,v.model,0x00104083,2.5,80.0)
+        driver.handle,v.handle,dest.x,dest.y,dest.z,if length>60 then 10 else 5,0,v.model,
+        0x00104083,2.5,if length>60 then 12 else 80)
     v.brake=nil
-    v.trip={start=r.now,goal=dest,from=v.pos,best=math.sqrt(I.distance2(v.pos,dest))}
+    v.trip={start=r.now,goal=dest,from=v.pos,best=length,length=length,progress=r.now,remaining=length}
     log(string.format("Driving #%d to %.1f %.1f %.1f",v.id,dest.x,dest.y,dest.z))
-    note(r,"Drive #"..v.id)
+    note(r,string.format("Driving #%d  %.0f m",v.id,length))
+    return true
 end
 
 local function brake(v)
@@ -175,7 +236,7 @@ local function step(r,v,note)
     end
     if not next(v.seats) then
         if v.unload and not r.cleaning then note(r,"Unloaded #"..v.id) end
-        v.unload,v.trip,v.brake=nil,nil,nil
+        v.unload,v.trip,v.brake,v.pending,v.selected=nil,nil,nil,nil,nil
     elseif n>0 and not v.unload and n~=v.aboard and not r.cleaning then
         note(r,string.format("Aboard %d    RMB drive    U exit",n))
     end
@@ -184,7 +245,7 @@ end
 
 function Motor.unload(r,v,note)
     if not v or not next(v.seats) or not owner(v,false) then return end
-    v.trip,v.unload=nil,true
+    v.trip,v.pending,v.unload=nil,nil,true
     note(r,"Disembarking")
     step(r,v,note)
 end
@@ -200,15 +261,30 @@ function Motor.tick(r,s,note)
             continue
         end
         local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",v.handle,true)
+        if not v.pos or (v.pos.x-x)^2+(v.pos.y-y)^2+(v.pos.z-z)^2>0.015^2 or v.trip then
+            v.heading=call("ENTITY::GET_ENTITY_HEADING","h->f32",v.handle)
+            v.dirty=true
+        end
         v.pos={x=x,y=y,z=z}
-        v.dirty=true
         if next(v.seats) then step(r,v,note) end
+        local pending=v.pending
+        if pending then
+            local waiting=false
+            for _,u in v.seats do
+                if u.ride and u.ride.phase=="boarding" then waiting=true break end
+            end
+            if r.now>pending.untilTime then
+                v.pending=nil
+                note(r,"Boarding timed out")
+            elseif not waiting then Motor.drive(r,v,pending,note) end
+        end
         local trip=v.trip
         if trip then
             local dist=I.distance2(v.pos,trip.goal)
-            trip.best=math.min(trip.best,math.sqrt(dist))
-            local detour=math.sqrt(dist)>trip.best+6 or I.distance2(s,v.pos)>40^2
-            if dist<4.5^2 or detour or r.now-trip.start>24 then
+            trip.remaining=math.sqrt(dist)
+            if trip.remaining<trip.best-0.8 then trip.best,trip.progress=trip.remaining,r.now end
+            local detour=trip.remaining>trip.best+math.max(6,trip.length*0.65)
+            if dist<4.5^2 or detour or r.now-trip.progress>24 then
                 if manifest(v,false) then brake(v) end
                 local moved=math.sqrt(I.distance2(v.pos,trip.from))
                 local arrived=dist<4.5^2 and moved>1
@@ -233,7 +309,7 @@ function Motor.drain(r,v)
     end
     if next(v.seats) then
         v.unload=true
-        v.trip=nil
+        v.trip,v.pending=nil,nil
         v.drainStart=v.drainStart or r.now
         step(r,v,function() end)
         if next(v.seats) then return false,r.now-v.drainStart<16 end

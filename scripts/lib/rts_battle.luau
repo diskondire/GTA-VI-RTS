@@ -31,30 +31,58 @@ function Battle.hit(screen,u,v,w,h)
     return hit
 end
 
-function Battle.select(r,event)
-    for _,u in r.units do u.selected=false end
-    if not event.drag then
-        local u=Battle.hit(event.screen,event.u,event.v,event.w,event.h)
-        if u and alive(u) then u.selected=true end
-        return
+local function fromVehicle(u,v)
+    return u.ride and u.ride.v==v and v.seats[u.ride.seat]==u
+end
+
+function Battle.roster(r,choice)
+    -- A van row or map hit selects the vehicle AND every reserved occupant.
+    -- Direct passenger selection also exposes the vehicle's orders.
+    for _,v in r.vehicles do
+        v.selected=v.ready and not v.gone and (choice==v or (choice==v.side and next(v.seats)~=nil))
     end
+    for _,u in r.units do
+        u.selected=alive(u) and (choice==u or choice==u.side or (u.ride and u.ride.v.selected)) or false
+    end
+end
+
+function Battle.select(r,event)
+    if not event.drag then
+        local v=Motor.hit(event)
+        Battle.roster(r,v or Battle.hit(event.screen,event.u,event.v,event.w,event.h))
+        return v
+    end
+    local x1,x2=math.min(event.x0,event.u),math.max(event.x0,event.u)
+    local y1,y2=math.min(event.y0,event.v),math.max(event.y0,event.v)
     local side=nil
-    -- A box may span both armies. Prefer Blue and never mix factions.
+    local first
+    Battle.roster(r,nil)
+    for _,box in event.vehicles or {} do
+        local v=box.vehicle
+        local mx,my=event.h/event.w*0.02,0.02
+        if v.ready and not v.gone and x1<=math.max(box.r,box.x+mx) and x2>=math.min(box.l,box.x-mx)
+            and y1<=math.max(box.b,box.y+my) and y2>=math.min(box.t,box.y-my) then
+            v.selected=true
+            side=math.min(side or 2,v.side)
+        end
+    end
     for _,icon in event.screen do
-        if (icon.u-event.u)*(icon.u-event.x0)<=0 and (icon.v-event.v)*(icon.v-event.y0)<=0
-            and alive(icon.unit) then
+        if icon.u>=x1 and icon.u<=x2 and icon.v>=y1 and icon.v<=y2 and alive(icon.unit) then
             icon.unit.selected=true
             side=math.min(side or 2,icon.unit.side)
         end
     end
-    for _,u in r.units do if u.side~=side then u.selected=false end end
-end
-
-function Battle.roster(r,choice)
-    -- Membership and liveness are checked again on the script tick.
-    for _,u in r.units do
-        u.selected=alive(u) and (choice==u or choice==u.side)
+    for _,v in r.vehicles do
+        if v.side~=side then v.selected=false end
+        if v.selected then
+            first=first or v
+            for _,u in v.seats do
+                if alive(u) and fromVehicle(u,v) then u.selected=true end
+            end
+        end
     end
+    for _,u in r.units do if u.side~=side then u.selected=false end end
+    return first
 end
 
 function Battle.squad(r)
@@ -123,14 +151,29 @@ function Battle.point(r,origin,p)
     if p.side then R.enqueue(r,p.side,p) return end
     local squad=p.squad
     if not squad or #squad==0 then return end
-    local driven={}
+    local driven,vans,foot={},{},{}
     for _,u in squad do
-        if u.ride and not driven[u.ride.v] then
-            driven[u.ride.v]=true
-            Motor.drive(r,u.ride.v,p,R.note)
+        if not alive(u) then continue end
+        if u.ride then
+            local v=u.ride.v
+            if not driven[v] and fromVehicle(u,v) and table.find(r.vehicles,v) then
+                driven[v]=true
+                table.insert(vans,v)
+            end
+        else
+            table.insert(foot,u)
         end
     end
-    if next(driven) then return end
+    -- Separate drop-off points for a convoy. Keep on-foot selections in
+    -- formation to the rear instead of silently discarding their orders.
+    local a,b=math.cos(origin.yaw or 0),math.sin(origin.yaw or 0)
+    for i,v in vans do
+        local offset=(i-(#vans+1)/2)*6
+        Motor.drive(r,v,{x=p.x+a*offset,y=p.y+b*offset,z=p.z},R.note)
+    end
+    if #foot==0 then return end
+    squad=foot
+    if #vans>0 then p={x=p.x+7*b,y=p.y-7*a,z=p.z} end
     local n=0
     local cols=math.ceil(math.sqrt(#squad))
     local rows=math.ceil(#squad/cols)
@@ -173,7 +216,7 @@ local function progress(r,u)
         end
         if m.blocked and r.now-m.blocked>=1 then why="No route"
         elseif r.now-m.changed>=5 then why="Stalled"
-        elseif r.now-m.start>=35 then why="Timed out" end
+        elseif r.now-m.start>=(m.limit or 35) then why="Timed out" end
     end
     if why then
         if I.live(u) then I.hold(u) end
@@ -225,11 +268,8 @@ local function observe(r,u)
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert(math.abs(x)<100000 and math.abs(y)<100000 and math.abs(z)<100000,"Bad unit coordinates")
     u.pos={x=x,y=y,z=z}
-    if r.center and I.distance2(u.pos,r.center)>45^2 then
-        R.reset(r)
-        R.note(r,"Reset - unit left field #"..u.id)
-        return
-    end
+    -- Travel outside the original view does not delete either army.
+    -- Revalidate the handle and ownership before every further order.
     if r.now>=(u.audit or 0) then
         local state,why=I.identity(u)
         if u.ride and why=="vehicle" then u.audit=r.now+0.2 return end

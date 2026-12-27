@@ -28,6 +28,7 @@ local function hint(s,r,terrain,n)
         if r.noticeUntil and r.now<r.noticeUntil then return r.status,amber end
         return s.mapMessage,if s.collision then mint else amber
     end
+    if s.mapWarning then return s.mapWarning,amber end
     if s.tracking then return "SHIFT H   CLEAN VIEW    WASD   FREE",mint end
     if r.search then return "SCANNING FOR UNLOCKED DOORS",amber end
     if r.cleaning then return r.status,amber end
@@ -145,7 +146,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
             label(tostring(van.aboard or 0),px,py-40,16,white,1,true)
         end
     end
-    if s.origin and (s.remote or s.scout) then
+    if s.origin then
         local km=math.sqrt((s.x+s.east-s.origin.x)^2+(s.y+s.north-s.origin.y)^2)/1000
         hit(mid-100,141,200,32,0)
         box(mid-100,141,200,32,ink,0.83)
@@ -171,7 +172,7 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         button(2,x+122,128,114,"2","RED",red,s.spawn==2,r.fighting)
         button(3,x,188,236,"3","SELECT",mint,not s.spawn)
         label("MATCH",x+6,269,15,dim,0,true)
-        local locked=#r.units>0 or s.layout or s.scout or #r.vehicles>0
+        local locked=#r.units>0 or s.layout or #r.vehicles>0
         button(4,x,298,114,"4","3v3",mint,false,locked)
         button(5,x+122,298,114,"5","5v5",mint,false,locked)
         button(6,x,358,114,"6","10v10",mint,false,locked)
@@ -182,8 +183,8 @@ function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
         button(7,x,505,236,"SPACE",name,accent,r.fighting or (blues>0 and reds>0 and not s.layout))
         button(8,x,565,236,"BS","RESET",red)
         button(19,x,641,236,"G",if r.search then "CANCEL" elseif d then "ENTER" else "FIND DOOR",amber,d~=nil,r.fighting)
-        button(20,x,722,236,"N",if s.scout then "SET FIELD" else "SCOUT",mint,s.scout,#r.units>0)
-        button(21,x,782,236,"O","WAYPOINT",mint,false,#r.units>0)
+        button(20,x,722,236,"N",if s.scout then "SET FIELD" else "SCOUT",mint,s.scout,s.layout~=nil)
+        button(21,x,782,236,"O","WAYPOINT",mint,false,s.layout~=nil)
         button(9,x,842,236,"SHIFT H","HIDE UI",dim)
 
         hit(right,916,260,111,0)

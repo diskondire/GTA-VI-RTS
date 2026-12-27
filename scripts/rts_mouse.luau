@@ -215,7 +215,7 @@ end
 -- Orbit around the map point. At the default pitch the original altitude
 -- and zoom are exact. Limit the arm to the old 60 m camera's horizontal reach.
 local function cameraPosition(s)
-    local length=math.min(s.height/-math.sin(pitch),(if s.scout then 85 else 19.49)/math.cos(s.pitch))
+    local length=math.min(s.height/-math.sin(pitch),(if s.scout then 100 else 65)/math.cos(s.pitch))
     local arm=length*math.cos(s.pitch)
     local high=if s.pitch==pitch then s.height else -length*math.sin(s.pitch)
     return s.x+s.east+arm*math.sin(s.yaw),s.y+s.north-arm*math.cos(s.yaw),(s.focusZ or s.z)+high
@@ -232,6 +232,7 @@ local function start()
         return
     end
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    if not down(0x42) then mode,gain,flip=1,1,1 end
     local s = {
         debug=down(0x42),help=false,pages={1,1},sites=Scout.sites,
         yaw=0,pitch=pitch,orbitX=0,orbitY=0,
@@ -286,7 +287,7 @@ local function follow(s,dt,toggle)
     s.east+=(x-s.x-s.east)*t
     s.north+=(y-s.y-s.north)*t
     local from=s.focusZ or s.z
-    s.focusZ=from+(math.clamp(z+0.25,s.z-6,s.z+6)-from)*t
+    s.focusZ=from+(z+0.25-from)*t
     s.mapMoved=true
     return if selected then 0 else dt*math.rad(5)
 end
@@ -302,15 +303,24 @@ local function pan(s, dt)
     local toggle=(focus and down(0x10)) or s.toggleTrack
     focus=(focus and not toggle) or s.focus
     s.focus,s.toggleTrack=nil,nil
+    if reset or focus or s.focusDoor or toggle then Scout.resume(s) end
     if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or #field.units==0 then
         s.tracking=nil
     elseif toggle or s.tracking then
         local orbit=follow(s,dt,toggle)
         if yaw==0 then yaw=orbit end
     end
+    -- A brief Shift tap is precise. Sustained flight builds speed so
+    -- crossing town never requires another camera mode or a waypoint.
+    local fast=down(0x10) and (dx~=0 or dy~=0)
+    s.boost=if fast then math.min(1,(s.boost or 0)+dt*0.7) else 0
     local wheel=s.scroll*(1-math.exp(-22*dt))
     s.scroll-=wheel
     if math.abs(s.scroll)<0.01 then wheel+=s.scroll s.scroll=0 end
+    if reset or focus or s.focusDoor or s.tracking then
+        s.autoGround,s.groundTarget=nil,nil
+    elseif dx~=0 or dy~=0 or wheel~=0 then s.autoGround=true end
+    Scout.track(s,dt)
     Scout.update(s)
     local rotate=reset or yaw~=0 or tilt~=0 or s.mapMoved
     s.mapMoved=nil
@@ -327,7 +337,7 @@ local function pan(s, dt)
             Scout.home(s)
             Entry.clear(field)
         end
-        s.scroll=0
+        s.streamAt,s.groundTarget,s.scroll=0,nil,0
         s.east, s.north, s.height = 0, 0, 34
         s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
@@ -335,6 +345,9 @@ local function pan(s, dt)
         if focus then
             local squad=Battle.squad(field)
             local p=terrain.point
+            for _,v in field.vehicles do
+                if Motor.selected(v) and v.pos then p=v.pos break end
+            end
             if #squad>0 then
                 p={x=0,y=0,z=0}
                 for _,unit in squad do
@@ -344,7 +357,7 @@ local function pan(s, dt)
                 end
             end
             if p then
-                s.east,s.north,s.focusZ=p.x-s.x,p.y-s.y,math.clamp(p.z+0.65,s.z-6,s.z+6)
+                s.east,s.north,s.focusZ=p.x-s.x,p.y-s.y,p.z+0.65
                 s.u,s.v=0.5,0.5
                 -- Entered troops are under a roof. Look in from the doorway
                 -- at eye level without mutating the building or the player.
@@ -360,7 +373,7 @@ local function pan(s, dt)
         if dolly~=0 or wheel~=0 then
             -- Account for the camera boom limit at shallow angles.
             local px,py,pz=cameraPosition(s)
-            local ceiling=if s.scout then 200 else math.min(60,19.49*-math.sin(pitch)/math.cos(s.pitch))
+            local ceiling=if s.scout then 240 else math.min(180,65*-math.sin(pitch)/math.cos(s.pitch))
             s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),math.min(3.5,s.height),ceiling)
             if wheel~=0 and not rotate and not focus and not s.layout and not s.tracking and s.viewportWidth
                 and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
@@ -370,25 +383,20 @@ local function pan(s, dt)
                 if ok then s.east+=ex s.north+=ny end
             end
         end
-        local step=dt*s.height*(if down(0x10) then 1.1 else 0.58)/math.sqrt(math.max(1,dx*dx+dy*dy))
+        local speed=if fast then math.min(405,math.max(20,s.height)*(1.1+1.76*s.boost)) else s.height*0.58
+        local step=dt*speed/math.sqrt(math.max(1,dx*dx+dy*dy))
         local a,b=math.cos(s.yaw),math.sin(s.yaw)
         local x,y=s.east+(dx*a-dy*b)*step,s.north+(dy*a+dx*b)*step
-        if s.scout then
-            if down(0x10) then x,y=s.east+(x-s.east)*2.6,s.north+(y-s.north)*2.6 end
-            x=math.clamp(s.x+x,-10156,4712)-s.x
-            y=math.clamp(s.y+y,-8574,10742)-s.y
-            if (dx~=0 or dy~=0) then s.nextFocus=math.min(s.nextFocus,s.age+0.05) end
-        end
-        local scale = if s.scout then 1 else math.max(1, math.sqrt(x*x + y*y) / 45)
-        s.east, s.north = x / scale, y / scale
+        if s.scout and (dx~=0 or dy~=0) then s.nextFocus=math.min(s.nextFocus,s.age+0.05) end
+        if math.abs(s.x+x)<100000 and math.abs(s.y+y)<100000 then s.east,s.north=x,y end
     else
         return
     end
     if not reset and not s.scout and s.height<16 and (dx~=0 or dy~=0 or not s.focusZ) then
         local b,n=buffer.create(8),buffer.create(16)
-        if call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",s.x+s.east,s.y+s.north,s.z+7,b,n) then
+        if call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",s.x+s.east,s.y+s.north,(s.focusZ or s.z)+4,b,n) then
             local ground=buffer.readf32(b,0)
-            if math.abs(ground-s.z)<=6 then s.focusZ=ground+0.9 end
+            if math.abs(ground-(s.focusZ or s.z))<=4 then s.focusZ=ground+0.9 end
         end
     end
     local x, y, z = cameraPosition(s)
@@ -517,7 +525,7 @@ local function clicks(s)
         end
         if s.displayU then
             s.pickLeft={x0=s.dragU,y0=s.dragV,u=u,v=v,w=s.viewportWidth,h=s.viewportHeight,
-                screen=s.screen,drag=drag,side=s.dragSide}
+                screen=s.screen,vehicles=s.vehicleScreen,drag=drag,side=s.dragSide}
         end
         s.dragU = nil
     end
@@ -526,15 +534,15 @@ local function clicks(s)
         -- Snapshot the pointer the player saw, including HUD-only presses.
         if s.displayU then
             s.click = {u=s.displayU, v=s.displayV, w=s.viewportWidth, h=s.viewportHeight,
-                screen=s.screen}
+                screen=s.screen,vehicles=s.vehicleScreen}
             s.ping, s.pingU, s.pingV = 0.25, s.displayU, s.displayV
         end
     end
     s.left, s.right = left, right
 end
 
--- Stage through the ordinary terrain and tracked creation paths. A failed
--- placement gets two nearby alternatives. Never slide a unit to another block.
+-- Stage through the ordinary terrain and tracked creation paths. Try nearby
+-- ranks for a blocked slot. Never slide a unit to another block.
 local function stage(s,n)
     if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 or #field.vehicles>0 then
         Roster.note(field,"Reset first")
@@ -554,11 +562,11 @@ local function stage(s,n)
     elseif not s.remote and s.east*s.east+s.north*s.north<10^2 then
         y+=7
     end
-    if s.remote and (s.height<34 or n>=30 or s.pitch~=pitch) then
+    if s.origin and (s.height<34 or s.height>54 or n>=30 or s.pitch~=pitch) then
         s.pitch,s.height,s.scroll,s.mapMoved=pitch,if n>=30 then 44 else 34,0,true
     end
-    s.layout={x=x,y=y,z=s.z,n=n,index=1,tries=0,spare={0,0},settle=s.age+0.15}
-    Roster.note(field,"Staging "..n.."v"..n)
+    s.layout={x=x,y=y,z=s.focusZ or s.z,n=n,index=1,tries=0,spare={0,0},settle=s.age+0.15}
+    Roster.note(field,string.format("Staging %dv%d at %.1f %.1f",n,n,x,y))
 end
 
 -- Reserve the edges of the formation for obstructed ground. Failed slots
@@ -567,7 +575,13 @@ local function formation(plan,side,i)
     if plan.n<=10 then
         local rank=math.floor(i/5)
         local row=i%5-(math.min(5,plan.n)-1)/2
-        return ({4.6,2.5,6.7})[plan.tries+1]+rank*2.45,row*2.35+rank*0.85
+        if plan.tries<3 then
+            return ({4.6,2.5,6.7})[plan.tries+1]+rank*2.45,row*2.35+rank*0.85
+        end
+        -- An entire rank can be obscured by a tree or overhead structure.
+        -- Try the outer rows on both flanks before asking for manual help.
+        local wing=if plan.tries%2==1 then 1 else -1
+        return 2.65+math.floor((plan.tries-3)/2)*2.35,wing*(math.min(5,plan.n)+1)*1.18
     end
     local files=if plan.n>=30 then 10 else 7
     local column=math.floor(i/files)
@@ -585,12 +599,24 @@ end
 local function placeNext(s)
     local plan=s.layout
     if not plan or s.age<plan.settle or not s.viewportWidth or terrain.probe or terrain.queued or Roster.busy(field) then return end
+    -- A preset requested straight after a jump may arrive before the first
+    -- collision sample. Keep its horizontal target fixed while the view settles.
+    if plan.index==1 and not plan.pending and plan.tries==0 and s.origin then
+        if s.mapWarning or (s.groundTarget and math.abs(s.groundTarget-(s.focusZ or s.z))>0.5) then
+            if s.age-plan.settle>6 then
+                s.layout=nil
+                Roster.note(field,"Ground unavailable - reposition")
+            end
+            return
+        end
+        plan.z=s.focusZ or s.z
+    end
     if plan.pending then
         plan.pending=false
         if #field.units>=plan.index then
             plan.tries=0
             plan.index+=1
-        elseif plan.tries>=(if plan.n>10 then 9 else 3) then
+        elseif plan.tries>=(if plan.n>10 then 9 else 7) then
             s.layout=nil
             Roster.note(field,"Blocked - finish with 1 / 2")
             return
@@ -615,13 +641,6 @@ local function placeNext(s)
     plan.tries+=1
 end
 
-local function transportAt(p)
-    if p.drag then return end
-    for _,v in field.vehicles do
-        if v.ready and v.u and ((p.u-v.u)*p.w)^2+((p.v-v.v)*p.h)^2<=(0.026*p.h)^2 then return v end
-    end
-end
-
 local function commands(s)
     local action=s.action
     s.action=nil
@@ -637,6 +656,11 @@ local function commands(s)
     small,full,large=small or action==4,full or action==5,large or action==6
     if (action==1 or action==2) and not field.fighting then s.spawn=action end
     if action==3 then s.spawn=nil end
+    if action and action~=32 then s.pointOrder=nil end
+    if action==32 then
+        s.pointOrder,s.spawn=true,nil
+        Roster.note(field,"Click a destination")
+    end
     if s.spawn==1 or s.spawn==2 then s.side=s.spawn end
     if not field.fighting then
         if van then s.spawn=2+(s.side or 1)
@@ -663,20 +687,20 @@ local function commands(s)
     if reset or field.cleaning then
         s.pages[1],s.pages[2]=1,1
         if reset then Roster.reset(field) end
-        s.layout=nil
+        s.layout,s.pointOrder=nil,nil
         s.spawn,s.pickLeft,s.click,s.dragU,s.ping=nil,nil,nil,nil,0
         Terrain.clear(terrain)
         return
     end
     local site=type(action)=="number" and action>=25 and action<=30
     if scout or waypoint or site then
-        if #field.units>0 or Roster.busy(field) or s.layout or (field.vehicles and #field.vehicles>0) then
-            Roster.note(field,"Reset before scouting")
+        if Roster.busy(field) or s.layout then
+            Roster.note(field,"Wait for placement")
             return
         end
         if action==29 then Roster.note(field,Scout.pin(s)) return end
         if action==30 and not s.pin then Roster.note(field,"Pin a location first") return end
-        s.spawn,s.click,s.pickLeft,s.dragU,s.focusDoor=nil,nil,nil,nil,nil
+        s.spawn,s.click,s.pickLeft,s.dragU,s.focusDoor,s.pointOrder=nil,nil,nil,nil,nil,nil
         Entry.clear(field)
         Terrain.clear(terrain)
         if s.scout and scout then
@@ -687,12 +711,9 @@ local function commands(s)
         end
         return
     end
-    if s.scout then
-        if s.spawn or fight or small or full or large or massive or thirty or forty or enter then
-            Roster.note(field,"Press N to set field")
-        end
-        s.spawn,s.pickLeft,s.click=nil,nil,nil
-        return
+    if s.spawn or s.pickLeft or s.click or s.pointOrder or fight or small or full or large or massive
+        or action==12 or thirty or forty or enter or unload then
+        Scout.resume(s)
     end
     if unload then
         local squad=Battle.squad(field)
@@ -733,23 +754,38 @@ local function commands(s)
     local left=s.pickLeft
     s.pickLeft=nil
     if left then
-        if left.side and not left.drag and not field.fighting then
+        if s.pointOrder and not left.drag then
+            left.side=nil
+            s.click=left
+        elseif left.side and not left.drag and not field.fighting and not Motor.hit(left) then
             if not s.click then s.click=left end
-        elseif transportAt(left) then
-            local v=transportAt(left)
-            for _,u in field.units do u.selected=u.ride~=nil and u.ride.v==v end
-            Roster.note(field,if next(v.seats) then "RMB drive    U unload" else "Select troops and RMB van")
         else
-            Battle.select(field,left)
-            log((if left.drag then "Box" else "Click").." selected "..#Battle.squad(field))
+            local vanSelected=Battle.select(field,left)
+            if vanSelected then
+                s.spawn=nil
+                Roster.note(field,if next(vanSelected.seats) then "Right click to drive" else "Select troops and RMB van")
+            end
+            s.pointOrder=nil
+            log((if left.drag then "Box" else "Click").." selected "..#Battle.squad(field)
+                ..(if vanSelected then " including van #"..vanSelected.id else ""))
         end
     end
     local c=s.click
     if c and not c.side then
         c.squad=Battle.squad(field)
-        local vanAt=transportAt(c)
+        s.pointOrder=nil
+        local vanAt=Motor.hit(c)
         if vanAt then
-            Motor.board(field,vanAt,c.squad,Roster.note)
+            local boarders=false
+            for _,u in c.squad do
+                if not u.ride and u.side==vanAt.side then boarders=true break end
+            end
+            if #c.squad==0 or (Motor.selected(vanAt) and not boarders) then
+                Battle.roster(field,vanAt)
+                Roster.note(field,if next(vanAt.seats) then "Click clear road to drive" else "Select troops and RMB van")
+            elseif Motor.board(field,vanAt,c.squad,Roster.note) then
+                Battle.roster(field,vanAt)
+            end
             s.click,s.spawn=nil,nil
             return
         end
@@ -826,29 +862,30 @@ local function tick(dt)
         if down(0x10) then s.hide=not s.hide else s.help=not s.help s.hide=false end
         s.button,s.dragU,s.pickLeft,s.click=nil,nil,nil,nil
     end
-    if pressed(0x4D) then -- M
+    if pressed(0x4D) and s.debug then -- M, diagnostic input source only
         mode = mode % #sources + 1
         requestMouse(false)
         s.renew,s.rawX,s.rawY,s.scroll=0,0,0,0
         s.pick, s.source = nil, "WAIT"
         log("mode " .. sources[mode] .. " | " .. summary(s))
     end
-    if pressed(0x54) then -- T
+    if pressed(0x54) and s.debug then -- T
         deltaLook = not deltaLook
         log(if deltaLook then "Look timing DELTA" else "Look timing RATE")
     end
-    if pressed(0x59) then flip = -flip end -- Y
+    if pressed(0x59) and s.debug then flip = -flip end -- Y
     if pressed(0xBB) then gain = math.min(32, gain * 2) end
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
     s.ping = math.max(0, s.ping - dt)
     if pressed(0x31) and not field.fighting then s.spawn=1 end
     if pressed(0x32) and not field.fighting then s.spawn=2 end
-    if pressed(0x33) then s.spawn=nil end
+    if pressed(0x33) then s.spawn,s.pointOrder=nil,nil end
+    if s.spawn then s.pointOrder=nil end
     pointer(s, dt)
     clicks(s)
     commands(s)
     if pressed(0x2E) then -- Delete
-        s.layout=nil
+        s.layout,s.pointOrder=nil,nil
         Entry.clear(field)
         s.click, s.ping = nil, 0
         Terrain.clear(terrain)
@@ -883,8 +920,11 @@ local function tick(dt)
         if moved or not d.recheck then d.recheck=s.age+0.12 end
     end
     for _,v in field.vehicles do
-        if v.ready and v.pos and (moved or v.dirty) then
-            v.u,v.v=projectUnit({x=v.pos.x,y=v.pos.y,z=v.pos.z+1})
+        -- Native projection can lag one frame behind a long camera jump.
+        -- Refresh once after the last change, even for a parked van.
+        if v.ready and v.pos and (moved or v.dirty or v.reproject) then
+            Motor.project(v,projectUnit)
+            v.reproject=moved or v.dirty
             v.dirty=false
         end
     end
@@ -956,6 +996,12 @@ local function draw(s)
     if not clean and (s.debug or not terrain.point or not terrain.point.side) then drawDestination(terrain,w,h) end
     local blues,reds,selected
     s.screen,blues,reds,selected=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean)
+    s.vehicleScreen={}
+    if not clean then
+        for _,v in field.vehicles do
+            if v.ready and v.box then table.insert(s.vehicleScreen,v.box) end
+        end
+    end
     if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected) end
     if clean then s.hudGap=0 return end
     if s.dragU then

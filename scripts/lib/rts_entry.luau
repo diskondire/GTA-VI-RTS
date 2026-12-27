@@ -24,10 +24,10 @@ function Entry.find(r,s,note)
     local areas={{x,y,8},{x,y,16}}
     -- Searches return at most 256 props. Use overlapping local cells and
     -- stagger reads. Search nearest to the current view before wider cells.
-    for _,p in {{0,0},{20,20},{-20,20},{20,-20},{-20,-20},{0,25},{0,-25},{25,0},{-25,0}} do
-        table.insert(areas,{s.x+p[1],s.y+p[2],16})
+    for _,p in {{20,20},{-20,20},{20,-20},{-20,-20},{0,25},{0,-25},{25,0},{-25,0}} do
+        table.insert(areas,{x+p[1],y+p[2],16})
     end
-    r.search={areas=areas,seen={},x=x,y=y}
+    r.search={areas=areas,seen={},x=x,y=y,z=s.focusZ or s.z}
     note(r,"Looking for an unlocked door")
 end
 
@@ -86,7 +86,7 @@ end
 function Entry.tick(r,s,note)
     local scan=r.search
     if not scan then return end
-    local ok,done=pcall(sweep,scan,s)
+    local ok,done=pcall(sweep,scan,scan)
     if not ok or done then
         Entry.clear(r)
         if not ok then
@@ -138,7 +138,7 @@ function Entry.order(r,s,squad,note)
         if d.both and depth(m,u.pos)>0 then m.nx,m.ny=-m.nx,-m.ny end
         if depth(m,u.pos)>0 then continue end
         local q=insideTarget(m)
-        if I.distance2(s,q)>45^2 or math.abs(q.z-s.z)>6 then continue end
+        if not I.loaded(s,q) then continue end
         I.move(u,q,r.now)
         u.move.entry=m
         n+=1

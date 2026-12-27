@@ -79,8 +79,17 @@ end
 Infantry.near=near
 Infantry.ground=ground
 
+-- The old starting circle has no authority over the rest of the map.
+-- Outside the immediate camera start area require explicit collision
+-- residency in addition to the usual surface and occupancy checks.
+function Infantry.loaded(origin,p)
+    if not p or not (math.abs(p.x)<100000 and math.abs(p.y)<100000 and math.abs(p.z)<10000) then return false end
+    if origin and origin.z and Infantry.distance2(origin,p)<=30^2 and math.abs(p.z-origin.z)<=6 then return true end
+    return call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z+0.9)==true
+end
+
 function Infantry.destination(origin,p,spawn)
-    if not (Infantry.distance2(origin,p)<=45^2 and math.abs(p.z-origin.z)<=6) then return nil,"Outside field" end
+    if not Infantry.loaded(origin,p) then return nil,"Terrain still loading" end
     local b = buffer.create(16)
     buffer.fill(b,0,255)
     local q,reason
@@ -90,7 +99,9 @@ function Infantry.destination(origin,p,spawn)
     end
     if not q then q,reason=ground(p) end
     if not q then return nil,reason end
-    if Infantry.distance2(origin,q)>45^2 or math.abs(q.z-origin.z)>6 then return nil,"Outside field" end
+    if (q.x~=p.x or q.y~=p.y or math.abs(p.z-q.z)>0.15) and not Infantry.loaded(origin,q) then
+        return nil,"Terrain still loading"
+    end
     if spawn then
         if Infantry.distance2(origin.origin or origin,q)<2^2 then return nil,"Too close to player" end
         if near(q,1,1.4) then return nil,"Pedestrian in the way" end
@@ -215,7 +226,8 @@ function Infantry.move(u,p,now)
     buffer.writef32(b,0x58,40000)
     call("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",u.handle,b)
     u.target=nil
-    u.move={point=p,anchor=u.pos,start=now,changed=now}
+    u.move={point=p,anchor=u.pos,start=now,changed=now,
+        limit=math.max(35,12+math.sqrt(Infantry.distance2(p,u.pos)))}
 end
 
 -- Inventory ownership and a full magazine do not mean the area permits guns.

@@ -176,8 +176,10 @@ print("PASS exploratory 10v10 dispatch and exit cleanup (offline only)")
 
 tap(F2) setup(1) tap(FIGHT)
 actor(handle(fake.issued)).x=58
-frames(6) empty() tap(END) stopped()
-print("PASS escaping infantry triggers owned-only reset within the streaming area")
+frames(6) assert(#icons<=2 and not rows[11]:find("Field clear"))
+assert(fake.actors[handle(fake.issued)] and fake.actors[handle(fake.issued)].owned)
+tap(RESET) frames(4) empty() tap(END) stopped()
+print("PASS infantry past the former boundary remains owned until explicit reset")
 
 tap(F2) setup(1) tap(FIGHT)
 local casualty=actor(handle(fake.issued))
@@ -301,3 +303,49 @@ tap(FIGHT) assert(rows[11]:find("open ground") and not rows[11]:find("LIVE"),row
 fake.noDraw=nil tap(FIGHT) assert(rows[11]:find("1v1"))
 tap(RESET) frames(4) empty() tap(END) stopped()
 print("PASS holstered manual units can deploy but cannot start combat until allowed to draw")
+
+tap(F2)
+fake.loaded=true fake.ground=5
+setup(1)
+local oldId=fake.issued
+local owned=actor(handle(oldId))
+keys[0x44]=true frames(83) keys[0x44]=nil frames(8)
+assert(camera.x>150 and fake.focus and math.abs(fake.focus.x-camera.x)<3)
+assert(owned.owned and fake.issued==oldId)
+tap(BLUE) spawn(960,540) frames(14)
+assert(fake.issued==oldId+1 and actor(handle(oldId+1)).x>150,rows[11])
+tap(0x4F) frames(9)
+assert(fake.focus and fake.focus.x==-2000 and owned.owned)
+tap(0x4E) frames(3)
+assert(rows[11]:find("Field set") and owned.owned)
+tap(RESET) frames(7) empty() tap(HOME) frames(2)
+assert(not fake.focus and camera.x==10)
+fake.loaded,fake.ground=nil,nil
+tap(END) stopped()
+print("PASS free camera past the start with a live roster, remote placement, waypoint and reset")
+
+tap(F2)
+fake.loaded=true fake.ground=5
+keys[0x10]=true keys[0x57]=true frames(27)
+keys[0x10]=nil keys[0x57]=nil frames(8)
+assert(fake.focus.y>190 and camera.y>190)
+local far=fake.issued
+tap(0x35) frames(130)
+assert(fake.issued==far+10 and actor(handle(far+1)).y>180,rows[11])
+tap(RESET) frames(5) empty()
+tap(0x4F) frames(12)
+tap(BLUE) spawn(960,540) frames(12)
+assert(fake.issued==far+11 and math.abs(actor(handle(far+11)).x+2000)<1,rows[11])
+tap(RESET) frames(5) empty()
+fake.loaded=false
+tap(0x4F) frames(2)
+tap(0x34) frames(8)
+assert(fake.issued==far+11)
+fake.loaded=true
+frames(110)
+assert(fake.issued==far+17 and math.abs(actor(handle(far+15)).x+2000)<10,rows[11])
+tap(RESET) frames(5) tap(HOME) frames(3)
+assert(not fake.focus and camera.x==10)
+tap(END) stopped() empty()
+fake.loaded,fake.ground=nil,nil
+print("PASS F2 fast travel and remote squads or individual waypoint placement without confirming a field")
