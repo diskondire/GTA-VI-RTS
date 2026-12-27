@@ -645,8 +645,14 @@ do
     fake.noMesh=true
     local moves=fake.moves
     move()
-    assert(fake.moves==moves and r.status=="Move 0/5")
+    assert(fake.moves==moves and r.status=="Move 0/5 - Ground not loaded",r.status)
     fake.noMesh=nil
+    local accepted,why=B.point(r,origin,{x=110,y=25,z=5,squad=squad})
+    assert(accepted==0 and why=="Terrain still loading" and fake.moves==moves)
+    assert(r.status=="Move 0/5 - Terrain still loading")
+    fake.loaded=true
+    assert(B.point(r,origin,{x=110,y=25,z=5,squad=squad})==5)
+    fake.loaded=nil
     local last=squad[5]
     local a=actor(last.handle)
     writes=fake.writes
@@ -895,13 +901,23 @@ do
         local n=fake.moves
         B.point(r,origin,{x=28,y=29,z=5,squad={waiting,other}})
         assert(fake.moves==n+1 and other.move and not waiting.move)
+        assert(B.hold(r)==0)
+        B.target(r,{waiting},other)
+        assert(not waiting.manual and not waiting.holding)
         a.owned=false
         local state,why=require("rts_infantry").identity(waiting)
         assert(state=="unsafe" and why~="vehicle")
         a.owned=true
         a.seated=false
+        a.inside=string.rep("V",16)
+        step(6) assert(waiting.vehicleWait)
+        a.inside,a.entering=nil,true
+        step(6) assert(waiting.vehicleWait)
+        a.entering=false
         step(6)
         assert(not waiting.vehicleWait and waiting.selected and r.fighting and waiting.target==other)
+        assert(B.point(r,origin,{x=28,y=29,z=5,squad={waiting}})==1)
+        assert(waiting.move and not waiting.target and fake.moves==n+2)
         clear()
         print("PASS unexpected vehicle read isolates one owned soldier until a verified return on foot")
     end
@@ -909,17 +925,17 @@ do
     local mover,foe,ally=units[1],units[2],units[3]
     assert(F.set(r,1,3,1))
     r.automatic=true
-    local sight=fake.sightChecks or 0
+    local sight=actor(mover.handle).sightChecks or 0
     local order={x=28,y=29,z=5,squad={mover},attackMove=true}
     actor(foe.handle).x,foe.pos.x=89,89
     assert(B.point(r,origin,order)==1)
     step(8)
-    assert(mover.move and mover.advance and not mover.target and (fake.sightChecks or 0)==sight)
+    assert(mover.move and mover.advance and not mover.target and (actor(mover.handle).sightChecks or 0)==sight)
     local slot=mover.move.point
     actor(foe.handle).x=18
     actor(foe.handle).hidden=true
     step(9)
-    assert(not mover.target and mover.move and fake.sightChecks>sight)
+    assert(not mover.target and mover.move and actor(mover.handle).sightChecks>sight)
     actor(foe.handle).hidden=nil
     step(7)
     assert(mover.target==foe and not mover.move and mover.advance)
@@ -947,18 +963,20 @@ do
     units=field(2)
     mover,foe=units[1],units[2]
     r.automatic=true
-    actor(foe.handle).x,foe.pos.x=54,54
+    actor(foe.handle).x,foe.pos.x=75,75
     order={x=26,y=26,z=5,squad={mover},attackMove=true}
     assert(B.point(r,origin,order)==1)
     step(7)
     assert(mover.move and not mover.target)
-    mover.contact=45
+    local rifle=require("rts_loadout").guns[3]
+    mover.gun,mover.weapon,mover.contact=3,rifle.hash,rifle.contact
+    actor(mover.handle).gun=rifle.hash
     step(7)
     assert(mover.target==foe and mover.advance and not mover.move)
-    actor(foe.handle).x=62
+    actor(foe.handle).x=85
     step(9)
     assert(mover.target==foe and mover.advance)
-    actor(foe.handle).x=72
+    actor(foe.handle).x=90
     step(9)
     assert(mover.move and not mover.target)
     clear()
@@ -1044,6 +1062,142 @@ do
     clear()
     print("PASS garrison stands and defends visible contacts only, leaving restores defensive movement")
 
+    do
+        units=field(2)
+        mover,foe=units[1],units[2]
+        local a,b=actor(mover.handle),actor(foe.handle)
+        B.roster(r,mover)
+        local writes=fake.writes
+        assert(B.hold(r)==0 and fake.writes==writes,"legacy diagnostics must stay separate")
+        r.automatic=true
+        for _,flag in {"ride","equipping","outSince","vehicleWait"} do
+            mover[flag]=true
+            assert(B.hold(r)==0 and fake.writes==writes and not mover.holding)
+            mover[flag]=nil
+        end
+        mover.move={entry={}}
+        assert(B.hold(r)==0 and mover.move.entry and fake.writes==writes)
+        mover.move=nil
+        a.owned=false
+        assert(B.hold(r)==0 and not mover.holding and fake.writes==writes)
+        a.owned=true
+        b.hidden=true
+        assert(B.point(r,origin,{x=29,y=25,z=5,squad={mover},attackMove=true})==1)
+        assert(mover.advance and mover.move and B.hold(r)==1 and r.status=="Hold 1/1")
+        step(10)
+        assert(r.fighting and mover.holding and not mover.move and not mover.advance)
+        assert(not mover.target and a.order=="hold" and foe.target==mover)
+        b.hidden=false
+        step(8)
+        assert(mover.target==foe and a.combatMove==0 and not foe.holding)
+        b.hidden=true step(32)
+        assert(mover.holding and not mover.target and a.order=="hold")
+        b.hidden=false step(9)
+        B.target(r,{mover},foe)
+        assert(not mover.holding and mover.manual and mover.target==foe and a.combatMove==1)
+        assert(B.hold(r)==1)
+        assert(B.point(r,origin,{x=28,y=29,z=5,squad={mover}})==1)
+        step(12)
+        assert(mover.move and not mover.holding and not mover.target and a.combatMove==1)
+        assert(B.hold(r)==1)
+        assert(B.point(r,origin,{x=28,y=29,z=5,squad={mover},attackMove=true})==1)
+        step(8)
+        assert(not mover.holding and mover.advance and mover.target==foe and a.combatMove==1)
+        clear()
+        print("PASS selected Hold cancels an advance, defends only visible contacts and yields to attack and movement")
+    end
+
+    do
+        units=field(3)
+        mover,foe,ally=units[1],units[2],units[3]
+        local near,far=actor(foe.handle),actor(ally.handle)
+        near.hidden=true
+        far.x,ally.pos.x=53,53
+        local a=actor(mover.handle)
+        a.maxShooting=96
+        near.refuseRange=true
+        r.automatic=true
+        step(4)
+        assert(mover.target==ally and a.maxShooting==96 and mover.fireRange==96)
+        assert(not foe.fireRange and not r.cleaning and foe.target)
+        assert(a.combatFlags[19]==false and a.combatFlags[28]==false and a.combatFlags[85]==false and a.combatFlags[96]==false)
+        B.target(r,{mover},foe)
+        step(4)
+        assert(mover.manual and mover.target==foe)
+        near.hidden=false
+        foe.ride,ally.ride={},{}
+        step(3)
+        assert(not mover.target and a.order=="hold","boarding must end stale automatic or manual focus")
+        foe.ride,ally.ride=nil,nil
+        step(5)
+        assert(mover.target and not mover.manual)
+        clear()
+        print("PASS prefer a visible target over hidden pursuit, preserve higher native range and suspend attacks on boarders")
+    end
+
+    do
+        -- Feed observations to the real contact tracker. No mock result
+        -- asserts weapon effectiveness, native movement or a causal hit.
+        local guns=require("rts_loadout").guns
+        for i,gun in guns do
+            units=field(2)
+            mover,foe=units[1],units[2]
+            local a,b=actor(mover.handle),actor(foe.handle)
+            mover.gun,mover.weapon,mover.contact=i,gun.hash,gun.contact
+            a.gun,a.ammo=gun.hash,gun.ammo
+            local start=#logs
+            local function findTrace(token)
+                local lines=0
+                for j=start+1,#logs do
+                    local key="[RTS Combat] #1 -> #2 "..gun.name.." "..token
+                    if string.find(logs[j],key,1,true) then lines+=1 end
+                end
+                return lines
+            end
+            local range=({42,50,65,65,65,65})[i]
+            b.x,foe.pos.x=a.x+range-1,a.x+range-1
+            b.hidden=true
+            r.automatic=true
+            assert(B.point(r,origin,{x=28,y=29,z=5,squad={mover},attackMove=true})==1)
+            step(8)
+            assert(not mover.target and mover.move and not mover.fire)
+            b.hidden=false step(8)
+            local f=assert(mover.fire)
+            assert(f.initial==range-1 and not f.first and not f.damage and f.gun==gun.name)
+            assert(mover.target==foe and a.maxShooting==range+10 and findTrace("acquire los=true")==1)
+            a.x+=2
+            if i%2==0 then
+                a.firing=true step(3) a.firing=false
+                assert(f.first=="shot" and mover.shot and findTrace("shot")==1)
+            else
+                a.ammo=-1 step(3)
+                assert(not f.first and not mover.spent)
+                a.ammo=gun.ammo-2 step(3)
+                assert(f.first=="ammo" and mover.spent and not mover.shot and not mover.reported and findTrace("ammo")==1)
+            end
+            b.hp=130 step(3)
+            b.hp=120 step(3)
+            assert(f.damage and findTrace("targetHP=")==1)
+            a.order="interrupted" step(30)
+            assert(mover.retries==1 and mover.fire==f and findTrace("retry")==1)
+            local measured=false
+            for j=start+1,#logs do
+                if string.find(logs[j],"#1 -> #2 "..gun.name.." retry",1,true)
+                    and string.find(logs[j],"closed=2.0 retries=1",1,true) then measured=true end
+            end
+            assert(measured,"loss of range or retries in contact trace")
+            if i==3 then
+                I.hold(mover)
+                mover.gun,mover.weapon,mover.contact=1,guns[1].hash,guns[1].contact
+                a.gun=mover.weapon
+                B.target(r,{mover},foe)
+                assert(mover.fireRange==52 and a.maxShooting==52 and mover.stockRange==25)
+            end
+            clear()
+        end
+        print("PASS six supported weapons, occluded and open Attack Move, first shot or ammo, HP loss, retry and separation traces")
+    end
+
     -- Profile the automatic path separately from the legacy B session.
     -- Half the actors shoot continuously, the rest need a dry-fire review.
     r=R.new()
@@ -1069,6 +1223,7 @@ do
     assert(not unexpected and mean<65 and changes>0 and changes<=80)
     for i,u in r.units do
         assert(u.target and u.target.side~=u.side)
+        assert(not u.fire.gun,"dense battle should not run per-contact traces")
         if i%2==1 then assert(u.shot and (u.retries or 0)==0) end
     end
     clear()

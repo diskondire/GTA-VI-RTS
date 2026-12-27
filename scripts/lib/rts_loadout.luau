@@ -6,12 +6,12 @@ local call=vise.native.call
 local Loadout={}
 -- Contact distances are editor tuning for Attack Move, not weapon stats.
 Loadout.guns={
-    {name="K17",      hash=0x5875B5DC,ammo=120,contact=32},
-    {name="PD-90",    hash=0x78F78BAD,ammo=250,contact=36},
-    {name="FRA",      hash=0xD20C3144,ammo=240,contact=45},
-    {name="Duke 556", hash=0x298D4E30,ammo=240,contact=45},
-    {name="M350",     hash=0xD1882243,ammo=300,contact=45},
-    {name="Goodwin",  hash=0xF2FB85F4,ammo=300,contact=45},
+    {name="K17",      hash=0x5875B5DC,ammo=120,contact=I.pistolContact},
+    {name="PD-90",    hash=0x78F78BAD,ammo=250,contact=50},
+    {name="FRA",      hash=0xD20C3144,ammo=240,contact=65},
+    {name="Duke 556", hash=0x298D4E30,ammo=240,contact=65},
+    {name="M350",     hash=0xD1882243,ammo=300,contact=65},
+    {name="Goodwin",  hash=0xF2FB85F4,ammo=300,contact=65},
 }
 
 -- Presets use stock appearances and the same verified equipment queue as

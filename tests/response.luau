@@ -83,7 +83,7 @@ do
     step(6) assert(u.move and not u.street and engaged==2)
     I.hold(u)
     step(6) assert(engaged==3)
-    civilian.x=49
+    civilian.x=57 -- within the ambient scan, beyond K17 Attack Move range
     B.point(r,home,{x=24,y=21,z=5,squad={u},attackMove=true})
     local slot=u.move.point
     step(9) assert(u.move and u.advance and not u.street)

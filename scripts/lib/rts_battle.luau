@@ -6,6 +6,7 @@ local Entry=require("rts_entry")
 local R=require("rts_roster")
 local Factions=require("rts_factions")
 local Response=require("rts_response")
+local Loadout=require("rts_loadout")
 local Battle={}
 local call=vise.native.call
 
@@ -115,6 +116,22 @@ function Battle.squad(r)
         if alive(u) and u.selected then table.insert(squad,u) end
     end
     return squad
+end
+
+-- A local defensive order, independent of the legacy global ceasefire.
+-- Never interrupt a seat transition or leave a doorway half-confirmed.
+function Battle.hold(r)
+    if r.cleaning or not r.automatic then return 0 end
+    local squad=Battle.squad(r)
+    local n=0
+    for _,u in squad do
+        if u.ride or u.equipping or u.outSince or (u.move and u.move.entry) or not I.live(u) then continue end
+        I.hold(u)
+        u.advance,u.holding,u.nextWatch=nil,true,nil
+        n+=1
+    end
+    R.note(r,if #squad==0 then "Select infantry" else string.format("Hold %d/%d",n,#squad))
+    return n
 end
 
 -- Membership is editor metadata on owned unit records. It never changes
@@ -233,6 +250,39 @@ function Battle.toggle(r)
     if r.fighting then halt(r,"Battle stopped") else begin(r) end
 end
 
+local function visible(u,v)
+    return call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,v.handle,false,false)==true
+end
+
+-- Small automatic engagements get a per-contact trace. Times are sampled
+-- on staggered observations. A target HP loss cannot identify the shooter.
+local function trace(r,u,event)
+    local f,v=u.fire,u.target
+    local distance=math.sqrt(I.distance2(u.pos,v.pos)+(u.pos.z-v.pos.z)^2)
+    f.initial=f.initial or distance
+    vise.log(string.format("[RTS Combat] #%d -> #%d %s %s t=%.2f dt=%.2f initial=%.1f range=%.1f closed=%.1f retries=%d",
+        u.id,v.id,f.gun,event,r.now,r.now-f.start,f.initial,distance,f.initial-distance,u.retries or 0))
+end
+
+local function attack(r,u,v,sight)
+    local previous=u.fire
+    I.attack(u,v,r.now)
+    local f=u.fire
+    if f==previous then return end
+    u.retries=0
+    if not r.automatic or #r.units>10 or u.responder or v.responder then return end
+    local gun=Loadout.guns[u.gun or 1]
+    f.gun=if gun then gun.name else "Unknown"
+    u.sampleShot=nil
+    -- Reuse the contact check. A diagnostic sample on a manual order or
+    -- fallback pursuit must not turn a failed query into a field reset.
+    if sight==nil then
+        local ok,seen=pcall(visible,u,v)
+        sight=if ok then seen else "unknown"
+    end
+    trace(r,u,string.format("acquire los=%s max=%s",tostring(sight),tostring(u.fireRange or "unknown")))
+end
+
 function Battle.target(r,squad,enemy)
     local first=squad[1]
     if r.cleaning or not first or not table.find(r.units,first) or not table.find(r.units,enemy) then return end
@@ -240,9 +290,11 @@ function Battle.target(r,squad,enemy)
     if not I.live(enemy) then return end
     local n=0
     for _,u in squad do
-        if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy) and alive(u) and table.find(r.units,u) and I.live(u) then
+        if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy) and alive(u)
+            and table.find(r.units,u) and I.live(u) and (not u.inside or visible(u,enemy)) then
             if n==0 and not begin(r) then return end
-            if u.target~=enemy or not u.manual then I.attack(u,enemy,r.now) end
+            u.holding=nil
+            if u.target~=enemy or not u.manual then attack(r,u,enemy) end
             u.manual,u.advance=true,nil
             n+=1
         end
@@ -309,11 +361,14 @@ function Battle.point(r,origin,p)
     if #foot==0 then return end
     squad=foot
     if #vans>0 then p={x=p.x+7*b,y=p.y-7*a,z=p.z} end
-    local n=0
+    local n,reason=0,nil
     local formation,pace=footSettings(squad)
     local assigned={}
     for i,u in squad do
-        if not alive(u) or not I.live(u) then continue end
+        if not alive(u) or not I.live(u) then
+            reason=reason or (if u.vehicleWait then "Vehicle check" else "Unit unavailable")
+            continue
+        end
         local dx,dy=footOffset(formation,i,#squad,a,b)
         local slot={x=p.x+dx,y=p.y+dy,z=p.z}
         if p.reform then
@@ -321,17 +376,16 @@ function Battle.point(r,origin,p)
             -- Re-sample each slot, then use the ordinary strict destination.
             slot=I.ground(slot,math.min(3,0.9+math.sqrt(dx*dx+dy*dy)*0.42)) or slot
         end
-        local q,reason=I.destination(origin,slot,false)
+        local q,why=I.destination(origin,slot,false)
         -- A formation on sloped terrain may exceed the centre click's
         -- height tolerance. Only adjust the outer slots on loaded ground.
-        if not q and #squad>1 and not p.reform and (dx~=0 or dy~=0) and reason=="Ground height mismatch" then
+        if not q and #squad>1 and not p.reform and (dx~=0 or dy~=0) and why=="Ground height mismatch" then
             local floor=I.ground(slot,math.min(2.25,0.8+math.sqrt(dx*dx+dy*dy)*0.42))
-            if floor then q=I.destination(origin,floor,false) end
+            if floor then q,why=I.destination(origin,floor,false) end
         end
-        if not q and p.reform and i==1 then vise.log("[RTS Units] Formation slot "..tostring(reason)) end
-        if not q then continue end
+        if not q then reason=reason or why or "No valid ground" continue end
         for _,other in assigned do
-            if I.distance2(q,other)<1 then q=nil break end
+            if I.distance2(q,other)<1 then q=nil reason=reason or "Overlapping slots" break end
         end
         if q then
             local prior=u.move
@@ -343,8 +397,9 @@ function Battle.point(r,origin,p)
             n+=1
         end
     end
-    R.note(r,string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,#squad))
-    return n
+    local msg=string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,#squad)
+    R.note(r,if n==0 and reason then msg.." - "..reason else msg)
+    return n,if n==0 then reason else nil
 end
 
 -- Reform around the displayed squad, without needing a waypoint. Preserve
@@ -468,15 +523,13 @@ end
 -- Check visibility only on the best few candidates, never every pair.
 -- Nearby attackers favour different threats. Explicit player focus-fire
 -- orders and targets in the middle of a burst retain their priority.
-local function visible(u,v)
-    return call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,v.handle,false,false)==true
-end
-
-local function contact(r,u,range,avoid)
-    local pressure={}
-    for _,mate in r.units do
-        if mate~=u and mate.side==u.side and alive(mate) and mate.target then
-            pressure[mate.target]=(pressure[mate.target] or 0)+1
+local function contact(r,u,range,avoid,pressure,verify)
+    if not pressure then
+        pressure={}
+        for _,mate in r.units do
+            if mate~=u and mate.side==u.side and alive(mate) and mate.target then
+                pressure[mate.target]=(pressure[mate.target] or 0)+1
+            end
         end
     end
     local first,second,third,d1,d2,d3=nil,nil,nil,math.huge,math.huge,math.huge
@@ -491,8 +544,24 @@ local function contact(r,u,range,avoid)
     end
     for _,v in r.units do rank(v) end
     if u.rampage then for _,v in r.responders do rank(v) end end
+    if not first then return end
+    local live=verify or I.live
+    if not live(u) then return end
     for _,v in {first,second,third} do
-        if v and visible(u,v) and I.live(v) then return v end
+        if v and live(v) and visible(u,v) then return v,true end
+    end
+end
+
+local function contactRange(u)
+    if u.inside then return 45 end
+    return u.contact or I.pistolContact
+end
+
+local function firstFire(r,u,shot)
+    local f=u.fire
+    if f and f.gun and not f.first and (shot or f.spent) then
+        f.first=if shot then "shot" else "ammo"
+        trace(r,u,f.first)
     end
 end
 
@@ -500,23 +569,24 @@ local function reviewFire(r,u)
     local old=u.target
     u.checkCombat=r.now+2.5
     if u.outSince or not I.live(u) or not I.live(old) then return end
-    local state=I.fireCheck(u,r.now)
-    if state=="busy" then return end
-    if state=="redraw" then u.checkCombat=r.now+1 return end
-    local active=call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)
-    if active and state~="quiet" and not old.outSince and not u.inside then return end
-    local sight=not old.outSince and visible(u,old)
-    if not sight and u.inside then
-        -- Garrison is a defensive order. Never follow a target out of a room.
+    local fixed=u.inside~=nil or u.holding==true
+    if fixed and (old.outSince or not visible(u,old) or I.distance2(u.pos,old.pos)>(contactRange(u)+10)^2) then
+        -- Hold and Garrison never follow a target out of sight or range.
         I.hold(u)
         u.nextWatch=r.now+0.45
         return
     end
+    local state=I.fireCheck(u,r.now)
+    firstFire(r,u,false)
+    if state=="busy" or state=="missing" then return end
+    if state=="redraw" then u.checkCombat=r.now+1 return end
+    local active=call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)
+    if active and state~="quiet" and not old.outSince then return end
+    local sight=fixed or (not old.outSince and visible(u,old))
     if not u.manual and not u.responder and (not sight or state=="quiet") then
-        local other=contact(r,u,if u.advance then u.contact or 32 elseif u.inside then 45 else 50,old)
+        local other=contact(r,u,contactRange(u),old)
         if other and (not sight or I.distance2(u.pos,other.pos)<=I.distance2(u.pos,old.pos)+9^2) then
-            u.retries=0
-            I.attack(u,other,r.now)
+            attack(r,u,other,true)
             if u.advance then u.advance.seen=r.now end
             vise.log(string.format("[RTS AI] New contact #%d -> #%d",u.id,other.id))
             return
@@ -527,8 +597,9 @@ local function reviewFire(r,u)
     -- only a dropped task or a prolonged dry spell with a clear sightline.
     if active==false or (state=="quiet" and sight) then
         u.retries=(u.retries or 0)+1
-        I.attack(u,old,r.now)
+        attack(r,u,old)
         u.checkCombat=r.now+math.min(8,3+u.retries*0.75)
+        if u.fire.gun then trace(r,u,"retry") end
         if u.retries==1 or u.retries==3 then
             vise.log(string.format("[RTS AI] Retry #%d -> #%d combat=%s weapon=%s sight=%s",
                 u.id,old.id,tostring(active),state or "ready",tostring(sight)))
@@ -548,9 +619,20 @@ local function observe(r,u)
     assert(exists==true,"Unit existence unknown")
     local before=u.hp
     u.hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
-    if before and u.hp<before and not u.damaged then
-        vise.log(string.format("[RTS Units] Hit #%d HP %d -> %d",u.id,before,u.hp))
-        u.damaged=true
+    if before and u.hp<before then
+        if not u.damaged then
+            vise.log(string.format("[RTS Units] Hit #%d HP %d -> %d t=%.2f",u.id,before,u.hp,r.now))
+            u.damaged=true
+        end
+        if r.automatic and #r.units<=10 then
+            for _,shooter in r.units do
+                local f=shooter.fire
+                if shooter.target==u and f and f.gun and not f.damage and alive(shooter) and not shooter.ride and not shooter.vehicleWait then
+                    f.damage=r.now
+                    trace(r,shooter,string.format("targetHP=%d->%d",before,u.hp))
+                end
+            end
+        end
     end
     if call("ENTITY::IS_ENTITY_DEAD","h->b",h)==true then
         u.dead,u.selected=true,false
@@ -616,8 +698,14 @@ local function observe(r,u)
     if targeting or u.street then
         local first=not u.shot or (u.rampage and not u.reported)
         if (first or r.automatic) and r.now>=(u.sampleShot or 0) then
-            u.sampleShot=r.now+(if u.rampage and not u.reported then 0.1 else 0.34)
-            if call("PED::IS_PED_SHOOTING","h->b",h) then
+            local opening=targeting and u.fire and u.fire.gun and not u.fire.first
+            u.sampleShot=r.now+(if opening or (u.rampage and not u.reported) then 0.1 else 0.34)
+            local shot=call("PED::IS_PED_SHOOTING","h->b",h)==true
+            if opening then
+                if not shot then I.sampleAmmo(u,r.now) end
+                firstFire(r,u,shot)
+            end
+            if shot then
                 u.shot=true
                 if u.fire then u.fire.last=r.now end
                 if u.rampage and r.rampage then
@@ -664,7 +752,7 @@ local function advance(r,u)
         end
         -- Let rifle users cover the advance from their longer stand-off
         -- distance. Retain another 10 m for an existing engagement.
-        local range=u.contact or 32
+        local range=contactRange(u)
         if nearby(u.target,range+10) then
             if visible(u,u.target) then a.seen=r.now end
             if a.seen and r.now-a.seen<1.5 then return end
@@ -672,7 +760,7 @@ local function advance(r,u)
         local target=contact(r,u,range)
         if target and I.live(u) then
             a.seen,u.retries,u.manual=r.now,0,nil
-            I.attack(u,target,r.now)
+            attack(r,u,target,true)
             vise.log(string.format("[RTS Units] Attack move #%d engage #%d",u.id,target.id))
             return
         end
@@ -713,18 +801,21 @@ local function auto(r)
     for _,u in r.units do
         if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
             or (enemyOf(r,u,u.target) and (u.manual or not u.target.outSince)) then continue end
-        local target,distance=nil,math.huge
-        if u.inside then
+        local target,sight,distance=nil,nil,math.huge
+        if u.inside or u.holding then
             if r.now<(u.nextWatch or 0) then continue end
             u.nextWatch=r.now+0.65
-            target=contact(r,u,45)
+            target,sight=contact(r,u,contactRange(u),nil,pressure,valid)
         else
-            for _,v in r.units do
-                if enemyOf(r,u,v) and not v.outSince then
-                    -- Prefer a nearby threat with fewer attackers. A short range
-                    -- advantage still outweighs assigning another shooter.
-                    local d=math.sqrt(I.distance2(u.pos,v.pos))+(pressure[v] or 0)*4.5
-                    if d<distance and valid(v) then target,distance=v,d end
+            -- Prefer a clear firing lane over chasing a nearer hidden enemy.
+            -- Mobile auto combat can still approach more distant opponents.
+            if r.automatic then target,sight=contact(r,u,contactRange(u),nil,pressure,valid) end
+            if not target then
+                for _,v in r.units do
+                    if enemyOf(r,u,v) and not v.outSince then
+                        local d=math.sqrt(I.distance2(u.pos,v.pos))+(pressure[v] or 0)*4.5
+                        if d<distance and valid(v) then target,distance=v,d end
+                    end
                 end
             end
         end
@@ -734,9 +825,13 @@ local function auto(r)
             end
             u.retries,u.manual=0,nil
             pressure[target]=(pressure[target] or 0)+1
-            I.attack(u,target,r.now)
+            attack(r,u,target,sight)
             dispatch-=1
             if dispatch==0 then break end
+        elseif u.target and (u.target.ride or u.target.vehicleWait) and valid(u) then
+            -- A target can start boarding while still alive. Cancel that
+            -- stale task even when there is no other eligible foot target.
+            I.hold(u)
         end
     end
 end

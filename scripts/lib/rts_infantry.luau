@@ -3,6 +3,8 @@ local Factions=require("rts_factions")
 local Infantry = {}
 local call = vise.native.call
 local pistol = 0x5875B5DC -- K17
+local emptyVehicle=string.rep("\0",16)
+Infantry.pistolContact=42
 Infantry.models = {
     "0x0CF7D6E42B585A9F", -- vise-validate: model-hash (g_m_m_penthouse_security_00)
     "0xAFC1AF61FA615800", -- vise-validate: model-hash (g_m_m_penthouse_security_01)
@@ -170,6 +172,11 @@ function Infantry.identity(u)
     -- mission, model or group mismatch still takes the strict error path.
     if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
         if not u.ride or not u.ride.check(u.ride,u) then return "unsafe","vehicle" end
+    elseif u.vehicleWait and (call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=emptyVehicle
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false) then
+        -- Do not lift a previous suspension, even during cleanup, on just
+        -- one contradictory read while boarding or leaving an unknown car.
+        return "unsafe","vehicle"
     end
     return if fresh then "new" else "owned"
 end
@@ -288,6 +295,12 @@ function Infantry.prepare(u,group,point)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,16,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,13,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,115,false)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,19,false) -- CanCommandeerVehicles
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,28,false) -- CanShootWithoutLos
+    if not u.responder then
+        call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,85,false) -- PreferMelee
+        call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,96,false) -- SwitchToAdvanceIfCantFindCover
+    end
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,7,true)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,50,false)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,197,false)
@@ -337,7 +350,7 @@ end
 function Infantry.move(u,p,now,pace)
     local walking=(pace or u.pace)=="Walk"
     Infantry.walk(u,p,walking)
-    u.inside,u.advance,u.fire=nil,nil,nil
+    u.inside,u.advance,u.fire,u.holding=nil,nil,nil,nil
     u.target,u.street,u.manual=nil,nil,nil
     u.move={point=p,anchor=u.pos,start=now,changed=now,
         limit=math.max(35,12+math.sqrt(Infantry.distance2(p,u.pos))*(if walking then 1.5 else 1))}
@@ -348,6 +361,21 @@ function Infantry.drawn(u)
     local gun=buffer.create(8)
     return call("WEAPON::GET_CURRENT_PED_WEAPON","h,buf,i32,b->b",u.handle,gun,0,false)
         and buffer.readu32(gun,0)==(u.weapon or pistol)
+end
+
+-- Reserve deltas are evidence of ammo use only. They never request police.
+function Infantry.sampleAmmo(u,now)
+    local f=u.fire
+    local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)
+    if not reserve or reserve<0 then return end
+    if f.reserve and reserve<f.reserve then
+        if not u.spent then
+            vise.log(string.format("[RTS AI] Ammo #%d side %d %d -> %d",u.id,u.side,f.reserve,reserve))
+            u.spent=true
+        end
+        f.last,f.spent=now,true
+    end
+    f.reserve=reserve
 end
 
 -- A short shooting sample can miss a complete burst. Ammo consumption
@@ -362,17 +390,7 @@ function Infantry.fireCheck(u,now)
         f.last=now
         return "busy"
     end
-    local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)
-    if reserve and f.reserve and reserve<f.reserve then
-        -- Keep this separate from IS_PED_SHOOTING. A reserve change
-        -- alone must never trigger a street response.
-        if not u.spent then
-            vise.log(string.format("[RTS AI] Ammo #%d side %d %d -> %d",u.id,u.side,f.reserve,reserve))
-            u.spent=true
-        end
-        f.last=now
-    end
-    f.reserve=reserve
+    Infantry.sampleAmmo(u,now)
     if f.last and now-f.last<1 then return "busy" end
     if not Infantry.drawn(u) then
         if f.redraw and now-f.redraw<4 then return "busy" end
@@ -389,7 +407,7 @@ function Infantry.fireCheck(u,now)
 end
 
 function Infantry.engage(u,handle,now)
-    posture(u,u.inside~=nil)
+    posture(u,u.inside~=nil or u.holding==true)
     if not u.fire or u.fire.handle~=handle then
         -- Sample on acquisition so the first short burst is also visible
         -- to a later review, even if every shot occurred between ticks.
@@ -404,7 +422,31 @@ function Infantry.engage(u,handle,now)
     u.move,u.target,u.street=nil,nil,nil
 end
 
+-- 1.0.2.1 eCombatFloats[30] is MaxShootingDistance. Preserve larger
+-- model defaults. Re-evaluate on gun changes, including switching back
+-- from a rifle. This does not alter weapon damage, ammo or accuracy.
+local function rangeForGun(u)
+    local requested=(u.contact or Infantry.pistolContact)+10
+    local current=call("PED::GET_COMBAT_FLOAT","h,i32->f32",u.handle,30)
+    if not (current>=0 and current<math.huge) then return end
+    if current~=u.fireRange then u.stockRange=current end
+    local wanted=math.max(u.stockRange,requested)
+    if current~=wanted then
+        call("PED::SET_COMBAT_FLOAT","h,i32,f32->",u.handle,30,wanted)
+        current=call("PED::GET_COMBAT_FLOAT","h,i32->f32",u.handle,30)
+    end
+    if current==wanted then u.fireRange=current return true end
+end
+
 function Infantry.attack(u,enemy,now)
+    if not u.responder and not enemy.responder and u.rangeGun~=u.weapon then
+        u.rangeGun=u.weapon
+        local ok,applied=pcall(rangeForGun,u)
+        if not ok or not applied then
+            u.fireRange=nil
+            vise.log("[RTS AI] Shooting distance unconfirmed #"..u.id)
+        end
+    end
     Infantry.engage(u,enemy.handle,now)
     u.target=enemy
     u.checkCombat=now+3
