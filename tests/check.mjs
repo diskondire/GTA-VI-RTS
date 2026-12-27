@@ -20,7 +20,7 @@ try {
     .replace('-- BATTLE TESTS', () => read('battle.luau') + '\nend\ndo\n' + read('transport.luau'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
-    .replace('-- EDITOR TESTS', () => read('loadout.luau') + '\n' + read('response.luau') + '\n' + read('preview.luau') + '\n' + read('editor.luau'))
+    .replace('-- EDITOR TESTS', () => read('loadout.luau') + '\n' + read('response.luau') + '\n' + read('preview.luau') + '\n' + read('catalogue.luau') + '\n' + read('editor.luau'))
     .replace('-- TERRAIN TESTS', () => read('terrain.luau'))
   try {
     await vm.loadstring(harness, 'mouse_checks', true)()

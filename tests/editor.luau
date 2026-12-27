@@ -96,6 +96,34 @@ do
     use("tab3") assert(has("STAGE BATTLE") and not has("FACTION") and not session.layout)
     use("tab1") use("collection") use("collection1")
     assert(not session.spawn and c.side==1 and not next(fake.actors))
+    do
+        local held={0x35,0x31,0xBC,0x2E,0x51}
+        local z=camera.z
+        use("factions")
+        for _,key in held do keys[key]=true end
+        frames(3) use("closeEdit",true) frames(5)
+        assert(not session.edit and not session.spawn and not session.layout and c.side==1 and camera.z==z)
+        for _,key in held do assert(session.keys[key]) keys[key]=nil end
+        frames(2)
+        use("factions") keys[0xBE]=true frames(2) use("apply") frames(2)
+        assert(c.side==1 and not session.edit)
+        keys[0xBE]=nil frame()
+        use("search")
+        frames(3)
+        local u,v=session.u,session.v
+        axes.RY,keys[0x4B]=0.9,true
+        frames(3) tap(13) frames(3)
+        assert(session.u==u and session.v==v and c.query=="K" and not session.typing)
+        axes.RY,keys[0x4B]=nil,nil
+        frame() use("clearSearch")
+        use("search")
+        for _,key in {83,87,65,84} do tap(key) end
+        tap(13) use("role3") use("placeChoice") assert(session.spawn and c.query=="SWAT")
+        use("kit") use("dropAPPEARANCE") use("model4") use("apply")
+        assert(c.role==4 and c.query=="" and session.spawn and region("destination"))
+        tap(27) choose(1,1) tap(27)
+        print("PASS held editor shortcuts, stick-mapped typing and armed placement after a filtered template change")
+    end
     local heldZ,startZ=camera.z,fake.issued
     use("collection")
     move(0.48,0.40) motion({wheel=-120,dx=0,dy=0}) frames(3)
@@ -402,6 +430,14 @@ do
     assert(member.move and not member.advance and not r.units[2].advance)
     use("hold")
     assert(member.holding and r.units[2].holding and not r.units[3].holding and not member.move)
+    use("edit") keys[8]=true frames(2) use("closeEdit",true) frames(3)
+    assert(not session.edit and not r.cleaning and r.units[1]==member and member.selected)
+    keys[8]=nil frame()
+    use("edit") keys[8]=true frames(2)
+    member.selected=false frames(3)
+    assert(not session.edit and not r.cleaning and r.units[1]==member and session.keys[8])
+    keys[8]=nil member.selected=true frame()
+    print("PASS held Backspace on manual and automatic editor dismissal leaves field intact")
     local issuedCount,movedCount=fake.issued,fake.moves
     use("tab1") use("collection") use("collection2")
     use("role3")

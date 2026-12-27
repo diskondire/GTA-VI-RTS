@@ -101,7 +101,11 @@ local function canvas(ui,s,w,h)
             g.box(x,y,ww,hh,if active or hot then gold else border,0.94)
             g.box(x+1,y+1,ww-2,hh-2,fill,0.97)
         end
-        if icon then g.icon(icon,x+23,y+hh/2,27,c) end
+        if icon then
+            -- Keep the dock's longest labels clear of the icon cell.
+            if hh<=36 then g.icon(icon,x+17,y+hh/2,24,c)
+            else g.icon(icon,x+23,y+hh/2,27,c) end
+        end
         local font=size or 19
         g.text(name,x+ww/2+(if icon then 13 else 0),y+(hh-font*1.3)*0.5,font,if active then white else c)
     end
@@ -192,8 +196,8 @@ local function catalogue(g,s,r,canPlace,canStage)
     if index<=3 then
         local kit=s.kits[c.side]
         if index~=1 then g.text(I.roles[c.role].name,a+74,foot+42,16,dim,0) end
-        g.text(chosen.gun,a+74,foot+65,17,marks[c.side],0)
-        if kit.armor then g.text(kit.armor.."%",a+150,foot+65,15,dim,0) end
+        g.text(chosen.gun,a+74,foot+65,if kit.armor then 15 else 17,marks[c.side],0)
+        if kit.armor then g.text(kit.armor.."%",a+149,foot+65,14,dim,0) end
         g.btn(if canPlace then "kit" else 0,a+width-101,foot+49,101,39,"LOADOUT",false,nil,15)
     else
         g.text(chosen.detail,a+74,foot+48,if #chosen.detail>22 then 14 else 17,dim,0)
@@ -206,8 +210,9 @@ local function catalogue(g,s,r,canPlace,canStage)
         local placing=s.spawn and index==s.placeIndex and c.side==s.side
         local over=g.hit(a,foot+119,width-right-5,46,"destination")
         g.box(a+3,foot+132,18,18,marks[c.side])
-        g.text("PLACE ON:",a+28,foot+131,15,if over then gold else white,0)
-        g.text(teams[c.side],a+109,foot+131,15,marks[c.side],0)
+        local narrow=width-right<175
+        g.text("PLACE ON:",a+(if narrow then 24 else 28),foot+131,if narrow then 14 else 15,if over then gold else white,0)
+        g.text(teams[c.side],a+(if narrow then 102 else 111),foot+131,if narrow then 14 else 15,marks[c.side],0)
         local label=if placing then "CANCEL" elseif c.tab==2 then "PLACE GROUP" elseif c.vehicles then "PLACE VAN" else "PLACE UNIT"
         g.btn(if not canPlace then 0 elseif placing then 3 else "placeChoice",a+width-right,foot+119,right,46,label,canPlace,nil,16)
     end
@@ -315,6 +320,7 @@ local function toolbar(g,s,r,q,totals)
         local width=math.min(249,edge-982)
         g.btn(21,834,12,width,42,"TELEPORT TO WAYPOINT",true,nil,if width<220 then 14 else 17)
     elseif not s.typing then
+        g.hit(834,12,140,42)
         g.text("V   GTA MAP",854,23,16,dim,0)
     end
     if edge>=(if gps then 1524 else 1448) and not g.compact then
@@ -491,7 +497,7 @@ local function inspector(g,s,q,x,y)
     g.box(x+15,y+110,16,16,c)
     local kit=if not van and q.gun then Loadout.guns[q.gun].name elseif not van and n>0 then "MIXED" else teams[q.side]
     g.text(kit,x+40,y+109,14,white,0)
-    g.text(q.state or "READY",x+151,y+109,if #(q.state or "")>10 then 12 else 14,white)
+    g.text(q.state or "READY",x+201,y+109,if #(q.state or "")>10 then 12 else 14,white,2)
     if not (q.vans>1 or (van and van.borrowed) or (q.foot>0 and q.vans>0)) then
         g.btn("edit",x+208,y+102,45,32,"EDIT",false,nil,14)
     end
@@ -649,9 +655,9 @@ local function orders(g,s,r,q,t,totals)
     for _,u in q.troops do
         if inside and u.inside~=r.door.room then inside=false end
     end
-    btn(32,0,0,99,"MOVE","move")
-    btn(if foot then "advance" else 0,107,0,144,"ATTACK MOVE","target")
-    btn(if foot and unlocked then "hold" else 0,259,0,95,"HOLD","hold",q.state=="HOLDING")
+    btn(32,0,0,95,"MOVE","move")
+    btn(if foot then "advance" else 0,103,0,152,"ATTACK MOVE","target")
+    btn(if foot and unlocked then "hold" else 0,263,0,91,"HOLD","hold",q.state=="HOLDING")
     btn(if q.foot>0 and unlocked then 19 else 0,362,0,121,if inside then "EXIT" elseif r.search and not r.search.auto then "CANCEL" else "GARRISON","building")
     btn(31,491,0,112,follow,"follow",s.tracking)
     btn(if n>1 and not q.team then "group" else 0,0,1,105,"G   GROUP")

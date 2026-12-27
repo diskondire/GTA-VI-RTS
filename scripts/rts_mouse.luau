@@ -561,6 +561,10 @@ local function pointer(s, dt)
         end
         if s.mouseUntil and s.age<s.mouseUntil then return end
     end
+    -- The runner also maps IJKL to the right stick. A filtered character
+    -- must not move the pointer via an alternate input source.
+    if s.typing or ((s.keys or s.edit or s.popup) and
+        (physical(0x49) or physical(0x4A) or physical(0x4B) or physical(0x4C))) then return end
     local ux = look("PAD::GET_CONTROL_UNBOUND_NORMAL", lookX)
     local uy = look("PAD::GET_CONTROL_UNBOUND_NORMAL", lookY)
     local nx = look("PAD::GET_CONTROL_NORMAL", lookX)
@@ -808,6 +812,15 @@ end
 local letters={8,13,27,32,0xBC,0xBE}
 for i=48,57 do table.insert(letters,i) end
 for i=65,90 do table.insert(letters,i) end
+-- Suppress shortcuts held across dismissal, including an editor closed
+-- automatically when its selected troops change. End and F2 always work.
+local extraKeys={0x10,0x11,0x21,0x22,0x24,0x2E,0xBB,0xBD}
+local function latchHeld(s)
+    local held={}
+    for _,key in letters do if physical(key) then held[key]=true end end
+    for _,key in extraKeys do if physical(key) then held[key]=true end end
+    s.keys=held
+end
 local escapeControls={}
 local textControls={0x0F39B3D4} -- Radar mode in the installed VISE UI kit.
 for _,name in {"FRONTEND_PAUSE","FRONTEND_PAUSE_ALTERNATE","FRONTEND_CANCEL","GAME_MENU_CANCEL","GAME_MENU_OPTION"} do
@@ -1080,9 +1093,7 @@ local function travel(s,action,dt)
     elseif action~="closeMap" then return end
     s.map,s.drawnMap,s.redrawUnits=nil,nil,true
     modeChange(s)
-    s.keys={}
-    for _,key in letters do if physical(key) then s.keys[key]=true end end
-    for _,key in {0x21,0x22,0x24,0x2E} do if physical(key) then s.keys[key]=true end end
+    latchHeld(s)
 end
 
 local function commands(s,dt)
@@ -1098,15 +1109,21 @@ local function commands(s,dt)
         or (action~=nil and action~=19)) then Entry.clear(field) end
     if action~=nil then
         releasePress(s)
-        if s.popup then
-            s.keys=s.keys or {}
-            for _,key in letters do if physical(key) then s.keys[key]=true end end
-        end
+        if s.popup or s.typing then latchHeld(s) end
     end
     if s.edit then
-        local resume=s.edit.resumePlacement and action=="apply"
+        local updated=s.edit.kind=="kit" and action=="apply"
+        local resume=updated and s.edit.resumePlacement
         Editor.action(s,field,Hud.selection(field),action)
-        if resume and not s.edit then place(s,s.catalog.index,s.catalog.side,true) end
+        if not s.edit then
+            latchHeld(s)
+            if updated then
+                local c=s.catalog
+                local _,chosen=Catalogue.rows(c,s.kits[c.side])
+                if not chosen then c.query,c.offset,c.scroll="",0,0 end
+                if resume then place(s,c.index,c.side,true) end
+            end
+        end
         return
     end
     if s.map or action=="map" then travel(s,action,dt) return end
@@ -1456,7 +1473,7 @@ local function tick(dt)
     if not session then return end
     if s.popup and s.popup~="collection" then
         local q=Hud.selection(field)
-        if not q.side or q.foot==0 then s.popup=nil end
+        if not q.side or q.foot==0 then latchHeld(s) s.popup=nil end
     end
     if s.carSearch then nearbyOrder(s) end
     if s.crewVan then

@@ -49,10 +49,17 @@ function Catalogue.role(c,role)
     c.role=role
 end
 
+-- Search accepts letters, digits and spaces. Match PD90 to PD-90 and
+-- Duke556 to Duke 556 without editing the displayed query or kit names.
+local function searchKey(text)
+    return (string.upper(text):gsub("[^A-Z0-9]",""))
+end
+
 -- Values in the list include their exact placement identity. Search also
 -- considers the real equipment in mixed templates, including secondary roles.
 function Catalogue.rows(c,kit)
     local rows,chosen={},nil
+    local query=searchKey(c.query)
     local function row(index,role)
         local item=templates[index]
         local mixed=item.composition
@@ -71,7 +78,7 @@ function Catalogue.rows(c,kit)
         elseif index==2 or index==3 then
             tags..=" "..I.roles[c.role].name
         end
-        if not string.find(string.upper(tags),c.query,1,true) then return end
+        if query~="" and not string.find(searchKey(tags),query,1,true) then return end
         local entry={index=index,role=role,name=name,gun=gun,detail=detail,icon=item[3],
             action=if role and role~=1 then "role"..role else "pick"..index}
         table.insert(rows,entry)
