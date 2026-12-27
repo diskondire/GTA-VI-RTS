@@ -70,7 +70,11 @@ do
                 assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
             end
             noClock()
+            assert(blocked.INPUT_MAP)
             tap(M) assert(session.map and has("TACTICAL MAP"))
+            keys[0x56]=true frame()
+            assert(not blocked.INPUT_MAP and not blocked.INPUT_FRONTEND_PAUSE_ALTERNATE and session.map)
+            keys[0x56]=nil frame() assert(blocked.INPUT_MAP)
             assert(overlay or has("survey"))
             for _,a in session.regions do assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1) end
             tap(27) assert(not session.map and not session.spawn)
@@ -230,7 +234,10 @@ do
     assert(has("No matching units") and not r.fighting and not r.cleaning)
     tap(0x4D)
     assert(c.query=="WU M" and not session.map and blocked.INPUT_MAP and blocked.INPUT_FRONTEND_MAP)
-    tap(8)
+    keys[0x56]=true frame() assert(blocked.INPUT_MAP and blocked.INPUT_FRONTEND_PAUSE_ALTERNATE)
+    tap(13) frames(2) assert(blocked.INPUT_MAP)
+    keys[0x56]=nil frame()
+    use("search") tap(8) tap(8)
     tap(8) tap(8) tap(8) tap(0x4B) tap(0x31) tap(0x37)
     assert(c.query=="K17" and not has("Groups") and not session.layout)
     keys[0x31]=true frame() tap(13) frames(2)

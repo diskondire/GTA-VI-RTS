@@ -830,10 +830,10 @@ for _,name in {"FRONTEND_ACCEPT","GAME_MENU_ACCEPT","OPEN_WHEEL_MENU","CHARACTER
     "PHONE","CELLPHONE_CANCEL","HUD_SPECIAL","SPECIAL_ABILITY","NEXT_CAMERA","LOOK_BEHIND","CONTEXT_Y"} do
     table.insert(textControls,hash("INPUT_"..name))
 end
--- This runner also opens the native map from physical M. Keep V
--- available for GPS editing outside text entry.
+-- The native map can react before the tick that first sees M.
+-- Reserve the map actions in advance and let V through deliberately.
 local mapControls={0x0F39B3D4,0xE8342FF2}
-for _,name in {"MAP","OPEN_MAP","FRONTEND_MAP","GAME_MENU_MAP","FRONTEND_PAUSE","FRONTEND_PAUSE_ALTERNATE"} do
+for _,name in {"MAP","OPEN_MAP","FRONTEND_MAP","GAME_MENU_MAP"} do
     table.insert(mapControls,hash("INPUT_"..name))
 end
 local function blockMenu(list)
@@ -850,13 +850,14 @@ local function keyboard(s)
             for _,v in field.vehicles do if v.selected then capture=true break end end
         end
     end
-    if capture or s.escHeld then
-        blockMenu(escapeControls)
-        s.escHeld=physical(27)
-    end
-    if s.typing or physical(0x4D) or s.mapKeyHeld then
+    local gps=not (s.typing or s.edit or s.popup or s.escHeld or physical(27) or physical(0x4D))
+        and down(0x56)
+    if not gps then
         blockMenu(mapControls)
-        s.mapKeyHeld=physical(0x4D)
+        if capture or s.escHeld or physical(0x4D) then
+            blockMenu(escapeControls)
+            s.escHeld=physical(27)
+        end
     end
     if s.typing or s.keys then
         blockMenu(textControls)
