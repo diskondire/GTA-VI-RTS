@@ -4,6 +4,7 @@ local call = vise.native.call
 local Terrain = require("rts_terrain")
 local Roster = require("rts_roster")
 local Battle = require("rts_battle")
+local Hud = require("rts_hud")
 local field = Roster.new()
 local overlay = vise.ui
 local ui = overlay
@@ -11,6 +12,21 @@ local ui = overlay
 -- sprite backend runs exclusively on script ticks, in 1080-high UI units.
 local hasKit,kit=pcall(require,"ui_kit_draw")
 local sprites={}
+local symbols=require("rts_symbols")
+local atlas
+local function symbol(key,x,y,width,height,tint)
+    local e=symbols[key]
+    if not e or not atlas then return false end
+    if not e.uv then e.uv={e[1]/2048,e[2]/1024,(e[1]+e[3])/2048,(e[2]+e[4])/1024} end
+    kit.image(atlas,x,y,width,height,tint,e.uv)
+    return true
+end
+function sprites.badge(key,x,y,size,tint)
+    return symbol(key,x-size/2,y-size/2,size,size,tint or {255,255,255,1})
+end
+function sprites.budget()
+    return if atlas then 140 else 46
+end
 local function color(r,g,b,a) return {r*255,g*255,b*255,a} end
 function sprites.viewport_size() return kit.width(),kit.height() end
 function sprites.draw_rect(x,y,w,h,r,g,b,a)
@@ -25,6 +41,17 @@ end
 function sprites.draw_text(x,y,label,r,g,b,a)
     kit.text(label,x,y,{size=17,color=color(r,g,b,a),max_width=398})
 end
+function sprites.draw_text_px(x,y,label,size,r,g,b,a,weight,align)
+    local word=symbols[label]
+    if word and atlas then
+        local width=word[3]*size/38
+        return symbol(label,x-(align or 0)*width/2,y-4*size/38,width,60*size/38,color(r,g,b,a))
+    end
+    kit.text(label,x,y,{size=size,color=color(r,g,b,a),
+        face=if weight==2 then "bold" else "plain",
+        align=if align==1 then "center" elseif align==2 then "right" else "left"})
+    return true
+end
 local function spriteScreen()
     local w,h=buffer.create(8),buffer.create(8)
     call("GRAPHICS::GET_ACTUAL_SCREEN_RESOLUTION","buf,buf->",w,h)
@@ -37,6 +64,7 @@ local function chooseHud()
     if overlay.available() then return true end
     if not hasKit then return false end
     spriteScreen()
+    if kit.picture and kit.image then atlas=kit.picture("lib/rts_symbols.png","rts03_symbols") end
     kit.begin_frame(0)
     kit.end_frame()
     if kit.backend()~="game" then return false end
@@ -89,6 +117,11 @@ vise.events.on("rts03.pointer.delta",function(delta)
     if not s.connected then log("GameInput connected") s.connected=true end
     s.rawX+=dx
     s.rawY+=dy
+    local wheel=delta.wheel
+    if type(wheel)=="number" and wheel~=0 and math.abs(wheel)<=12000 then
+        if not s.wheelSeen then log("Wheel received "..wheel) s.wheelSeen=true end
+        s.scroll=math.clamp(s.scroll+wheel/120,-18,18)
+    end
 end)
 
 -- The trainer leaves LOOK_LR/UD readable while suppressing gameplay actions.
@@ -99,6 +132,7 @@ end
 for _, name in {
     "MOVE_LR", "MOVE_UD", "MOVE_UP_ONLY", "MOVE_DOWN_ONLY", "MOVE_LEFT_ONLY",
     "MOVE_RIGHT_ONLY", "RELOAD", "COVER", "CONTEXT", "ENTER", "JUMP", "SPRINT", "DUCK",
+    "WEAPON_WHEEL_NEXT", "WEAPON_WHEEL_PREV", "SELECT_NEXT_WEAPON", "SELECT_PREV_WEAPON",
 } do
     table.insert(controls, hash("INPUT_" .. name))
 end
@@ -188,14 +222,16 @@ local function start()
     end
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     local s = {
+        debug=down(0x42),help=false,pages={1,1},
         yaw=0,pitch=pitch,orbitX=0,orbitY=0,
         ped = ped, x = x, y = y, z = z, east = 0, north = 0, height = 34,
         u = 0.5, v = 0.5, aspect = 16/9, left = down(1), right = down(2),
         lefts = 0, rights = 0, drags = 0, ping = 0, source = "WAIT",
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
-        age = 0, hudGap = 0, screen = {}, rawX=0, rawY=0, renew=0,
+        age = 0, scroll=0, hudGap = 0, screen = {}, rawX=0, rawY=0, renew=0,
     }
+    previous[0x42]=s.debug
     terrain.pitch,terrain.yaw=pitch,0
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
@@ -226,13 +262,18 @@ local function pan(s, dt)
     local yaw=axis(0x51,0x45)*dt*math.pi/2-s.orbitX*0.0035
     local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
     s.orbitX,s.orbitY=0,0
-    local reset,focus=pressed(0x24),pressed(0x43)
+    local reset,focus=pressed(0x24),pressed(0x43) or s.focus
+    s.focus=nil
+    local wheel=s.scroll*(1-math.exp(-22*dt))
+    s.scroll-=wheel
+    if math.abs(s.scroll)<0.01 then wheel+=s.scroll s.scroll=0 end
     local rotate=reset or yaw~=0 or tilt~=0
     if reset then -- Home
+        s.scroll=0
         s.east, s.north, s.height = 0, 0, 34
         s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
-    elseif dx~=0 or dy~=0 or zoom~=0 or dolly~=0 or rotate or focus then
+    elseif dx~=0 or dy~=0 or zoom~=0 or dolly~=0 or wheel~=0 or rotate or focus then
         if focus then
             local squad=Battle.squad(field)
             local p=terrain.point
@@ -252,7 +293,19 @@ local function pan(s, dt)
         s.yaw=(s.yaw+yaw)%(2*math.pi)
         s.pitch=math.clamp(s.pitch+tilt,math.rad(-88),math.rad(-20))
         if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,16,60) end
-        if dolly~=0 then s.height=math.clamp(s.height*math.exp(1.55*dolly*dt),3.5,60) end
+        if dolly~=0 or wheel~=0 then
+            -- Account for the camera boom limit at shallow angles.
+            local px,py,pz=cameraPosition(s)
+            local ceiling=math.min(60,19.49*-math.sin(pitch)/math.cos(s.pitch))
+            s.height=math.clamp(math.min(ceiling,s.height)*math.exp(1.55*dolly*dt-0.18*wheel),3.5,ceiling)
+            if wheel~=0 and not rotate and not focus and not s.layout and s.viewportWidth
+                and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
+                local x,y,z=cameraPosition(s)
+                local ok,ex,ny=pcall(Terrain.zoomOffset,terrain,
+                    {u=s.u,v=s.v,w=s.viewportWidth,h=s.viewportHeight},x-px,y-py,z-pz)
+                if ok then s.east+=ex s.north+=ny end
+            end
+        end
         local step=dt*s.height*(if down(0x10) then 1.1 else 0.58)/math.sqrt(math.max(1,dx*dx+dy*dy))
         local a,b=math.cos(s.yaw),math.sin(s.yaw)
         local x,y=s.east+(dx*a-dy*b)*step,s.north+(dy*a+dx*b)*step
@@ -370,10 +423,17 @@ end
 -- Shared button state prevents counting a press twice when both callbacks see it.
 local function clicks(s)
     local left, right = down(1), down(2)
+    local button=if not s.debug then Hud.hit(s,s.displayU,s.displayV) else nil
     if left and not s.left then
-        s.dragU, s.dragV = s.displayU or s.u, s.displayV or s.v
-        s.dragSide = s.spawn
+        s.button=button
+        if not button then
+            s.dragU,s.dragV=s.displayU or s.u,s.displayV or s.v
+            s.dragSide=s.spawn
+        end
         s.lefts += 1
+    elseif not left and s.button then
+        if button==s.button and button~=0 then s.action=button end
+        s.button=nil
     elseif not left and s.dragU then
         local u,v=s.displayU or s.u,s.displayV or s.v
         local drag=math.max(math.abs(s.dragU-u)*s.aspect,math.abs(s.dragV-v))>0.006
@@ -386,7 +446,7 @@ local function clicks(s)
         end
         s.dragU = nil
     end
-    if right and not s.right then
+    if right and not s.right and not button then
         s.rights += 1
         -- Snapshot the pointer the player saw, including HUD-only presses.
         if s.displayU then
@@ -402,7 +462,7 @@ end
 -- placement gets two nearby alternatives. Never slide a unit to another block.
 local function stage(s,n)
     if field.cleaning or field.fighting or Roster.busy(field) or #field.units>0 then
-        field.status="Reset first"
+        Roster.note(field,"Reset first")
         return
     end
     Terrain.clear(terrain)
@@ -412,15 +472,36 @@ local function stage(s,n)
     local dx,dy=-5393.4-s.x,3493.4-s.y
     local x,y=s.x+s.east,s.y+s.north
     if dx*dx+dy*dy<=36^2 and math.abs(s.z-66.8)<4 and s.east==0 and s.north==0 then
-        s.east,s.north,s.height=dx,dy,if n==10 then 30 else 26
+        s.east,s.north,s.height=dx,dy,if n>=30 then 44 elseif n>10 then 36 elseif n==10 then 30 else 26
         x,y=s.x+dx,s.y+dy
         local cx,cy,cz=cameraPosition(s)
         call("CAMERA::SET_CAM_COORD","i32,v3,b->",s.cam,cx,cy,cz,false)
     elseif s.east*s.east+s.north*s.north<10^2 then
         y+=7
     end
-    s.layout={x=x,y=y,z=s.z,n=n,index=1,tries=0,settle=s.age+0.15}
+    s.layout={x=x,y=y,z=s.z,n=n,index=1,tries=0,spare={0,0},settle=s.age+0.15}
     Roster.note(field,"Staging "..n.."v"..n)
+end
+
+-- Reserve the edges of the formation for obstructed ground. Failed slots
+-- advance a per-team cursor so no whole platoon queues at the same obstacle.
+local function formation(plan,side,i)
+    if plan.n<=10 then
+        local rank=math.floor(i/5)
+        local row=i%5-(math.min(5,plan.n)-1)/2
+        return ({4.6,2.5,6.7})[plan.tries+1]+rank*2.45,row*2.35+rank*0.85
+    end
+    local files=if plan.n>=30 then 10 else 7
+    local column=math.floor(i/files)
+    if plan.tries==0 then
+        local row=i%files-(math.min(files,plan.n-column*files)-1)/2
+        return (if plan.n==40 then 2.85 else 4.2)+column*(if plan.n==40 then 1.86 else 2.06),
+            row*2.15+(column%2)*0.42
+    end
+    local slot=plan.spare[side]
+    plan.spare[side]+=1
+    local wing=if math.floor(slot/4)%2==0 then -1 else 1
+    return 2.7+(slot%4)*1.91,wing*((files+1)*1.075+math.floor(slot/8)*2.05)
 end
 
 local function placeNext(s)
@@ -431,7 +512,7 @@ local function placeNext(s)
         if #field.units>=plan.index then
             plan.tries=0
             plan.index+=1
-        elseif plan.tries>=3 then
+        elseif plan.tries>=(if plan.n>10 then 9 else 3) then
             s.layout=nil
             Roster.note(field,"Blocked - finish with 1 / 2")
             return
@@ -444,10 +525,8 @@ local function placeNext(s)
     end
     local side=(plan.index-1)%2+1
     local i=math.floor((plan.index-1)/2)
-    local rank=math.floor(i/5)
-    local row=i%5-(math.min(5,plan.n)-1)/2
-    local gap=({4.6,2.5,6.7})[plan.tries+1]+rank*2.45
-    local u,v=projectUnit({x=plan.x+(if side==1 then -gap else gap),y=plan.y+row*2.35+rank*0.85,z=plan.z-0.8})
+    local gap,offset=formation(plan,side,i)
+    local u,v=projectUnit({x=plan.x+(if side==1 then -gap else gap),y=plan.y+offset,z=plan.z-0.8})
     if not u or u<0 or u>1 or v<0 or v>1 then
         s.layout=nil
         Roster.note(field,"View lost - finish with 1 / 2")
@@ -459,17 +538,45 @@ local function placeNext(s)
 end
 
 local function commands(s)
+    local action=s.action
+    s.action=nil
     local small,full,large=pressed(0x34),pressed(0x35),pressed(0x36)
+    local massive,thirty,forty=pressed(0x37),pressed(0x38),pressed(0x39)
+    thirty,forty=thirty or action==17,forty or action==18
     local reset=pressed(0x08) -- Backspace
     local fight=pressed(0x20) -- Space
+    reset,fight=reset or action==8,fight or action==7
+    small,full,large=small or action==4,full or action==5,large or action==6
+    if (action==1 or action==2) and not field.fighting then s.spawn=action end
+    if action==3 then s.spawn=nil end
+    if action then s.pickLeft,s.click,s.dragU=nil,nil,nil end
+    if action==9 then s.hide=not s.hide end
+    if action==16 then s.help=not s.help end
+    if action==15 then s.focus=true end
+    if action==13 or action==14 then
+        local side=action-12
+        local n=0
+        for _,u in field.units do
+            if u.side==side and u.ready and not u.dead and u.pos then n+=1 end
+        end
+        s.pages[side]=s.pages[side]%math.max(1,math.ceil(n/5))+1
+    end
+    if type(action)=="table" or action==10 or action==11 then
+        Battle.roster(field,if type(action)=="table" then action else action-9)
+        s.spawn=nil
+        log("Roster selected "..#Battle.squad(field))
+    end
     if reset or field.cleaning then
+        s.pages[1],s.pages[2]=1,1
         if reset then Roster.reset(field) end
         s.layout=nil
         s.spawn,s.pickLeft,s.click,s.dragU,s.ping=nil,nil,nil,nil,0
         Terrain.clear(terrain)
         return
     end
-    if not s.layout and (small or full or large) then stage(s,if large then 10 elseif full then 5 else 3) end
+    if not s.layout and (small or full or large or massive or action==12 or thirty or forty) then
+        stage(s,if forty then 40 elseif thirty then 30 elseif massive or action==12 then 20 elseif large then 10 elseif full then 5 else 3)
+    end
     if s.layout then
         s.pickLeft,s.click,s.dragU,s.spawn=nil,nil,nil,nil
         placeNext(s)
@@ -559,10 +666,13 @@ local function tick(dt)
         return
     end
     suppress(controls)
+    if pressed(0x42) then s.debug=not s.debug s.button,s.dragU=nil,nil end
+    if pressed(0x48) then s.help=not s.help s.hide=false end
+    if pressed(0x56) then s.hide=not s.hide s.button,s.dragU=nil,nil end
     if pressed(0x4D) then -- M
         mode = mode % #sources + 1
         requestMouse(false)
-        s.renew,s.rawX,s.rawY=0,0,0
+        s.renew,s.rawX,s.rawY,s.scroll=0,0,0,0
         s.pick, s.source = nil, "WAIT"
         log("mode " .. sources[mode] .. " | " .. summary(s))
     end
@@ -624,10 +734,12 @@ local function draw(s)
     s.aspect = w/h
     s.displayU, s.displayV, s.viewportWidth, s.viewportHeight = s.u, s.v, w, h
     local x, y = s.u*w, s.v*h
+    local row=function() end
+    if s.debug then
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
     ui.draw_rect(a, b, 422, if ui==sprites then 121 else 211, 0.023, 0.047, 0.058, 0.91, 5)
     ui.draw_rect(a, b+7, 3, 22, 0.4, 1, 0.77, 1)
-    local function row(i, label, highlight)
+    row=function(i, label, highlight)
         -- Each sprite glyph consumes part of the shared game draw budget.
         if ui==sprites then
             if i>=2 and i<=6 then return end
@@ -647,8 +759,11 @@ local function draw(s)
         "Input call failed:" .. (if s.failedU then " U" else "") .. (if s.failedN then " N" else "")
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
-    drawDestination(terrain,w,h)
-    s.screen=Battle.draw(field,s.spawn,row,w,h,ui)
+    end
+    if s.debug or not terrain.point or not terrain.point.side then drawDestination(terrain,w,h) end
+    local blues,reds,selected
+    s.screen,blues,reds,selected=Battle.draw(field,s.spawn,row,w,h,ui,s.debug)
+    if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected) end
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
@@ -667,6 +782,8 @@ local function draw(s)
     cross(0.02,0.05,0.06,5)
     if s.right then cross(1,0.73,0.27,2)
     elseif s.left then cross(0.4,1,0.76,2)
+    elseif s.spawn==1 then cross(0.3,0.8,1,3)
+    elseif s.spawn==2 then cross(1,0.37,0.3,3)
     else cross(1,1,1,2) end
     s.hudGap = 0
 end

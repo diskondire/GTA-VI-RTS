@@ -15,7 +15,7 @@ static HMODULE library;
 static IGameInput *input;
 static ULONGLONG deadline, last_tick;
 static bool tracking, reported;
-static int64_t last_x, last_y;
+static int64_t last_x, last_y, last_wheel;
 
 static bool connect_mouse(void) {
     library = LoadLibraryExW(L"GameInput.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -32,7 +32,7 @@ static void disconnect_mouse(void) {
     input = NULL;
 }
 
-static bool position(int64_t *x, int64_t *y) {
+static bool position(int64_t *x, int64_t *y, int64_t *wheel) {
     IGameInputReading *reading = NULL;
     if (!input || FAILED(input->lpVtbl->GetCurrentReading(input, GameInputKindMouse, NULL, &reading))
             || !reading) return false;
@@ -42,6 +42,7 @@ static bool position(int64_t *x, int64_t *y) {
     if (ok) {
         *x = mouse.positionX;
         *y = mouse.positionY;
+        *wheel = mouse.wheelY;
     }
     return ok;
 }
@@ -58,18 +59,21 @@ static void VISE_CALL enable(void *user, vise_str_view_t name, vise_str_view_t p
     deadline = on ? now + 1800 : 0;
 }
 
-static void publish(const vise_host_api_v1 *api, ULONGLONG now, int64_t x, int64_t y) {
+static void publish(const vise_host_api_v1 *api, ULONGLONG now, int64_t x, int64_t y, int64_t wheel) {
     const bool fresh = !tracking || now - last_tick > 300;
     int64_t dx = fresh ? 0 : x - last_x;
     int64_t dy = fresh ? 0 : y - last_y;
+    int64_t dw = fresh ? 0 : wheel - last_wheel;
     tracking = true;
     last_tick = now;
     last_x = x;
     last_y = y;
-    if (reported && !dx && !dy) return;
+    last_wheel = wheel;
+    if (dw < -12000 || dw > 12000) dw = 0;
+    if (reported && !dx && !dy && !dw) return;
     if (dx < -8192 || dx > 8192 || dy < -8192 || dy > 8192) return;
     char json[80];
-    int size = snprintf(json, sizeof json, "{\"dx\":%d,\"dy\":%d}", (int)dx, (int)dy);
+    int size = snprintf(json, sizeof json, "{\"dx\":%d,\"dy\":%d,\"wheel\":%d}", (int)dx, (int)dy, (int)dw);
     if (size <= 0 || (size_t)size >= sizeof json) return;
     vise_str_view_t payload = {json, (size_t)size};
     if (api->emit_event(api->ctx, VIEW("rts03.pointer.delta"), payload, VISE_EVENT_EMIT_EXCLUDE_SELF) == VISE_OK)
@@ -86,14 +90,14 @@ static void VISE_CALL poll_mouse(void *user, double dt) {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     int32_t menu = 0;
-    int64_t x, y;
+    int64_t x, y, wheel;
     if (pid != GetCurrentProcessId() ||
         (host.is_menu_open && host.is_menu_open(host.ctx, &menu) == VISE_OK && menu) ||
-        !position(&x,&y)) {
+        !position(&x,&y,&wheel)) {
         tracking = false;
         return;
     }
-    publish(&host,now,x,y);
+    publish(&host,now,x,y,wheel);
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info) {
@@ -101,7 +105,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info) {
         !api->unsubscribe_event || !api->register_tick || !api->unregister_tick)
         return VISE_ERR_ABI_MISMATCH;
     *info = (vise_plugin_info_v1){sizeof(*info),VISE_ABI_MAJOR,VISE_ABI_MINOR,
-        VIEW("RTS Pointer"),VIEW("0.3.0"),VIEW("GTA VI RTS")};
+        VIEW("RTS Pointer"),VIEW("0.4.0"),VIEW("GTA VI RTS")};
     if (!connect_mouse()) {
         api->log(api->ctx, VISE_LOG_WARN, VIEW("[RTS Pointer] GameInput unavailable"));
         disconnect_mouse();
@@ -117,7 +121,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info) {
         disconnect_mouse();
         return result;
     }
-    api->log(api->ctx, VISE_LOG_INFO, VIEW("[RTS Pointer] GameInput ready"));
+    api->log(api->ctx, VISE_LOG_INFO, VIEW("[RTS Pointer] GameInput ready + wheel"));
     return VISE_OK;
 }
 

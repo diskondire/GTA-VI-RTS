@@ -1,63 +1,50 @@
-# GTA VI RTS — Experiment 03 · Infantry combat
+# GTA VI RTS · Experiment 03
 
-**[ChatGPT and Codex handoff](HANDOFF.md)** · [Offline checks](#offline-checks) · [Exit and recovery](#exit-and-recovery)
+Single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Create infantry, command either faction and watch native AI fight through the free camera. [Live evidence, current issues and rollback](HANDOFF.md).
 
-Build two squads on foot, direct either side and let Rockstar's AI fight from the overhead view. With no units selected, right-click still places the Experiment 02 diamond.
+## First battle
 
-**Offline tests passed. Live 5v5 is unverified.** The target is VISE 1.0.0 with its HUD overlay on GTA VI 1.0.2.1. See the [handoff](HANDOFF.md) for the current test session.
+Stand on foot well away from traffic and other characters. Press **F2**. Put the center of the view over open ground. Press **5** to place five per side. Wait for **Squads ready** and press **Space**. Backspace clears the field. End returns to gameplay.
 
-The standalone runtime is [scripts/rts_mouse.luau](scripts/rts_mouse.luau) and all four modules in [scripts/lib](scripts/lib). Preserve those paths. Only the offline harness needs Node.
+Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
 
-## Battle controls
+## Editor
 
 | Input | Action |
 |---|---|
-| 1 / 2 | Choose Blue / Red placement during setup. Left-click open ground for each unit |
-| 3 | Return to selection mode. Left-click a dot or drag a box. Click empty space to deselect |
-| Right-click ground | Send the selection to a small formation around the diamond |
-| Right-click enemy dot | Focus the selection on that unit and start both sides fighting |
-| Space | Start automatic combat or cease fire and hold position |
-| Backspace | Reset both armies, including casualties and queued spawns. Stay overhead |
+| 1 / 2 | Blue / Red placement. Left-click clear ground for each soldier during setup |
+| 3 | Select mode. Click a marker or drag a box. A mixed box prefers Blue |
+| Left panel | Select one soldier or the entire faction. Use the arrow to page through the roster |
+| Right-click | Move selected troops in formation or attack a marked enemy. With no selection, mark terrain |
+| 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field. Larger sizes are stress tests |
+| Space | Fight / hold / resume |
+| Backspace | Remove script-owned armies including casualties and pending spawns |
+| Delete | Discard terrain clicks and stop staging. Already issued orders continue |
+| V / H / B | Toggle editor panels / help / legacy diagnostics |
+| F2 / End | Toggle RTS / exit and recover |
 
-Use the top number row. Both sides are selectable. A mixed box chooses Blue. Wait for a surface result before clicking again because newer clicks replace unfinished rays. Count the colored dots and watch the ready totals before starting. Keep placements a few metres apart and away from the player. A yellow ring marks each selection. The bar above a dot shows health. Movement takes priority until arrival or failure, then automatic combat resumes if live.
-
-## Later in-game checklist
-
-Run the camera checks first, then the [progressive infantry checks](HANDOFF.md#live-acceptance).
-
-1. Stand unarmed on foot in a quiet open area, outside missions, away from overhead structures. Close menus and turn off other camera mods. The world stays live. The player can still take damage.
-2. Tap **F2**. Expect a white crosshair at center, a diagnostic panel at upper left and a north-up view tilted 72 degrees down. **End** exits. F2 also toggles off.
-3. With controllers at rest and no keys held, move only the mouse slowly left and right, then up and down. Check for smooth motion, drift when stopped, and changes in **Last**. Try fast sweeps. Leave **RATE** on for the first run.
-4. Drag with the left button. Look for a green box. Right-click an identifiable spot on pavement. **Exit if either button fires, aims or triggers another game action.**
-5. An amber pulse acknowledges the click. A green diamond and XYZ indicate a surface hit. Try the center, corners and a slope. Pan and zoom while watching the same spot. Pan offscreen, then use Home to return. Check that the first pan keeps the initial 34 m altitude.
-6. Try a wall, vehicle and water. Record the panel message if a surface is unexpectedly accepted or rejected. Right-click twice quickly, then use Delete. An older marker should never reappear.
-7. Release all buttons and exit. Confirm the normal camera, movement, aiming and HUD return. Repeat F2 once and check that the marker is gone.
-
-The diamond is a HUD projection of a collision point. A roof or bridge can qualify. An obstacle can hide the ground while the diamond stays visible. Walkability, route availability and streaming outside the local area remain untested.
+Use the top number row. The score counts active fighters. Abilities, paths and damage come from the game. Manual placement has no fixed faction cap. VISE requests, available space and game performance still limit what can spawn. Each placement checks terrain, ownership and equipment. If a slot stays blocked, reposition and place the remaining units manually. Never force a reset by unloading a busy script.
 
 ## Camera and pointer controls
 
 | Input | Action |
 |---|---|
-| F2 / End | Toggle / exit |
-| Left drag | Draw the selection rectangle |
-| Right click / Delete | Replace the marker / clear it and discard pending picks. Delete leaves issued tasks intact |
-| WASD | Pan within 45 m of the starting point |
-| Page Up / Page Down | Lower / raise the camera, 16–60 m above the starting elevation |
-| Home | Reset camera and recenter pointer while retaining the destination |
-| M | Cycle AUTO, UNBOUND, NORMAL, PAD, KEYS |
-| T | Switch look timing between RATE and DELTA |
-| Minus / equals | Halve / double cursor speed |
-| Y | Reverse the vertical pointer axis |
-| IJKL | Move the pointer in KEYS mode |
+| WASD / Shift | Pan relative to the current heading / move faster |
+| Wheel / Z and X | Dolly in and out. Wheel follows the pointer over terrain |
+| Middle drag | Orbit and tilt in AUTO |
+| Q and E / R and F | Rotate / tilt with keys |
+| C / Home | Frame selection or marker / reset view and recenter |
+| Page Up / Page Down | Original overhead zoom range of 16–60 m |
+| IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
+| M / T / Y / minus and equals | Input source / timing / invert Y / adjust gain |
 
-## Reading the input panel
+The center stays within 45 m of the entry point. Close inspection reaches 3.5 m at the default pitch. Shallow angles have a shorter boom. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
 
-- **U** and **N** are unbound and normal game look inputs. **Pad** shows the right stick. AUTO ignores small signals per axis (up to 0.01 for look, 0.04 for pad). It takes both axes from the strongest source and gives the current source a 20% preference until motion stops. **Last** shows the last moving source. Peaks include noise before filtering and accumulate throughout one activation.
-- **RATE** treats the look signal as a sustained speed. If the same physical sweep moves the pointer less at higher frame rates, try **DELTA**. It treats each look sample as displacement, with sensitivity matched to RATE at 60 Hz. The pad and keyboard always use RATE. T changes only how U and N are interpreted.
-- The overlay samples mouse buttons on script ticks and HUD draws. If frame generation disables the overlay, the bundled VISE UI kit draws a compact panel using game sprites. That path samples once per tick and omits the detailed input rows. Very short clicks between samples can still be missed.
-- Use M to isolate each source. In KEYS mode use IJKL to verify the crosshair independently. For a clean mouse-only reading, exit and enter again before moving only the mouse. Some runners also map IJKL to look input.
-- Note the active mode, timing, peak readings, inverted axes, drift and whether the player reacted to clicks. The existing VISE log records activation, mode changes, errors and an exit summary under `[RTS Mouse]`. No continuous input trace is saved.
+## Installation
+
+Keep all files under [scripts](scripts) at their relative paths in the VISE scripts directory. Keep the bundled UI kit and its atlas installed for frame generation. There is no RydeME runtime dependency.
+
+The local runner needs the [pointer plugin](native/rts_pointer.c) for relative motion, wheel zoom and middle drag. Build on Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>` and place the tested `rts_pointer.asi` in the VISE plugins folder while the game is closed. Restart the game for a native plugin update. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease. The labels and symbols are already included. `native/build-hud.ps1` rebuilds them on Windows.
 
 ## Exit and recovery
 
@@ -69,4 +56,4 @@ Camera cleanup checks which camera is rendering before switching back to gamepla
 
 ## Offline checks
 
-With Node and `luau-web` 1.5.1 available, run `node tests/check.mjs` from the repository root. An optional argument can point to an existing luau-web entry file. The harness compiles all five Luau files and exercises their callbacks with simulated VISE calls. Expect 30 PASS lines, including 3,240 synthetic terrain picks. See the [handoff](HANDOFF.md) for measurements and remaining native checks.
+With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. Native acceptance requires a separate in-game run. See [HANDOFF.md](HANDOFF.md).

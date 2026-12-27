@@ -48,6 +48,13 @@ function Battle.select(r,event)
     for _,u in r.units do if u.side~=side then u.selected=false end end
 end
 
+function Battle.roster(r,choice)
+    -- Membership and liveness are checked again on the script tick.
+    for _,u in r.units do
+        u.selected=alive(u) and (choice==u or choice==u.side)
+    end
+end
+
 function Battle.squad(r)
     local squad={}
     for _,u in r.units do
@@ -62,6 +69,7 @@ local function begin(r)
     if blue==0 or red==0 then r.status="Both sides required" return false end
     if not r.fighting then
         r.fighting=true
+        r.result=nil
         I.relationships(r.groups,true)
         R.note(r,string.format("Battle %dv%d",blue,red))
     end
@@ -226,10 +234,12 @@ end
 local function auto(r)
     local blue,red=counts(r)
     if blue==0 or red==0 then
-        halt(r,if blue==red then "Draw" elseif blue>0 then "Blue wins" else "Red wins")
+        r.result=if blue==red then "Draw" elseif blue>0 then "Blue wins" else "Red wins"
+        halt(r,r.result)
         return
     end
     -- Issue once per acquisition. Rockstar owns pathing, aim, cover and fire.
+    local dispatch=if #r.units<=10 then 10 else 6
     local checked={}
     local function valid(u)
         if checked[u]==nil then checked[u]=I.live(u) end
@@ -250,6 +260,8 @@ local function auto(r)
             end
             u.retries=0
             I.attack(u,target,r.now)
+            dispatch-=1
+            if dispatch==0 then break end
         end
     end
 end
@@ -258,7 +270,7 @@ function Battle.tick(r,project,moved)
     if r.cleaning then return end
     -- Stagger reads over several ticks. Refresh projection immediately on pan.
     local n=#r.units
-    local budget=math.ceil(n/5)
+    local budget=math.min(6,math.ceil(n/5))
     local start=r.cursor or 0
     for i=1,n do
         local index=(start+i-1)%n+1
@@ -284,26 +296,46 @@ function Battle.tick(r,project,moved)
     if r.fighting then auto(r) end
 end
 
-function Battle.draw(r,mode,row,w,h,ui)
+function Battle.draw(r,mode,row,w,h,ui,diagnostics)
     local blue,red,selected=counts(r)
     local label=if mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
     row(8,"1 Blue  2 Red  3 Select   4 3v3  5 5v5  6 10v10",true)
     row(9,string.format("%s   Blue %d   Red %d   Selected %d",label,blue,red,selected))
     row(10,(if r.fighting then "LIVE" else "Setup").."  Space battle  BS reset  "..r.status,true)
     local screen={}
-    if r.cleaning then return screen end
+    if r.cleaning then return screen,blue,red,selected end
+    local budget=if ui.budget then ui.budget() else math.huge
+    local detail=blue+red<=math.floor(budget/3)
     for _,u in r.units do
         if not alive(u) or not u.x then continue end
         table.insert(screen,{u=u.x,v=u.y,unit=u})
         local x,y=u.x*w,u.y*h
         local red,green,blue=1,0.26,0.2
         if u.side==1 then red,green,blue=0.15,0.6,1 end
-        ui.draw_rect(x-5,y-5,10,10,red,green,blue,1,5)
-        ui.draw_rect(x-15,y-18,30,6,0.04,0.04,0.04,1)
-        ui.draw_rect(x-14,y-17,28*math.clamp(u.hp/math.max(1,u.maxHp),0,1),4,red,green,blue,1)
-        if u.selected then ui.draw_rect_outline(x-11,y-11,22,22,1,1,0.45,1,11,2) end
+        local health=math.clamp(u.hp/math.max(1,u.maxHp),0,1)
+        if budget<=0 then continue end
+        if diagnostics and (not ui.budget or blue+red<=15) then
+            ui.draw_rect(x-5,y-5,10,10,red,green,blue,1,5)
+            ui.draw_rect(x-15,y-18,30,6,0.04,0.04,0.04,1)
+            ui.draw_rect(x-14,y-17,28*health,4,red,green,blue,1)
+            if u.selected then ui.draw_rect_outline(x-11,y-11,22,22,1,1,0.45,1,11,2) end
+        else
+            local k=h/1080
+            local size=if detail then 32 else 23
+            local key=(if u.selected then "sel" else "dot")..u.side
+            if not ui.badge or not ui.badge(key,x,y,size*k) then
+                ui.draw_rect(x-6*k,y-6*k,12*k,12*k,red,green,blue,1,6)
+                if u.selected and not ui.budget then ui.draw_rect_outline(x-14*k,y-14*k,28*k,28*k,0.56,1,0.75,1,14,3*k) end
+            end
+            budget-=1
+            if detail or (health<0.9 and budget>blue+red-#screen+1) then
+                ui.draw_rect(x-20*k,y-24*k,40*k,7*k,0.02,0.03,0.05,0.92)
+                ui.draw_rect(x-18*k,y-22*k,36*k*health,3*k,red,green,blue,1)
+                budget-=2
+            end
+        end
     end
-    return screen
+    return screen,blue,red,selected
 end
 
 return Battle

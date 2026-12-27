@@ -1,5 +1,6 @@
 -- No VISE runtime required. Simulate rendered frames separately from script ticks.
 local keys, logs, axes, blocked = {}, {}, {}, {}
+keys[0x42]=true -- Hold B through F2 to inspect the original diagnostic rows.
 local player, vehicle, dead = 1, false, false
 local camera, rendering, creates, destroys, offCalls = nil, nil, 0, 0, 0
 local ready, overlay, refusal, fault, drawFault = true, true, false, "", false
@@ -117,15 +118,25 @@ function kit.rect(x,y,width,height)
     kit.n+=1
     vise.ui.draw_rect(x,y,width,height,1,1,1)
 end
-function kit.frame(x,y,width,height) assert(not inHud) vise.ui.draw_rect_outline(x,y,width,height) end
-function kit.line(x,y,x2,y2) assert(not inHud) vise.ui.draw_line(x,y,x2,y2) end
-function kit.text(label,x,y) assert(not inHud) vise.ui.draw_text(x,y,label) end
+function kit.frame(x,y,width,height) kit.n+=4 assert(not inHud) vise.ui.draw_rect_outline(x,y,width,height) end
+function kit.line(x,y,x2,y2) kit.n+=1 assert(not inHud) vise.ui.draw_line(x,y,x2,y2) end
+function kit.text(label,x,y) kit.n+=#string.gsub(label," ","") assert(not inHud) vise.ui.draw_text(x,y,label) end
 local function require(name)
     return assert(modules[name],name)
 end
 -- LIBRARIES
 local Terrain = require("rts_terrain")
 do
+local pictures={}
+for name,uv in modules.rts_symbols do pictures[uv[1]+uv[2]*2048]=name end
+function kit.picture() return {} end
+function kit.image(_,_,_,_,_,_,uv)
+    assert(not inHud)
+    kit.n+=1
+    local word=pictures[uv[1]*2048+uv[2]*1024*2048]
+    assert(word)
+    table.insert(rows,word)
+end
 -- SCRIPT UNDER TEST
 end
 
@@ -342,5 +353,60 @@ for _=1,25 do frame(0.1) end
 stopped() assert(not next(fake.actors))
 kit.state.skipped=false overlay=true
 print("PASS F2 only, no-overlay game sprite HUD, pointer, terrain, unit, watchdog and cleanup")
+-- Exercise the same regions drawn for the player using the GameInput path.
+do
+    keys[0x42]=nil
+    overlay=false
+    local function frames(n)
+        for _=1,n do frame(0.1) end
+    end
+    local function click(x,y,right)
+        motion({dx=x-cx,dy=y-cy}) frame()
+        assert(math.abs(cx-x)<0.1 and math.abs(cy-y)<0.1)
+        tap(if right then 2 else 1)
+    end
+    local function has(text)
+        return table.find(rows,text)~=nil
+    end
+    tap(F2) frames(2)
+    assert(has("CREATE") and has("CONTROLS"),table.concat(rows,"+"))
+    click(1700,153)
+    click(1840,153,true)
+    assert(not world.marker and not next(fake.actors))
+    click(720,450) frames(10)
+    assert(has("EDIT") and has("01"),table.concat(rows,"+"))
+    click(110,155) frames(20)
+    assert(table.concat(rows):find("01 SELECTED"))
+    click(1800,591) frames(5)
+    assert(not next(fake.actors))
+    click(1830,318) frames(140)
+    assert(has("EDIT") and has("05"))
+    local cost=kit.n
+    click(110,117) frames(20)
+    assert(table.concat(rows):find("05 SELECTED"))
+    print("INFO default 5v5 sprites "..cost.." / selected "..kit.n)
+    click(1750,530) frames(3)
+    assert(has("HOLD"))
+    click(1750,530) frames(18)
+    assert(has("RESUME"))
+    click(1750,591) frames(4)
+    click(1830,380) frames(450)
+    assert(has("20") and has("1/4"),table.concat(rows,"+"))
+    click(246,118)
+    assert(has("2/4"))
+    click(110,116) frames(20)
+    assert(table.concat(rows):find("20 SELECTED"))
+    assert(kit.n<=340,kit.n)
+    print("INFO default selected 20v20 sprites "..kit.n)
+    tap(0x56)
+    assert(not has("CREATE"))
+    click(960,1030)
+    assert(has("CREATE"))
+    tap(0x48) assert(has("CONTROLS"))
+    tap(0x08) frames(5)
+    assert(not next(fake.actors)) tap(END) stopped()
+    overlay=true
+    print("PASS sprite editor input, roster, paging, panel consumption, presets, battle and clean view")
+end
 tap(F2) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

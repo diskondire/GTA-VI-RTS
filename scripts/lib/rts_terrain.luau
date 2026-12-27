@@ -54,6 +54,14 @@ local function rayFor(t, click)
     return {x=x,y=y,z=z, dx=dx,dy=dy,dz=dz}
 end
 
+-- Slide the camera to preserve the point under the cursor during a dolly.
+-- This reuses the projection basis without issuing a shape test.
+function Terrain.zoomOffset(t,click,dx,dy,dz)
+    local ray=rayFor(t,click)
+    if not ray or ray.dz > -0.28 then return 0,0 end
+    return dz*ray.dx/ray.dz-dx,dz*ray.dy/ray.dz-dy
+end
+
 local function read3(b)
     return buffer.readf32(b,0), buffer.readf32(b,4), buffer.readf32(b,8)
 end

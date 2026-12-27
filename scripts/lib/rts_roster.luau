@@ -9,6 +9,7 @@ end
 
 function Roster.note(r,message)
     r.status=message
+    r.noticeUntil=r.now+1.5
     vise.log("[RTS Units] "..message)
 end
 
@@ -23,7 +24,8 @@ function Roster.enqueue(r,side,p)
         for _,u in list do if u.side==side then count+=1 end end
     end
     if r.job and not r.job.unit and r.job.side==side then count+=1 end
-    if count>=10 then Roster.note(r,"10 per side incl. fallen") return end
+    r.result=nil
+    r.peak=math.max(r.peak or 0,count+1)
     table.insert(r.queue,{side=side,point=p,model=I.models[side]})
     r.status="Spawn queued"
 end
@@ -132,6 +134,7 @@ end
 
 function Roster.reset(r)
     table.clear(r.queue)
+    r.duration,r.peak,r.result=0,0,nil
     r.neutralize=r.neutralize or r.fighting
     r.fighting=false
     r.cleaning=true
@@ -186,6 +189,7 @@ end
 
 function Roster.tick(r,origin,dt)
     r.now+=dt
+    if r.fighting then r.duration=(r.duration or 0)+dt end
     if r.cleaning then Roster.drain(r,dt) return end
     if not r.job and #r.queue>0 then r.job=table.remove(r.queue,1) end
     local j=r.job
