@@ -61,7 +61,7 @@ do
         for _,size in {{1280,720},{1920,1080},{2560,1440},{3440,1440}} do
             w,h=size[1],size[2]
             tap(F2) frames(2)
-            assert(has("MENU") and has("MAP   M") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
+            assert(has("MENU") and has("MAP   T") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
             use("menu") assert(has("EXIT RTS")) use("menu") assert(session.minimal and not has("EXIT RTS"))
             local bounds=session.drawnDrawer
             assert(bounds[3]-bounds[1]>=0.18 and bounds[3]-bounds[1]<=0.22)
@@ -70,11 +70,9 @@ do
                 assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
             end
             noClock()
-            assert(blocked.INPUT_MAP)
-            tap(M) assert(session.map and has("TACTICAL MAP"))
-            keys[0x56]=true frame()
-            assert(not blocked.INPUT_MAP and not blocked.INPUT_FRONTEND_PAUSE_ALTERNATE and session.map)
-            keys[0x56]=nil frame() assert(blocked.INPUT_MAP)
+            tap(M) assert(not session.map and not blocked.INPUT_MAP)
+            tap(0x54) assert(session.map and has("TACTICAL MAP"))
+            tap(M) assert(session.map and not blocked.INPUT_MAP)
             assert(overlay or has("survey"))
             for _,a in session.regions do assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1) end
             tap(27) assert(not session.map and not session.spawn)
@@ -234,10 +232,11 @@ do
     assert(has("No matching units") and not r.fighting and not r.cleaning)
     tap(0x4D)
     assert(c.query=="WU M" and not session.map and blocked.INPUT_MAP and blocked.INPUT_FRONTEND_MAP)
-    keys[0x56]=true frame() assert(blocked.INPUT_MAP and blocked.INPUT_FRONTEND_PAUSE_ALTERNATE)
+    tap(0x54) assert(c.query=="WU MT" and not session.map)
+    keys[0x4D]=true frame() assert(blocked.INPUT_MAP and blocked.INPUT_FRONTEND_PAUSE_ALTERNATE)
     tap(13) frames(2) assert(blocked.INPUT_MAP)
-    keys[0x56]=nil frame()
-    use("search") tap(8) tap(8)
+    keys[0x4D]=nil frame()
+    use("search") tap(8) tap(8) tap(8)
     tap(8) tap(8) tap(8) tap(0x4B) tap(0x31) tap(0x37)
     assert(c.query=="K17" and not has("Groups") and not session.layout)
     keys[0x31]=true frame() tap(13) frames(2)
@@ -285,13 +284,13 @@ do
     assert(camera.x==oldX and camera.y==oldY and camera.z==oldZ)
     tap(2) frames(2) keys[0x57]=nil frame()
     assert(not session.map and not fake.focus and camera.y==oldY)
-    tap(M) use("mapJump") frames(10)
+    tap(0x54) use("mapJump") frames(10)
     assert(session.map.mark and has("TELEPORT TO WAYPOINT") and not fake.focus and camera.z==oldZ)
     assert(math.abs(session.map.mark.x+2722)<0.5)
     use("selectGPS") assert(not session.map.mark and session.map.waypoint)
     use("mapJump") use("mapWaypoint") frames(10)
     assert(not session.map and fake.focus and math.abs(fake.focus.x+2722)<0.5 and math.abs(fake.focus.y-1084)<0.5)
-    tap(HOME) frames(2) tap(M) use("region9") frames(10)
+    tap(HOME) frames(2) tap(0x54) use("region9") frames(10)
     assert(fake.focus and math.abs(fake.focus.x+5280.29)<0.5 and session.scout)
     tap(HOME) frames(2) assert(not fake.focus)
     print("PASS tactical map projection, travel, zoom, pan, cancel and held-key capture")
@@ -304,7 +303,7 @@ do
             assert(sig=="v3->" and fake.focus and fake.focus.x==x and fake.focus.y==y and fake.focus.z==z)
             if math.abs(x-session.x-session.east)>0.5 then extra+=1 end
         end
-        tap(M) use("region5") frames(10)
+        tap(0x54) use("region5") frames(10)
         tap(0x31) frames(2)
         fake.loaded=false
         local issued=fake.issued
@@ -317,7 +316,7 @@ do
         assert(session.awaitGround)
         tap(HOME) fake.loaded=true frames(8)
         assert(not fake.focus and not session.awaitGround and fake.issued==issued)
-        tap(M) use("region5") frames(10)
+        tap(0x54) use("region5") frames(10)
         extra=0
         tap(0x31) fake.loaded=false click(0.45,0.45) frames(31)
         assert(not session.awaitGround and fake.issued==issued and extra<23 and not modules.rts_roster.busy(r))
@@ -345,18 +344,18 @@ do
         actorNatives[key]=request
         print("PASS remote collision loss after travel, cancellation, bounded timeout, spawn, move and reset")
     end
-    tap(M) frames(6)
-    assert(session.map.waypoint and not fake.focus and has("V   GTA MAP"))
+    tap(0x54) frames(6)
+    assert(session.map.waypoint and not fake.focus and has("M   GTA MAP"))
     use("region5")
     frames(8)
     assert(fake.focus and math.abs(fake.focus.x+1102.213)<0.01 and not session.map)
     tap(HOME) frames(2)
-    tap(M) tap(0x4F) frames(8)
+    tap(0x54) tap(0x4F) frames(8)
     assert(fake.focus and fake.focus.x==-2000 and fake.focus.y==800 and not session.map)
     tap(HOME) frames(2)
     local coords=actorNatives["MAP::_GET_WAYPOINT_COORDS"]
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
-    tap(M) frames(5)
+    tap(0x54) frames(5)
     assert(not session.map.waypoint and not fake.focus)
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=coords
     frames(6)
@@ -371,7 +370,7 @@ do
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
     frames(10)
     assert(not session.gps and not has("TELEPORT TO WAYPOINT"))
-    tap(M) use("mapJump")
+    tap(0x54) use("mapJump")
     assert(session.map.mark and not session.gps)
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=coords
     frames(8)

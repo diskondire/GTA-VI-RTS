@@ -199,7 +199,7 @@ function Map.draw(g,s,r,colors,teams,totals)
     g.btn(if dest then "mapWaypoint" else 0,left+14,y+h-53,271,42,"TELEPORT TO WAYPOINT",dest~=nil,nil,17)
     g.card(right,y,299,h)
     g.text("NAVIGATION",right+18,y+16,19,white,0)
-    for i,l in {"Click to set a waypoint","Drag or WASD to pan","Wheel to zoom","M / Esc / RMB to close"} do
+    for i,l in {"Click to set a waypoint","Drag or WASD to pan","Wheel to zoom","T / Esc / RMB to close"} do
         g.text(l,right+18,y+60+(i-1)*34,17,dim,0)
     end
     g.btn("overview",right+14,y+220,271,46,"WORLD VIEW",false,nil,17)
@@ -212,7 +212,7 @@ function Map.draw(g,s,r,colors,teams,totals)
     end
     g.box(right+14,y+501,271,151,{0.15,0.16,0.14})
     g.box(right+14,y+501,4,151,gold)
-    g.text("V   GTA MAP",right+32,y+516,19,gold,0)
+    g.text("M   GTA MAP",right+32,y+516,19,gold,0)
     g.text("Set a waypoint in GTA",right+32,y+552,17,white,0)
     g.text("R   Return to RTS",right+32,y+578,17,dim,0)
     if m.mark then

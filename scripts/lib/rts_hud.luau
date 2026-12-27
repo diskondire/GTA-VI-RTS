@@ -305,7 +305,7 @@ local function toolbar(g,s,r,q,totals)
     end
     tab("menu",15,90,"MENU",not s.minimal)
     tab("units",113,100,"UNITS",s.drawer)
-    tab(if s.layout or r.cleaning then 0 else "map",221,94,"MAP   M")
+    tab(if s.layout or r.cleaning then 0 else "map",221,94,"MAP   T")
     tab("sites",323,134,"LOCATIONS",s.menu=="sites")
     tab("battles",465,111,"BATTLES",s.menu=="battles")
     tab(if Factions.locked(r) or r.cleaning or r.job or r.equip or s.layout or #r.queue>0 then 0 else "factions",584,129,"TEAMS",s.edit and s.edit.kind=="factions")
@@ -321,7 +321,7 @@ local function toolbar(g,s,r,q,totals)
         g.btn(21,834,12,width,42,"TELEPORT TO WAYPOINT",true,nil,if width<220 then 14 else 17)
     elseif not s.typing then
         g.hit(834,12,140,42)
-        g.text("V   GTA MAP",854,23,16,dim,0)
+        g.text("M   GTA MAP",854,23,16,dim,0)
     end
     if edge>=(if gps then 1524 else 1448) and not g.compact then
         local start=s.origin or s
@@ -393,7 +393,7 @@ local function menus(g,s,r,canStage)
     if which=="help" then
         local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Down / up",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command","Drag    Select     RMB    Order",
-            "RMB / Esc    Cancel placing","U    Unload     M    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
+            "RMB / Esc    Cancel placing","U    Unload     T    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
             "Shift H    Hide interface","F2 / End    Exit RTS"}
         title("CONTROLS",564)
         for i,v in lines do g.text(v,x+18,y+56+27*(i-1),18,white,0) end

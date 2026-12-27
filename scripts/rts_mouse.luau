@@ -87,7 +87,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue1")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue2")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -830,8 +830,8 @@ for _,name in {"FRONTEND_ACCEPT","GAME_MENU_ACCEPT","OPEN_WHEEL_MENU","CHARACTER
     "PHONE","CELLPHONE_CANCEL","HUD_SPECIAL","SPECIAL_ABILITY","NEXT_CAMERA","LOOK_BEHIND","CONTEXT_Y"} do
     table.insert(textControls,hash("INPUT_"..name))
 end
--- The native map can react before the tick that first sees M.
--- Reserve the map actions in advance and let V through deliberately.
+-- On the native keyboard runner M opens GTA's map. Reserve that
+-- action before the next keystroke while entering text or editing.
 local mapControls={0x0F39B3D4,0xE8342FF2}
 for _,name in {"MAP","OPEN_MAP","FRONTEND_MAP","GAME_MENU_MAP"} do
     table.insert(mapControls,hash("INPUT_"..name))
@@ -850,14 +850,12 @@ local function keyboard(s)
             for _,v in field.vehicles do if v.selected then capture=true break end end
         end
     end
-    local gps=not (s.typing or s.edit or s.popup or s.escHeld or physical(27) or physical(0x4D))
-        and down(0x56)
-    if not gps then
+    if capture or s.escHeld then
+        blockMenu(escapeControls)
+        s.escHeld=physical(27)
+    end
+    if s.debug or s.typing or s.edit or s.popup or (s.keys and s.keys[0x4D]) then
         blockMenu(mapControls)
-        if capture or s.escHeld or physical(0x4D) then
-            blockMenu(escapeControls)
-            s.escHeld=physical(27)
-        end
     end
     if s.typing or s.keys then
         blockMenu(textControls)
@@ -1441,7 +1439,7 @@ local function tick(dt)
     suppress(controls)
     keyboard(s)
     if not s.map and not s.edit and pressed(0x42) then modeChange(s) s.debug=not s.debug s.regions=nil end
-    -- V remains native. Offer the GPS action on return, without opening
+    -- M remains native. Offer the GPS action on return, without opening
     -- another screen or moving the camera when a destination changes.
     if not (s.map or s.debug or s.edit or s.typing or s.hide) then Map.navigation(s) end
     if not s.map and not s.edit and pressed(0x48) then
@@ -1449,7 +1447,7 @@ local function tick(dt)
         if down(0x10) then modeChange(s) s.hide=not s.hide else s.help=not s.help s.hide=false end
         s.menu=nil
     end
-    local chartKey=pressed(0x4D)
+    local chartKey=pressed(if s.debug then 0x4D else 0x54)
     if chartKey and s.debug then -- M, diagnostic input source only
         mode = mode % #sources + 1
         requestMouse(false)
@@ -1457,7 +1455,7 @@ local function tick(dt)
         s.pick, s.source = nil, "WAIT"
         log("mode " .. sources[mode] .. " | " .. summary(s))
     end
-    if pressed(0x54) and s.debug then -- T
+    if s.debug and pressed(0x54) then -- T
         deltaLook = not deltaLook
         log(if deltaLook then "Look timing DELTA" else "Look timing RATE")
     end

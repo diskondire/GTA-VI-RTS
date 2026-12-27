@@ -71,7 +71,7 @@ do
         assert(left["Duke 556"].right<left["100%"].left)
         assert(left["PLACE ON:"].right<left.VIOLET.left)
         hit(left.VIOLET,"destination")
-        hit(left["V   GTA MAP"],0)
+        hit(left["M   GTA MAP"],0)
         s.displayU,s.displayV=887*k/w,30*k/h
         assert(Hud.wheel(s,1))
         s.gps=true
