@@ -314,15 +314,16 @@ end
 local function rememberOverflow(v,squad)
     for _,u in squad do
         if not u.ride and u.side==v.side and u.team and Factions.alive(u) then
-            v.overflow=v.overflow or {}
-            v.overflow[u]=u.team
+            v.overflow=v.overflow or {members={}}
+            v.overflow.members[u]=u.team
         end
     end
 end
 
 local function splitFoot(r,v,u,team)
     if not team or u.team~=team or u.ride or not Factions.alive(u) or u.side~=v.side
-        or not table.find(r.units,u) or not I.live(u) or not onFoot(u) then return false end
+        or not table.find(r.units,u) then return false end
+    if not I.live(u) or not onFoot(u) then return false,true end
     local shared,selected=false,false
     for _,mate in v.seats do
         if mate.team==team and mate.ride and mate.ride.v==v and Factions.alive(mate) then
@@ -349,6 +350,37 @@ local function confirmedDriver(r,v)
     return not r.cleaning and not v.unload and not v.suspended and not v.settling and d and d.ride
         and d.ride.phase=="aboard" and table.find(r.units,d) and seated(d.ride,d) and I.live(d)
         and manifest(v,false,false,true)
+end
+
+local function idle(u)
+    return not (u.move or u.advance or u.holding or u.target or u.street or u.inside or u.equipping or u.outSince)
+end
+
+-- A single contradictory foot read can coincide with driver confirmation.
+-- Recheck idle overflow once on the next vehicle observation. A new order,
+-- selection, driver or group invalidates that observation.
+local function splitOverflow(r,v,note)
+    local list=v.overflow
+    if not list then return end
+    local driver=v.seats[-1]
+    if v.unload or v.trip or not driver then v.overflow=nil return end
+    if list.retry then
+        v.overflow=nil
+        if r.now>list.retry or list.driver~=driver.ride or list.order~=v.pending then return end
+    end
+    if not confirmedDriver(r,v) then return end
+    v.overflow=nil
+    local n=0
+    for u,team in list.members do
+        if list.retry and (not idle(u) or list.selected[u]~=u.selected) then continue end
+        local split,uncertain=splitFoot(r,v,u,team)
+        if split then n+=1
+        elseif uncertain and not list.retry and idle(u) then
+            v.overflow=v.overflow or {members={},selected={},driver=driver.ride,order=v.pending,retry=r.now+0.5}
+            v.overflow.members[u],v.overflow.selected[u]=team,u.selected
+        end
+    end
+    if n>0 then note(r,n.." split off - no seats") end
 end
 
 local function board(r,v,squad,note)
@@ -380,6 +412,7 @@ local function board(r,v,squad,note)
         end
     end
     if v.borrowed then v.crew=count end
+    if count>0 and v.overflow and v.overflow.retry then v.overflow=nil end
     if count>0 and count<#squad then rememberOverflow(v,squad) end
     note(r,if count>0 then string.format("Boarding %d / %d",count,#squad) else "Select same-side infantry")
     return count>0
@@ -568,6 +601,7 @@ end
 
 function Motor.drive(r,v,p,note)
     local driver=v.seats[-1]
+    if v.overflow and v.overflow.retry then v.overflow=nil end
     v.pending=nil
     if r.cleaning or Factions.locked(r) or not v.ready or v.gone or v.unload or v.suspended or not table.find(r.vehicles,v)
         or not identity(v,false) then
@@ -763,6 +797,28 @@ local function walkUp(r,v,u,ride)
     return true
 end
 
+-- A stalled cleanup may be retried by the user. Grant at most one
+-- additional normal exit to each already exhausted reservation. No new
+-- task is sent here and an automatic reset never renews that allowance.
+local exitLimit=3
+function Motor.resetDrain(v,retry)
+    v.drainStart=nil
+    for index,u in v.seats do
+        local ride=u.ride
+        if ride and ride.v==v and ride.seat==index then
+            ride.retryExit=retry and ride.phase=="leaving" and (ride.exits or 0)>=exitLimit
+        end
+    end
+end
+
+local function canRequestExit(r,v,u,index,ride)
+    return ((ride.exits or 0)<exitLimit or (r.cleaning and ride.retryExit))
+        and ride.v==v and ride.seat==index and table.find(r.units,u)
+        and u.claimed and not u.dead and not u.gone and u.side==v.side and I.live(u)
+        and call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",u.handle,false,false,false)==true
+        and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)==false
+end
+
 local function step(r,v,note)
     local n=0
     -- Check before manifest reconciliation or a waiting passenger's early
@@ -886,7 +942,8 @@ local function step(r,v,note)
                     stopDriver(r,v)
                 end
             end
-            if canLeave and (ride.phase~="leaving" or age>4) and (ride.exits or 0)<3 and I.live(u) then
+            if canLeave and (ride.phase~="leaving" or age>4) and canRequestExit(r,v,u,index,ride) then
+                ride.retryExit=nil
                 ride.exits=(ride.exits or 0)+1
                 ride.phase,ride.since="leaving",r.now
                 call("TASK::TASK_LEAVE_VEHICLE","h,h,i32,u64,u64,u64,i32->",u.handle,v.handle,0,0,0,0,0)
@@ -895,15 +952,7 @@ local function step(r,v,note)
         end
     end
     if retry then retryDoor(r,v,retry) end
-    if v.unload or not next(v.seats) then v.overflow=nil end
-    if v.overflow and confirmedDriver(r,v) then
-        local split=0
-        for u,team in v.overflow do
-            if splitFoot(r,v,u,team) then split+=1 end
-        end
-        v.overflow=nil
-        if split>0 then note(r,split.." split off - no seats") end
-    end
+    splitOverflow(r,v,note)
     if not next(v.seats) then
         if v.breakIn and not v.unload and not r.cleaning then note(r,if v.reentered then "Driver could not board" else "Locked car - try another")
         elseif v.unload and not r.cleaning then note(r,"Unloaded #"..v.id) end
@@ -1012,7 +1061,8 @@ function Motor.tick(r,s,note)
             if r.now>pending.untilTime then
                 v.pending=nil
                 note(r,"Boarding timed out")
-            elseif not waiting and not v.settling and (not v.borrowed or manifest(v,false,true)) then
+            elseif not waiting and not v.settling and not (v.overflow and v.overflow.retry)
+                and (not v.borrowed or manifest(v,false,true)) then
                 Motor.drive(r,v,pending,note)
             end
         end

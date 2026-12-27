@@ -87,7 +87,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue2")
+        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue3")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -217,7 +217,7 @@ local function retryCleanup()
     end
 end
 
-local function stop(reason)
+local function stop(reason,manualRetry)
     local s = session
     if not s then return end
     session = nil
@@ -229,7 +229,7 @@ local function stop(reason)
     -- Give remote actors a deletion pass while their area is still loaded.
     -- Camera and player streaming must recover even if a deletion throws.
     local ok,err=pcall(function()
-        Roster.reset(field)
+        Roster.reset(field,manualRetry)
         Roster.drain(field,0)
     end)
     retryCleanup()
@@ -1405,7 +1405,7 @@ local function tick(dt)
         if releaseGuard then releaseGuard = down(1) or down(2) end
     end
     if not s and field.cleaning then
-        if exit or toggle then Roster.reset(field) end
+        if exit or toggle then Roster.reset(field,exit and not restore) end
         field.now+=dt
         Roster.drain(field,dt)
     end
@@ -1416,8 +1416,10 @@ local function tick(dt)
         return
     end
     if restore or endHeld or (toggle and s) then
+        -- Only a new End press can request another verified exit for a stuck crew.
+        local manualRetry=exit and not restore and field.cleaning
         restore = false
-        stop("exit")
+        stop("exit",manualRetry)
         return
     end
     if not s then

@@ -157,6 +157,40 @@ assert(r.cleaning and car.seats[-1]==driver.handle and fake.actors[v.handle]==ca
 leave(driver) step(15) empty()
 print("PASS reservation timeout, reboarding and reset waiting for owned driver exit")
 
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,15,15)
+    assert(M.board(r,van,{a,b},R.note))
+    enter(a,van) enter(b,van) step(4)
+    local count,deleted=fake.exits,fake.deleted
+    local function stalled(expected)
+        step(230)
+        assert(r.cleaning and r.attempts==5 and fake.exits==count+expected and fake.deleted==deleted)
+        assert(#r.units==2 and r.vehicles[1]==van and a.ride and b.ride)
+    end
+    R.reset(r) stalled(6)
+    R.reset(r) stalled(6) -- automatic cleanup cannot restart the tasks
+    body.seats[-1]=foreign
+    actor(b.handle).hp=0
+    R.reset(r,true) stalled(6)
+    body.seats[-1]=a.handle
+    actor(b.handle).hp=100
+    actor(a.handle).owned=false
+    actor(b.handle).seated=false -- conflicting seat and occupancy results
+    R.reset(r,true) stalled(6)
+    actor(a.handle).owned=true
+    actor(b.handle).seated=true
+    body.speed=3
+    R.reset(r,true) step(6)
+    assert(fake.exits==count+6 and fake.deleted==deleted)
+    body.speed=0
+    stalled(8) -- one extra normal exit per verified rider, no automatic loop
+    R.reset(r,true) step(5)
+    assert(fake.exits==count+10 and fake.deleted==deleted)
+    leave(a) leave(b) step(12) empty()
+    print("PASS exhausted exits require manual retry and verified live riders in stopped seats")
+end
+
 v,car=create(3)
 driver=soldier(1,15,18)
 M.board(r,v,{driver},R.note) enter(driver,v) step(4)
@@ -712,6 +746,43 @@ do
         assert(rear.team==changed and p.team==changed)
         M.unload(r,borrowed,R.note) step(4)
         leave(d) step(5)
+        for _,case in {"clear","regroup","move","cancel","new drive","unresolved"} do
+            team=B.group(r,false,group)
+            B.roster(r,team)
+            borrowed=assert(M.borrow(r,group,point,R.note))
+            local sent=fake.drives
+            M.drive(r,borrowed,goal,R.note)
+            actor(rear.handle).entering=true
+            enter(d,borrowed) step(1)
+            assert(rear.team==team and rear.selected and not rear.ride and borrowed.pending)
+            if case=="regroup" then team=B.group(r,false,{p,rear})
+            elseif case=="cancel" then M.unload(r,borrowed,R.note)
+            elseif case=="new drive" then M.drive(r,borrowed,goal,R.note)
+            elseif case=="unresolved" then step(6) end
+            actor(rear.handle).entering=false
+            if case=="move" then
+                assert(B.point(r,origin,{x=17,y=12,z=5,squad={rear}})==1)
+            end
+            step(6)
+            if case=="clear" then
+                assert(not rear.team and not rear.selected and d.team==team and p.team==team)
+            else
+                assert(rear.team==team and rear.selected,case)
+            end
+            assert(not rear.ride and not actor(rear.handle).boarding and fake.drives==sent)
+            if case~="cancel" then
+                enter(p,borrowed) step(5)
+                assert(borrowed.trip and fake.drives==sent+1)
+                M.unload(r,borrowed,R.note) step(4)
+                leave(p)
+            end
+            leave(d) step(5)
+            if case=="move" then
+                assert(rear.move and actor(rear.handle).order=="move")
+                require("rts_infantry").hold(rear)
+            end
+        end
+        print("PASS one transient overflow check respects regrouping, new foot and drive orders, cancellation and uncertainty")
         B.group(r,true,group)
         fake.totalSeats=nil
         print("PASS seat shortage commits only after driver confirmation and respects unload and later regrouping")

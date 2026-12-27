@@ -372,7 +372,8 @@ local function advance(r,origin,j)
     end
 end
 
-function Roster.reset(r)
+function Roster.reset(r,manualRetry)
+    local retryExits=manualRetry==true and r.cleaning and r.attempts>=5
     table.clear(r.queue)
     r.placement=nil
     r.contenders,r.equip,r.policyChanged,r.staging=nil,nil,nil,nil
@@ -382,7 +383,7 @@ function Roster.reset(r)
     r.fighting=false
     r.cleaning=true
     r.attempts,r.retry=0,0
-    for _,v in r.vehicles do v.drainStart=nil end
+    for _,v in r.vehicles do Motor.resetDrain(v,retryExits) end
     r.status="Resetting"
 end
 
