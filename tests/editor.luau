@@ -346,6 +346,47 @@ do
         actorNatives[key]=request
         print("PASS remote collision loss after travel, cancellation, bounded timeout, spawn, move and reset")
     end
+    do
+        -- A ready click can lose collision during model streaming. Neither
+        -- the centre nor the slots get to bypass the second ground gate.
+        tap(0x54) use("region5") frames(10)
+        tap(0x31) frames(5)
+        local x,y,z=fake.focus.x,fake.focus.y,fake.focus.z
+        fake.focus=nil
+        frames(13)
+        assert(fake.focus and fake.focus.x==x and fake.focus.y==y and fake.focus.z==z)
+        local issued=fake.issued
+        fake.loading=true
+        click(0.46,0.46) frames(5)
+        assert(r.job and not r.job.request and r.job.point.manual)
+        fake.loading,fake.loaded=false,false
+        frames(6)
+        assert(r.job.waiting and fake.issued==issued and not r.cleaning)
+        fake.loaded=true frames(14)
+        assert(not r.job and fake.issued==issued+1 and #r.units==1 and r.units[1].ready)
+        reset()
+        fake.loading=true
+        choose(3) click(0.46,0.45) frames(13)
+        assert(r.placement and #r.jobs>1)
+        fake.loading,fake.loaded=false,false
+        frames(8)
+        assert(r.placement.waitUntil and fake.issued==issued+1)
+        fake.loaded=true frames(36)
+        assert(not session.layout and #r.units==5 and fake.issued==issued+6)
+        reset()
+        fake.loading=true
+        choose(2) click(0.46,0.45) frames(10)
+        fake.loading,fake.loaded=false,false
+        frames(6)
+        local plan=assert(r.placement)
+        local deadline=assert(plan.waitUntil)
+        frames(25)
+        assert(plan.expired and plan.waitUntil==deadline and fake.issued==issued+6)
+        reset() fake.loaded=true frames(4)
+        tap(HOME) frames(3)
+        assert(not fake.focus and not session.retryFocus)
+        print("PASS idle remote focus recovery, model-load collision loss, shared squad retry deadline and reset")
+    end
     tap(0x54) frames(6)
     assert(session.map.waypoint and not fake.focus and has("M   GTA MAP"))
     use("region5")

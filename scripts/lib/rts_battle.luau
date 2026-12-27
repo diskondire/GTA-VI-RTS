@@ -400,6 +400,10 @@ function Battle.point(r,origin,p)
             n+=1
         end
     end
+    if reason then
+        vise.log(string.format("[RTS Orders] Rejected %d/%d at %.1f %.1f %.1f - %s",
+            #squad-n,#squad,p.x,p.y,p.z,reason))
+    end
     local msg=string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,#squad)
     R.note(r,if n==0 and reason then msg.." - "..reason else msg)
     return n,if n==0 then reason else nil
@@ -579,10 +583,14 @@ local function approach(r,u,sight)
     -- and then lost another task can try once at ~44 m. A clear sightline
     -- always restores the full contact range, even during the last walk.
     local hiddenRifle=not sight and range>55
-    local closer=hiddenRifle and f.dryContact and not f.last
+    local distance=math.sqrt(I.distance2(u.pos,v.pos))
+    -- Some contacts start inside the first walk's stop band. After a
+    -- failed retry they need the same one-sided recovery as a distant
+    -- pair. A reload or knockdown is recent activity, never proof of fire.
+    local closer=hiddenRifle and not f.fired and not f.spent and (f.dryContact or f.finalApproach
+        or (not f.approach and (u.retries or 0)>=1 and distance<=55))
     if closer then start,stop,goal=48,45,43.5
     elseif hiddenRifle then start,stop,goal=55,55,53.5 end
-    local distance=math.sqrt(I.distance2(u.pos,v.pos))
     local leg=f.approach
     if leg then
         local arrived=I.distance2(u.pos,leg.point)<1.25^2 and math.abs(u.pos.z-leg.point.z)<2
@@ -663,8 +671,8 @@ local function reviewFire(r,u)
     local f=u.fire
     if f and f.separation then
         local d=math.sqrt(I.distance2(u.pos,old.pos))
-        if d<f.separation-1.5 then f.progress,f.separation=r.now,d
-        else f.separation=math.max(f.separation,d) end
+        -- Pacing back and forth around the same cover is not net closure.
+        if d<f.separation-1.5 then f.progress,f.separation=r.now,d end
         local leg=f.approach
         if leg and state~="quiet" then
             -- The engine can holster during a run. A redraw or its
@@ -684,9 +692,13 @@ local function reviewFire(r,u)
     if active~=false and f then f.approach=nil end
     if active and state~="quiet" and not old.outSince then return end
     local sight=fixed or (not old.outSince and visible(u,old))
+    -- Give a visible, still-active attempt time to aim. Previously every
+    -- review after 4.5 s could interrupt the same dry contact or switch it
+    -- to an equally good neighbour, even immediately after a retry.
+    if active and sight and f and r.now-math.max(f.issued or f.start,f.last or f.start)<9 then return end
     if not u.manual and not u.responder and (not sight or state=="quiet") then
         local other=contact(r,u,contactRange(u),old)
-        if other and (not sight or I.distance2(u.pos,other.pos)<=I.distance2(u.pos,old.pos)+9^2) then
+        if other and (not sight or math.sqrt(I.distance2(u.pos,other.pos))+3<math.sqrt(I.distance2(u.pos,old.pos))) then
             attack(r,u,other,true)
             if u.advance then u.advance.seen=r.now end
             vise.log(string.format("[RTS AI] New contact #%d -> #%d",u.id,other.id))
@@ -811,7 +823,7 @@ local function observe(r,u)
             end
             if shot then
                 u.shot=true
-                if u.fire then u.fire.last=r.now end
+                if u.fire then u.fire.last,u.fire.fired=r.now,true end
                 if u.rampage and r.rampage then
                     u.reported=true
                     r.rampage.shotAt=r.rampage.shotAt or r.now

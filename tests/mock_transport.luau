@@ -33,8 +33,9 @@ do
     ped("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS","h->i32",function(v) return v.lock end)
     ped("VEHICLE::IS_VEHICLE_DRIVEABLE","h,b,b->b",function(v) return v.drivable end)
     setter("TASK::CLEAR_PED_TASKS","h,b,b->",function(a)
-        guard(not a.vehicle and a.inside and a.seat==-1)
+        guard(not a.vehicle and a.inside and a.seat==-1 and actor(passengerTarget(a.inside).seats[-1])==a)
         a.stopped=true
+        a.clearStops=(a.clearStops or 0)+1
     end)
     local claim=actorNatives["ENTITY::SET_ENTITY_AS_MISSION_ENTITY"]
     actorNatives["ENTITY::SET_ENTITY_AS_MISSION_ENTITY"]=function(sig,h,...)
@@ -101,7 +102,7 @@ do
     end)
     api("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",function(h,seat)
         local v=van(h)
-        guard(seat>=0 and seat<v.capacity)
+        guard(seat>=0 and seat<(v.capacity or 7))
         return v.warpSeat==seat
     end)
     ped("PED::IS_PED_TRYING_TO_ENTER_A_LOCKED_VEHICLE","h->b",function(a) return a.boarding~=nil end)
@@ -142,6 +143,7 @@ do
     setter("VEHICLE::BRING_VEHICLE_TO_HALT","h,f32,i32,b,b->",function(v)
         guard(v.vehicle)
         v.braking=true
+        v.brakes=(v.brakes or 0)+1
     end)
     setter("VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT","h->",function(v)
         guard(v.vehicle and v.owned and not v.street and v.braking)

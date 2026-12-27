@@ -6,6 +6,7 @@ local call = vise.native.call
 local Entry=require("rts_entry")
 local Motor=require("rts_transport")
 local Loadout=require("rts_loadout")
+local Scout=require("rts_scout")
 local Roster = {}
 local maxGroup=5 -- the largest formation supported by the placement preview
 
@@ -349,10 +350,16 @@ local function advance(r,origin,j)
             end
         end
         if not p then
+            if Scout.retrySlot(origin,j,reason) then
+                j.poll=r.now+0.15
+                r.status="Loading destination"
+                return
+            end
             Roster.note(r,reason)
             finish(r,j)
             return
         end
+        if j.waiting then vise.log("[RTS Scout] Placement ground recovered before creation") end
         if not j.vehicle and not r.groups[j.side] then I.register(r.groups,r.sides,if j.responder then 9 else nil,r) end
         r.center={x=origin.x,y=origin.y,z=origin.z}
         local id

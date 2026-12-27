@@ -1370,6 +1370,58 @@ do
         clear()
         print("PASS dusk rifle retry uses one final approach to 44 m, avoids paired overshoot and keeps visible 54.5 m contact")
 
+        u,v,a,b=pair(false,54.5,true)
+        local originalFire=u.fire
+        R.enqueue(r,2,{x=16,y=23,z=5}) step(10)
+        local peer=r.units[3]
+        local c=actor(peer.handle)
+        c.x,c.y,c.hidden,peer.holding=b.x,b.y+3,false,true
+        step(68)
+        assert(u.target==v and u.fire==originalFire and u.retries==0,"give the first visible attempt time to aim")
+        a.ammo-=1 step(4)
+        assert(u.fire.spent and u.retries==0)
+        step(78)
+        assert(u.fire==originalFire and u.retries==0,"do not restart a recent burst")
+        step(205)
+        assert(u.fire==originalFire and u.target==v and u.retries>=1 and u.retries<=3)
+        clear()
+        print("PASS active visible rifle keeps an equal contact and allows aim time after each retry or burst")
+
+        for _,case in {"pair","reloaded","shot","spent"} do
+            u,v,a,b=pair(case=="pair",52)
+            moves=fake.moves
+            if case=="reloaded" then a.reloading=true
+            elseif case=="shot" then a.firing=true
+            elseif case=="spent" then a.ammo-=1 end
+            step(36)
+            a.reloading,a.firing=false,false
+            dropped(a,if case=="pair" then b else nil,85)
+            if case=="shot" or case=="spent" then
+                assert(fake.moves==moves and not u.fire.approach)
+            else
+                assert(fake.moves==moves+1,case)
+                local mover=if a.order=="move" then a else b
+                mover.x+=if mover==a then 1 else -1
+                step(7)
+                assert(mover.order=="move","the close approach must not stop after one metre")
+                mover.x=mover.goal.x step(8)
+                assert(mover.order=="attack" and fake.moves==moves+1)
+            end
+            clear()
+        end
+        print("PASS one-sided recovery at 52 m distinguishes spent ammo and actual fire from a prior reload")
+
+        u,v,a,b=pair(false,85)
+        moves=fake.moves
+        for i=1,140 do
+            b.x=a.x+85+(if (i//23)%2==0 then 2 else 0)
+            if i==120 then a.order="dropped" end
+            step(1)
+        end
+        assert(fake.moves==moves+1 and u.fire.approach,"oscillation must not count as sustained closure")
+        clear()
+        print("PASS repeated movement around the same cover no longer starves dropped-task recovery")
+
         -- The native task can report active for a full 12 s and only
         -- drop on the next review. A brief drop still gets a retry first.
         for _,case in {"quiet","short","shot","ammo","closure","occupied"} do

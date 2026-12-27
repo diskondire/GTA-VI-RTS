@@ -1520,6 +1520,7 @@ local function tick(dt)
     elseif s.pointOrder and #Battle.squad(field)==0 then modeChange(s) end
     if not s.map and not s.edit and pressed(0x2E) then -- Delete
         s.layout,s.pointOrder=nil,nil
+        s.awaitGround=nil
         Entry.clear(field)
         s.click, s.ping = nil, 0
         Terrain.clear(terrain)
@@ -1535,6 +1536,7 @@ local function tick(dt)
     local point=Terrain.tick(terrain, s.ped, s.click, dt)
     if checking and not terrain.probe and not terrain.queued then
         s.pickNotice=if not point and terrain.status~="RMB mark   Delete clear" then s.age+2.25 else nil
+        if s.pickNotice and not s.layout then log("Pick rejected - "..terrain.status) end
     end
     s.click = nil
     -- Terrain.clear(), a fresh click or a changed selection invalidates

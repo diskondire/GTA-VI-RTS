@@ -205,6 +205,151 @@ assert(not driver.ride and not v.unload and not v.trip)
 R.reset(r) step(10) empty()
 print("PASS driving detour brakes early and waits for a stopped vehicle before unloading")
 
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,16,15)
+    local rider=actor(b.handle)
+    assert(M.board(r,van,{a,b},R.note))
+    local trips=fake.drives
+    M.drive(r,van,goal,R.note)
+    rider.entering=true
+    assert(van.pending and M.stop(r,van))
+    step(5)
+    assert(not van.pending and not a.ride and b.ride and rider.boarding and fake.drives==trips)
+    rider.entering=false step(5)
+    assert(not b.ride and not rider.boarding and not van.unload)
+    print("PASS Stop cancels a queued drive and preserves an unresolved boarding animation until safe footing")
+
+    assert(M.board(r,van,{a,b},R.note))
+    enter(a,van) enter(b,van) step(5)
+    assert(M.drive(r,van,goal,R.note))
+    body.speed=3
+    local commanded=actor(a.handle)
+    body.seats[6]=foreign
+    assert(not M.stop(r,van) and van.trip and not body.braking and not commanded.stopped)
+    body.seats[6]=nil
+    body.owned=false
+    assert(not M.stop(r,van) and van.trip)
+    body.owned=true
+    rider.owned=false
+    assert(not M.stop(r,van) and van.trip)
+    rider.owned=true
+    assert(not M.stop(r,table.clone(van)))
+    assert(M.stop(r,van) and M.stop(r,van))
+    step(5)
+    assert(not van.trip and van.stopping and body.braking and commanded.clearStops==1 and body.brakes==1)
+    assert(not commanded.leaving and not rider.leaving)
+    body.speed=0 step(7)
+    assert(not van.stopping and r.status=="Stopped #"..van.id and van.aboard==2)
+    assert(M.drive(r,van,goal,R.note) and not body.braking)
+    body.speed=3
+    assert(M.stop(r,van))
+    step(70)
+    assert(body.brakes==3 and not van.stopping and r.status=="Stop unconfirmed - retry")
+    assert(van.aboard==2 and not commanded.leaving and not rider.leaving)
+    print("PASS Stop validates all seats, cancels a drive once, confirms standstill, bounds retries and keeps the crew aboard")
+
+    assert(M.drive(r,van,goal,R.note))
+    body.seats[6]=foreign
+    step(6)
+    assert(not van.trip and van.unload and not body.braking and not commanded.leaving and not rider.leaving)
+    body.speed=0 step(5)
+    leave(a) leave(b) step(5)
+    assert(body.seats[6]==foreign)
+    body.seats[6]=nil
+    R.reset(r) step(8) empty()
+    print("PASS a foreign back-seat entrant aborts a shuttle trip without braking under a stranger")
+end
+
+do
+    local van,body=create(3)
+    local a=soldier(1,15,18)
+    assert(M.board(r,van,{a},R.note))
+    enter(a,van) step(5)
+    local orderCount=fake.drives
+    assert(M.drive(r,van,goal,R.note))
+    local original=van.trip
+    step(95)
+    assert(fake.drives==orderCount+1 and not original.retried)
+    step(100)
+    assert(van.trip==original and original.retried and fake.drives==orderCount+2)
+    step(55)
+    assert(not van.trip and van.unload and fake.drives==orderCount+2)
+    leave(a) step(5)
+    assert(M.board(r,van,{a},R.note))
+    enter(a,van) step(5)
+    assert(M.drive(r,van,goal,R.note))
+    fake.occupied=2 step(115) fake.occupied=nil
+    assert(van.trip and fake.drives==orderCount+3,"unsafe retry on an obstructed destination")
+    assert(M.drive(r,van,goal,R.note))
+    body.x+=1.5 step(5)
+    body.x-=1.5 step(110)
+    assert(van.trip and van.trip.departed and fake.drives==orderCount+4)
+    print("PASS a stationary drive retries once without extending the deadline or taking over a detour")
+    body.x,body.y,body.speed=goal.x,goal.y,5 step(5)
+    assert(not van.trip and van.stopping and r.status~="Van arrived")
+    body.x+=8
+    body.speed=0 step(7)
+    assert(not van.stopping and van.unload and r.status~="Van arrived")
+    leave(a) step(5)
+    assert(M.board(r,van,{a},R.note))
+    enter(a,van) step(5)
+    assert(M.drive(r,van,goal,R.note))
+    body.x=goal.x step(5)
+    assert(not van.trip and not van.stopping and r.status=="Van arrived")
+    assert(M.drive(r,van,{x=goal.x+4.7,y=goal.y,z=5},R.note))
+    body.x+=0.5 step(5)
+    assert(van.trip and not van.unload,"initial roll misclassified as a blocked short trip")
+    body.x+=0.8 step(5)
+    assert(not van.trip and not van.stopping and r.status=="Van arrived")
+    M.unload(r,van,R.note)
+    leave(a) step(5)
+    R.reset(r) step(8) empty()
+    print("PASS arrival requires a measured stop within the destination, including an overshoot regression")
+end
+
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,16,15)
+    local remote={x=75,y=20,z=5}
+    fake.loaded=true
+    assert(M.board(r,van,{a,b},R.note))
+    enter(a,van) step(5)
+    M.drive(r,van,remote,R.note)
+    local sent,orders=fake.enters,fake.drives
+    body.warpSeat=1
+    fake.busySeat=2
+    actor(b.handle).entering=true step(70)
+    assert(fake.enters==sent and van.pending and not b.ride.retried)
+    actor(b.handle).entering=false
+    b.pos={x=19,y=18,z=5}
+    step(18)
+    assert(fake.enters==sent and van.pending)
+    step(30)
+    assert(fake.enters==sent+1 and b.ride.seat==3 and van.pending and fake.drives==orders)
+    fake.busySeat=nil
+    step(35)
+    assert(fake.enters==sent+1 and b.ride.seat==3)
+    print("PASS a stalled shuttle passenger waits for the animation and approach, then tries one free walkable seat")
+    fake.loaded=false enter(b,van) step(10)
+    assert(van.pending and van.pending.groundUntil and fake.drives==orders)
+    fake.loaded=true step(5)
+    assert(van.trip and not van.pending and fake.drives==orders+1)
+    M.unload(r,van,R.note)
+    leave(a) leave(b) step(5)
+    assert(M.board(r,van,{a},R.note))
+    M.drive(r,van,remote,R.note)
+    enter(a,van) fake.loaded=false step(35)
+    assert(not van.trip and not van.pending and r.status=="Road unavailable - retry")
+    fake.loaded=true step(5)
+    assert(fake.drives==orders+1)
+    M.unload(r,van,R.note)
+    leave(a) step(5)
+    R.reset(r) step(8) empty()
+    fake.loaded=nil
+    print("PASS transient road collision loss after boarding recovers once while persistent loss expires the command")
+end
+
 local B=require("rts_battle")
 do
     local van,body=create(3)
@@ -371,6 +516,64 @@ do
     untouched(street)
     print("PASS explicit car query, ambiguity, lock, player, mission, occupancy, unknown reads and roster guards")
 
+    do
+        for _,case in {{"parked",false,"Car not parked"},{"free",false,"Car already claimed"},
+            {"engine",true,"Engine running"},{"free",nil,"Car claim unknown"}} do
+            local key=case[1]
+            local previous=street[key]
+            street[key]=case[2] refuse()
+            assert(r.status==case[3],r.status)
+            street[key]=previous
+        end
+        local key="VEHICLE::_GET_IS_VEHICLE_PARKED_AND_UNCLAIMED"
+        local prior,calls=actorNatives[key],0
+        actorNatives[key]=function(...)
+            calls+=1
+            return calls==1 and prior(...)
+        end
+        refuse()
+        actorNatives[key]=prior
+        assert(calls==2 and r.status=="Car already claimed")
+        print("PASS Parked Car explains each refusal and rechecks eligibility before the first entry task")
+    end
+
+    do
+        for _,case in {"released","foreign","expired","cancelled"} do
+            local loan=assert(M.borrow(r,{d,p},spawn,R.note))
+            local drives,exits=fake.drives,fake.exits
+            M.drive(r,loan,goal,R.note)
+            enter(d,loan) step(5)
+            enter(p,loan)
+            street.scripted=true step(40)
+            assert(loan.suspended and loan.pending and not loan.unload and not loan.trip)
+            assert(not M.stop(r,loan) and fake.drives==drives and fake.exits==exits)
+            if case=="foreign" then street.seats[2]=foreign
+            elseif case=="expired" then step(50) assert(not loan.pending and loan.unload)
+            elseif case=="cancelled" then M.unload(r,loan,R.note) assert(not loan.pending and loan.unload) end
+            assert(fake.drives==drives and fake.exits==exits)
+            street.scripted=false step(5)
+            if case=="released" then
+                assert(loan.trip and not loan.pending and not loan.unload and fake.drives==drives+1)
+                local stops=foot.driverStops
+                street.speed=3
+                assert(M.stop(r,loan) and not loan.trip and loan.stopping)
+                step(5)
+                assert(foot.driverStops==stops+1 and not foot.leaving and not street.braking)
+                street.speed=0 step(8)
+                assert(not loan.stopping and r.status=="Stopped #"..loan.id and loan.aboard==2)
+                M.unload(r,loan,R.note)
+            else
+                assert(not loan.trip and not loan.pending and loan.unload and fake.drives==drives,case)
+            end
+            leave(d) leave(p) step(6)
+            assert(not next(r.vehicles))
+            if case=="foreign" then assert(street.seats[2]==foreign) street.seats[2]=nil end
+            untouched(street)
+        end
+        print("PASS queued Parked Car survives brief script control only with the same crew, deadline and uncancelled order")
+        print("PASS Stop brakes through the verified borrowed driver, keeps riders aboard and never claims the vehicle")
+    end
+
     local borrowed=assert(M.borrow(r,{d,p},spawn,R.note),r.status)
     assert(borrowed.borrowed and not borrowed.claimed and borrowed.ready and borrowed.handle==h)
     assert(d.ride.seat==-1 and p.ride.seat==0 and #r.vehicles==1)
@@ -469,6 +672,22 @@ do
     fake.lastCar=h refuse(crew,point) fake.lastCar=nil
     street.story=true refuse(crew,point) street.story=false
     street.seats[-1]=d.handle refuse(crew,point) street.seats[-1]=foreign
+    do
+        local foot=actor(d.handle)
+        local take=assert(M.borrow(r,crew,point,R.note))
+        local prior,stops,exits=fake.drives,foot.driverStops,fake.exits
+        M.drive(r,take,goal,R.note)
+        foot.entering=true
+        street.speed=3
+        assert(take.pending and M.stop(r,take))
+        step(5)
+        assert(not take.pending and d.ride and not p.ride and foot.driverStops==stops)
+        foot.entering=false step(5)
+        assert(not d.ride and not foot.boarding and #r.vehicles==0 and street.seats[-1]==foreign)
+        assert(fake.exits==exits and fake.drives==prior)
+        street.speed=0
+        print("PASS Stop during a moving takeover releases only our approach and leaves the civilian driver untouched")
+    end
     local start=fake.enters
     fake.occupied=2 -- direct hit must win even in a packed parking lot
     borrowed=assert(M.borrow(r,crew,point,R.note),r.status)

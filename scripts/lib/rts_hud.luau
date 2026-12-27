@@ -318,7 +318,8 @@ function Hud.selection(r)
     end
     if q.vans==1 and q.foot==0 then
         local v=q.van
-        q.state=if v.unload then "UNLOADING" elseif v.pending then "DRIVE QUEUED"
+        q.state=if v.unload then "UNLOADING" elseif v.suspended then "VERIFYING"
+            elseif v.stopping then "STOPPING" elseif v.pending then "DRIVE QUEUED"
             elseif v.originalDriver then "HIJACKING" elseif v.trip then "DRIVING" elseif not next(v.seats) then "EMPTY"
             elseif not v.seats[-1] then "NO DRIVER" elseif v.crew and (v.aboard or 0)<v.crew then "BOARDING"
             elseif v.seats[-1].ride.phase=="aboard" then "DRIVER READY" else "BOARDING"
@@ -665,6 +666,9 @@ local function orders(g,s,r,q,t,totals)
         local hint=if not next(v.seats) then "Select infantry and right-click this shuttle"
             elseif v.unload then "Stopping and unloading"
             elseif v.breakIn then if v.forced then "Trying locked door" else "Approaching locked car"
+            elseif v.suspended then "Checking vehicle control"
+            elseif v.stopping then "Checking stop"
+            elseif v.pending and v.pending.groundUntil then "Waiting for road collision"
             elseif v.pending then "Waiting for crew    /    U to cancel"
             elseif v.originalDriver then "Taking driver seat"
             elseif q.state=="BOARDING" then "Boarding    /    RMB to queue drive"
@@ -696,7 +700,7 @@ local function orders(g,s,r,q,t,totals)
     local cars,more={},{{15,if s.roomView then "OVERHEAD" elseif q.inside then "ROOM VIEW" else "FOCUS"}}
     if unlocked and q.foot>0 then
         for _,v in r.vehicles do
-            if live(v) and not v.borrowed and v.side==q.side and not v.unload and not v.trip then
+            if live(v) and not v.borrowed and v.side==q.side and not v.unload and not v.trip and not v.stopping then
                 local direct=q.vans==1 and q.van==v
                 table.insert(cars,{if direct then "boardDirect" else "board",if direct then "BOARD VAN" else "BOARD"})
                 break

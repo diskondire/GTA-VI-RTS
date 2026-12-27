@@ -162,6 +162,18 @@ local function readEngine(v)
     return on
 end
 
+-- Parked, unclaimed and engine-off are independent requirements. Never
+-- promote an uncertain read to permission or fall back to a hijack.
+local function parked(v)
+    local still=call("VEHICLE::_GET_IS_VEHICLE_PARKED","h->b",v.handle)
+    if still~=true then return false,if still==false then "Car not parked" else "Parking status unknown" end
+    local free=call("VEHICLE::_GET_IS_VEHICLE_PARKED_AND_UNCLAIMED","h->b",v.handle)
+    if free~=true then return false,if free==false then "Car already claimed" else "Car claim unknown" end
+    local engine=readEngine(v)
+    if engine~=false then return false,if engine==true then "Engine running" else "Engine status unknown" end
+    return true
+end
+
 function Motor.position(s,p)
     if not I.loaded(s,p) then return nil,"Terrain still loading" end
     local q,why=I.ground(p)
@@ -239,18 +251,19 @@ function Motor.selected(v)
 end
 
 local function speed(v)
-    return call("ENTITY::GET_ENTITY_SPEED","h->f32",v.handle)
+    local rate=call("ENTITY::GET_ENTITY_SPEED","h->f32",v.handle)
+    return if type(rate)=="number" and rate>=0 and rate<math.huge then rate else -1
 end
 
 local function slow(v,limit)
     local rate=speed(v)
-    return type(rate)=="number" and rate>=0 and rate<limit
+    return rate>=0 and rate<limit
 end
 
 local function configure(r,v,engine,cautious)
     if not v or v.borrowed or not table.find(r.vehicles,v) or not v.transport or v.model~=Motor.model
         or not v.ready or v.gone or not v.claimed or r.cleaning or Factions.locked(r)
-        or v.pending or v.trip or v.unload or not identity(v,false)
+        or v.pending or v.trip or v.stopping or v.unload or not identity(v,false)
         or call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)~=false then
         return false,"Van unavailable"
     end
@@ -385,11 +398,12 @@ end
 
 local function board(r,v,squad,note)
     if r.cleaning or Factions.locked(r) or not v.ready or not identity(v,false)
-        or not manifest(v,false) or not slow(v,0.8) or v.unload or v.trip then note(r,"Transport unavailable") return end
+        or not manifest(v,false) or not slow(v,0.8) or v.unload or v.trip or v.stopping then note(r,"Transport unavailable") return end
     local count=0
     for _,u in squad do
         if count>=math.min(6,v.capacity+1) then break end
-        if u.side~=v.side or not u.ready or u.dead or u.ride or not table.find(r.units,u)
+        if u.side~=v.side or not u.ready or u.dead or not u.claimed or u.ride or not table.find(r.units,u)
+            or u.inside or u.outSince or u.equipping or (u.move and u.move.entry)
             or not I.live(u) or not onFoot(u) then continue end
         for slot=1,if v.slots then #v.slots else math.min(6,v.capacity+1) do
             local i=if v.slots then v.slots[slot] else slot-2
@@ -399,7 +413,13 @@ local function board(r,v,squad,note)
                 or not manifest(v,count==0) or not slow(v,0.1)) then
                 v.unload=true
                 note(r,"Car no longer available")
-                return false
+                return false,"Car no longer available"
+            end
+            -- The first entry can cause the car to lose parked status.
+            -- Verify it again just before that first task, while empty.
+            if v.borrowed and count==0 then
+                local eligible,reason=parked(v)
+                if not eligible then return false,reason end
             end
             I.hold(u)
             u.advance,u.holding=nil,nil
@@ -480,7 +500,7 @@ local function takeover(r,v,squad,note)
     v.crew=count
     for j=1,count do
         local u=squad[j]
-        if not I.live(u) then return false,"Crew unavailable" end
+        if not I.live(u) or not onFoot(u) then return false,"Crew unavailable" end
         local index=v.slots[j]
         I.hold(u)
         u.advance,u.holding=nil,nil
@@ -513,6 +533,7 @@ local function borrow(r,squad,p,v,note)
     local lock=call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS","h->i32",h)
     v.lock=lock
     local rate=speed(v)
+    if rate<0 then return false,"Car speed unknown" end
     log(string.format("Car %s hit=%s lock=%s speed=%.2f",if v.hijack then "hijack" else "parked",tostring(p.vehicle~=nil),tostring(lock),rate))
     if not (rate>=0 and rate<(if v.hijack then 4 else 0.1)) then return false,"Choose a stopped car" end
     if v.hijack then
@@ -520,12 +541,11 @@ local function borrow(r,squad,p,v,note)
         -- unlock or vehicle ownership change is needed to request entry.
         if lock~=0 and lock~=1 and lock~=2 and lock~=7 then return false,"Protected lock" end
     else
-        if lock~=1 then return false,"Car locked" end
+        if lock~=1 then return false,if lock==nil then "Lock status unknown" else "Car locked" end
         if not manifest(v,true) then return false,"Choose an empty car" end
         if not access(v) then return false,"Seats unavailable" end
-        if call("VEHICLE::_GET_IS_VEHICLE_PARKED","h->b",h)~=true
-            or call("VEHICLE::_GET_IS_VEHICLE_PARKED_AND_UNCLAIMED","h->b",h)~=true
-            or readEngine(v)~=false then return false,"Car in use" end
+        local eligible,reason=parked(v)
+        if not eligible then return false,reason end
     end
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     if not ((x-p.x)^2+(y-p.y)^2<16 and math.abs(z-p.z)<2.5) then return false,"Car moved" end
@@ -536,7 +556,7 @@ local function borrow(r,squad,p,v,note)
     local seen={}
     for _,u in squad do
         if not table.find(r.units,u) or seen[u] or u.side~=v.side or not u.ready or u.dead or not u.claimed
-            or u.ride or u.inside or (u.move and u.move.entry) or not I.live(u)
+            or u.ride or u.inside or u.outSince or u.equipping or (u.move and u.move.entry) or not I.live(u)
             or not onFoot(u) then return false,"Use one team on foot" end
         seen[u]=true
     end
@@ -544,7 +564,11 @@ local function borrow(r,squad,p,v,note)
     r.serial+=1
     v.id,v.ready,v.dirty=r.serial,true,true
     table.insert(r.vehicles,v)
-    return board(r,v,squad,note)
+    local accepted,reason=board(r,v,squad,note)
+    if accepted then
+        log(string.format("Parked Car #%d checked empty, unlocked, parked, unclaimed and engine off. Boarding %d",v.id,v.crew))
+    end
+    return accepted,reason
 end
 
 function Motor.borrow(r,squad,p,note,quiet)
@@ -599,32 +623,42 @@ function Motor.nearest(r,squad,occupied,note)
     end
 end
 
-function Motor.drive(r,v,p,note)
+local function crewReady(r,v)
+    local driver=v.seats[-1]
+    if not driver or not driver.ride or driver.ride.phase~="aboard" or not seated(driver.ride,driver)
+        or not I.live(driver) or not manifest(v,false,true) then return false end
+    for index,u in v.seats do
+        if not table.find(r.units,u) or u.side~=v.side or not u.claimed or u.dead or u.gone or u.vehicleWait
+            or not u.ride or u.ride.phase~="aboard" or u.ride.v~=v or u.ride.seat~=index
+            or seat(v,index)~=u.handle or call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle)~=false then return false end
+    end
+    return true
+end
+
+local function drive(r,v,p,note,retry)
     local driver=v.seats[-1]
     if v.overflow and v.overflow.retry then v.overflow=nil end
     v.pending=nil
     if r.cleaning or Factions.locked(r) or not v.ready or v.gone or v.unload or v.suspended or not table.find(r.vehicles,v)
-        or not identity(v,false) then
+        or not v.transport or (not v.borrowed and (not v.claimed or v.model~=Motor.model))
+        or not identity(v,false) or call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)~=false then
         note(r,"Transport unavailable")
         return
     end
-    if not driver or not driver.ride then note(r,"Board a driver first") return end
+    if not driver or not driver.ride or driver.ride.v~=v or driver.ride.seat~=-1
+        or driver.side~=v.side or not table.find(r.units,driver) then note(r,"Board a driver first") return end
     if not I.loaded(r.center,p) then note(r,"Terrain still loading") return end
     -- A destination entered while the doors are still open must survive
     -- boarding. Recheck the entire manifest and ground before dispatch.
     for _,u in v.seats do
         if v.settling or (u.ride and u.ride.phase=="boarding") then
-            v.pending={x=p.x,y=p.y,z=p.z,untilTime=r.now+(if v.hijack then 65 else 28)}
+            if retry then return end
+            v.pending={x=p.x,y=p.y,z=p.z,driver=driver.ride,untilTime=r.now+(if v.hijack then 65 else 28)}
             note(r,"Drive queued for vehicle #"..v.id)
             return
         end
     end
-    if driver.ride.phase~="aboard" or not seated(driver.ride,driver) or not I.live(driver)
-        or not manifest(v,false,true) then note(r,"Check driver and seats") return end
-    for index,u in v.seats do
-        if not table.find(r.units,u) or u.side~=v.side or not u.ride
-            or u.ride.phase~="aboard" or seat(v,index)~=u.handle then note(r,"Wait for boarding") return end
-    end
+    if not crewReady(r,v) then note(r,"Check driver and seats") return end
     local dest=I.ground(p)
     if not dest or I.near(dest,1,2.5) or I.near(dest,2,3.5) then note(r,"Choose clear road") return end
     local length=math.sqrt(I.distance2(v.pos,dest))
@@ -650,11 +684,22 @@ function Motor.drive(r,v,p,note)
     call("TASK::TASK_VEHICLE_DRIVE_TO_COORD","h,h,v3,f32,i32,u64,i32,f32,f32->",
         driver.handle,v.handle,dest.x,dest.y,dest.z,pace,0,v.model,
         flags,2.5,if length>60 then 12 else 80)
-    v.brake,v.holdUntil=nil,nil
-    v.trip={start=r.now,goal=dest,from=v.pos,best=length,length=length,progress=r.now,remaining=length}
+    v.brake,v.holdUntil,v.stopping=nil,nil,nil
+    if retry then
+        -- A retry is still the same trip, including the original timeout.
+        log(string.format("Retry drive #%d stationary %.1fs remaining %.1f",v.id,r.now-v.trip.start,length))
+        note(r,"Retrying drive #"..v.id)
+        return true
+    end
+    v.trip={start=r.now,driver=driver.ride,goal=dest,from=v.pos,best=length,length=length,
+        progress=r.now,remaining=length,departed=not slow(v,0.1)}
     log(string.format("Driving #%d to %.1f %.1f %.1f",v.id,dest.x,dest.y,dest.z))
     note(r,string.format("Driving #%d  %.0f m",v.id,length))
     return true
+end
+
+function Motor.drive(r,v,p,note)
+    return drive(r,v,p,note,false)
 end
 
 -- Task 27 brakes through the seated driver. Clearing a task once leaves
@@ -677,11 +722,46 @@ local function brake(r,v)
     end
 end
 
+-- Called once per selected vehicle. Cancellation never clears a climber's
+-- task or moves a rider. A partial boarding uses the normal unload path.
+-- A seated crew stays aboard while we independently observe the stop.
+function Motor.stop(r,v)
+    if r.cleaning or Factions.locked(r) or not v or not table.find(r.vehicles,v)
+        or not v.ready or v.gone or v.suspended or v.settling or v.unload or not v.seats[-1]
+        or not v.transport or (not v.borrowed and (not v.claimed or v.model~=Motor.model))
+        or not identity(v,false) or call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)~=false then
+        return false,"Stop unavailable"
+    end
+    local boarding=false
+    for index,u in v.seats do
+        if not table.find(r.units,u) or not u.claimed or u.side~=v.side or not u.ride
+            or u.ride.v~=v or u.ride.seat~=index or u.dead or not I.live(u) then return false,"Check crew" end
+        if u.ride.phase=="boarding" then boarding=true end
+    end
+    if boarding then
+        if not manifest(v,false,false,true) then return false,"Check vehicle seats" end
+        v.pending,v.overflow,v.trip,v.stopping,v.unload=nil,nil,nil,nil,true
+        return true,"Boarding cancelled - unloading"
+    end
+    if not crewReady(r,v) then return false,"Check driver and seats" end
+    v.pending,v.overflow=nil,nil
+    if v.stopping and not v.stopping.trip then return true,"Stopping #"..v.id end
+    local driver=v.seats[-1]
+    -- Cancel the native drive as well as its script record. A temporary
+    -- brake alone could expire and let the old route resume.
+    if v.trip or v.stopping then call("TASK::CLEAR_PED_TASKS","h,b,b->",driver.handle,false,false) end
+    v.trip,v.brake,v.holdUntil=nil,nil,nil
+    v.stopping={start=r.now,driver=driver.ride}
+    brake(r,v)
+    log("Stop requested #"..v.id)
+    return true,"Stopping #"..v.id
+end
+
 -- An ambient vehicle can despawn or become a mission vehicle while the
 -- troops are approaching. Cancel on foot only. A seated unit stays on
 -- the cleanup ledger until a safe exit or a confirmed return to foot.
 local function cancelApproach(r,v)
-    v.ready,v.unload,v.trip,v.pending,v.overflow=false,true,nil,nil,nil
+    v.ready,v.unload,v.trip,v.pending,v.overflow,v.stopping=false,true,nil,nil,nil,nil
     for i,u in v.seats do
         if not table.find(r.units,u) then continue end
         if call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle)==false then
@@ -705,6 +785,10 @@ local function missed(r,v,u,index,note,canSplit)
         return
     end
     v.pending=nil
+    if v.trip or v.stopping then
+        v.trip,v.stopping,v.unload=nil,nil,true
+        note(r,"Crew changed - unloading")
+    end
     if index==-1 then v.overflow=nil end
     if not v.unload and not r.cleaning then
         log(string.format("No board #%d vehicle #%d seat %d queued=%s",u.id,v.id,index,tostring(queued)))
@@ -755,24 +839,30 @@ end
 local function retryDoor(r,v,u)
     local ride=u.ride
     local driver=v.seats[-1]
-    if not ride or ride.v~=v or ride.phase~="boarding" or ride.waiting or ride.retried
-        or v.unload or r.cleaning or v.trip or not table.find(r.units,u) then return end
-    ride.retried=true
-    if not identity(v,false) or not I.live(u) or not slow(v,0.8)
+    if not ride or ride.v~=v or ride.phase~="boarding" or ride.waiting or ride.retried or ride.seat<0
+        or v.unload or r.cleaning or v.trip or v.settling or not table.find(r.units,u) then return end
+    ride.nextDoor=r.now+1
+    if not driver or not driver.ride or driver.ride.phase~="aboard"
+        or not table.find(r.units,driver) or not identity(v,false) or not I.live(u) or not slow(v,0.8)
         or call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",u.handle,false,false,false)~=false
         or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",u.handle,false)~=empty then return end
+    if v.borrowed and not v.hijack and (not slow(v,0.1)
+        or call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS","h->i32",v.handle)~=1 or not parked(v)) then return end
     local busy=call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)
     local locked=call("VEHICLE::_GET_VEHICLE_DOORS_LOCKED_FOR_PED","h,h->b",v.handle,u.handle)
-    local meters=if u.pos then math.sqrt(I.distance2(u.pos,v.pos)) else -1
-    log(string.format("Approach #%d seat %d distance %.1f entering=%s locked=%s",u.id,ride.seat,meters,tostring(busy),tostring(locked)))
-    if busy~=false or ride.seat<0 or not driver or not I.live(driver) or not driver.ride or driver.ride.phase~="aboard"
+    if busy~=false or locked~=false or not I.live(driver)
         or not seated(driver.ride,driver) or seat(v,ride.seat)~=empty or not manifest(v,false,false,true) then return end
-    for _,i in v.slots do
-        if i<0 or v.seats[i] or seat(v,i)~=empty or call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,i)~=true then continue end
-        log(string.format("Retry #%d vehicle #%d seat %d -> %d",u.id,v.id,ride.seat,i))
+    for slot=2,if v.slots then #v.slots else math.min(6,v.capacity+1) do
+        local i=if v.slots then v.slots[slot] else slot-2
+        if v.seats[i] or seat(v,i)~=empty or call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,i)~=true
+            or call("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",v.handle,i)~=false then continue end
+        log(string.format("Retry #%d vehicle #%d seat %d -> %d at %.1f m",u.id,v.id,ride.seat,i,
+            if u.pos then math.sqrt(I.distance2(u.pos,v.pos)) else -1))
+        ride.retried=true
         v.seats[ride.seat]=nil
         v.seats[i],ride.seat=u,i
-        call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,-1,i,2,0)
+        local timeout=if v.borrowed then -1 else math.floor((25-r.now+ride.since)*1000)
+        call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,timeout,i,2,0)
         return
     end
 end
@@ -802,7 +892,7 @@ end
 -- task is sent here and an automatic reset never renews that allowance.
 local exitLimit=3
 function Motor.resetDrain(v,retry)
-    v.drainStart=nil
+    v.drainStart,v.stopping=nil,nil
     for index,u in v.seats do
         local ride=u.ride
         if ride and ride.v==v and ride.seat==index then
@@ -830,16 +920,23 @@ local function step(r,v,note)
             if index==-1 then v.trip,v.unload=nil,true end
         end
     end
+    local travel=v.trip or v.stopping
+    local pilot=v.seats[-1]
+    if travel and not v.unload and (not pilot or pilot.ride~=travel.driver or not table.find(r.units,pilot)
+        or not I.live(pilot) or (not v.borrowed and not manifest(v,false,true))) then
+        v.unload,v.trip,v.pending,v.stopping=true,nil,nil,nil
+        note(r,"Crew changed - unloading")
+    end
     if v.borrowed and not v.unload then
         local boarding=false
         for _,u in v.seats do
             if u.ride.phase=="boarding" then boarding=true break end
         end
         if boarding then v.check=r.now+0.1 end
-        local valid,reason=manifest(v,false,false,boarding)
+        local valid,reason=manifest(v,false,travel~=nil,boarding)
         if not valid and reason=="foreign occupant" and v.seats[-1] then
             local corrected,why=reconcile(r,v)
-            if corrected then valid,reason=manifest(v,false,false,boarding)
+            if corrected then valid,reason=manifest(v,false,travel~=nil,boarding)
             elseif boarding and why then reason=why end
         end
         local lost=not v.seats[-1] or not valid
@@ -862,10 +959,10 @@ local function step(r,v,note)
         end
         if lost then
             log(string.format("Car #%d abort: %s speed %.2f",v.id,reason or "driver or lock lost",speed(v)))
-            v.unload,v.trip,v.pending=true,nil,nil
+            v.unload,v.trip,v.pending,v.stopping=true,nil,nil,nil
             note(r,if reason=="foreign occupant" then "Unexpected passenger - unloading"
                 elseif reason=="accelerated" then "Car pulled away" else "Car no longer available")
-        elseif not v.trip and (boarding or speed(v)>0.18) then
+        elseif not travel and (boarding or speed(v)>0.18) then
             if boarding and v.hijack and v.seats[-1] then attemptEntry(r,v,v.seats[-1],note) end
             stopDriver(r,v)
         end
@@ -879,8 +976,7 @@ local function step(r,v,note)
             end
         end
     end
-    local rate=if v.unload then speed(v) else nil
-    local canLeave=v.unload and rate>=0 and rate<(if v.borrowed then 0.45 else 0.7)
+    local canLeave=v.unload and slow(v,if v.borrowed then 0.45 else 0.7)
     if v.unload and not canLeave and (v.borrowed or manifest(v,false)) then brake(r,v) end
     local retry
     for index,u in v.seats do
@@ -926,8 +1022,14 @@ local function step(r,v,note)
                     release(v,u,index)
                     if not r.cleaning then note(r,"On foot #"..u.id) end
                 end
-            elseif v.hijack and ride.phase=="boarding" and not ride.waiting and age>6 and not ride.retried then
-                retry=u
+            elseif index>=0 and who==empty and ride.phase=="boarding" and not ride.waiting and not ride.retried then
+                -- Do not redirect a passenger still closing the distance.
+                -- Busy doors and transient observations need not spend the
+                -- one alternate-seat attempt or extend the boarding window.
+                local d=if u.pos then math.sqrt(I.distance2(u.pos,v.pos)) else nil
+                if d and (not ride.best or d<ride.best-0.6) then ride.best,ride.progress=d,r.now end
+                if age>6 and age<24 and r.now>=(ride.nextDoor or 0)
+                    and r.now-(ride.progress or ride.since)>2.5 then retry=u end
             end
         elseif who==u.handle and seated(ride,u) then
             if ride.phase=="boarding" then
@@ -956,7 +1058,7 @@ local function step(r,v,note)
     if not next(v.seats) then
         if v.breakIn and not v.unload and not r.cleaning then note(r,if v.reentered then "Driver could not board" else "Locked car - try another")
         elseif v.unload and not r.cleaning then note(r,"Unloaded #"..v.id) end
-        v.unload,v.trip,v.brake,v.pending,v.selected=nil,nil,nil,nil,nil
+        v.unload,v.trip,v.brake,v.pending,v.selected,v.stopping=nil,nil,nil,nil,nil,nil
     elseif n>0 and not v.unload and n~=v.aboard and not r.cleaning then
         note(r,if v.crew and n<v.crew then string.format("Boarding %d / %d",n,v.crew)
             else string.format("Aboard %d    RMB drive    U exit",n))
@@ -986,14 +1088,81 @@ function Motor.unload(r,v,note)
     if not v or not table.find(r.vehicles,v) or not next(v.seats) then return end
     if not identity(v,false) then
         if waiting(r,v) then
-            v.trip,v.pending,v.unload=nil,nil,true
+            v.trip,v.pending,v.stopping,v.unload=nil,nil,nil,true
             note(r,"Unload when stopped")
         end
         return
     end
-    v.trip,v.pending,v.unload=nil,nil,true
+    v.trip,v.pending,v.stopping,v.unload=nil,nil,nil,true
     note(r,"Disembarking")
     step(r,v,note)
+end
+
+-- Reaching the radius starts braking. Do not announce arrival while a
+-- moving car is passing through the circle or the driver is protected.
+local function observeStop(r,v,note)
+    local state=v.stopping
+    if not state or v.settling or v.unload then return end
+    local rate=speed(v)
+    local elapsed=r.now-state.start
+    if rate>=0 and rate<0.1 then
+        if not state.trip and not state.still then state.still=true return end
+        v.stopping=nil
+        local trip=state.trip
+        if trip then
+            local moved=math.sqrt(I.distance2(v.pos,trip.from))
+            local remaining=math.sqrt(I.distance2(v.pos,trip.goal))
+            local arrived=moved>1 and remaining<4.5 and math.abs(v.pos.z-trip.goal.z)<2.5
+            log(string.format("Drive stopped #%d moved %.1f remaining %.1f speed %.2f arrived=%s",
+                v.id,moved,remaining,rate,tostring(arrived)))
+            if not arrived then v.unload=true end
+            note(r,if not arrived then "Missed stop - unloading" elseif v.borrowed then "Car arrived" else "Van arrived")
+        else
+            log(string.format("Stop confirmed #%d after %.2fs speed %.2f",v.id,elapsed,rate))
+            note(r,"Stopped #"..v.id)
+        end
+    elseif elapsed>=6 then
+        v.stopping=nil
+        if state.trip then v.unload=true end
+        note(r,if state.trip then "Route blocked - unloading" else "Stop unconfirmed - retry")
+    else
+        state.still=nil
+        if elapsed>=2 and not state.retried and crewReady(r,v) then
+            state.retried=true
+            v.brake=nil
+            brake(r,v)
+        end
+    end
+end
+
+local function route(r,v,note)
+    local trip=v.trip
+    if not trip or v.settling or v.unload then return end
+    local moved=math.sqrt(I.distance2(v.pos,trip.from))
+    if moved>0.8 then trip.departed=true end
+    trip.remaining=math.sqrt(I.distance2(v.pos,trip.goal))
+    if trip.remaining<trip.best-0.8 then trip.best,trip.progress=trip.remaining,r.now end
+    local detour=trip.remaining>trip.best+math.max(6,trip.length*0.65)
+    local near=moved>1 and trip.remaining<4.5 and math.abs(v.pos.z-trip.goal.z)<2.5
+    if near or detour or r.now-trip.progress>24 then
+        v.trip=nil
+        log(string.format("Drive end #%d moved %.1f remaining %.1f",v.id,moved,trip.remaining))
+        if near and crewReady(r,v) then
+            v.stopping={start=r.now,trip=trip,driver=trip.driver}
+            brake(r,v)
+            note(r,"Braking #"..v.id)
+        else
+            v.unload=true
+            if manifest(v,false,true) then brake(r,v) end
+            note(r,"Route blocked - unloading")
+        end
+    elseif not v.pending and not trip.retried and not trip.departed and trip.remaining>=4.5
+        and r.now-trip.start>=10 and slow(v,0.1) then
+        -- Only recover a car that never set off. Do not interrupt a turn,
+        -- queue in traffic or detour. Repeat all dispatch safety checks.
+        trip.retried=true
+        drive(r,v,trip.goal,note,true)
+    end
 end
 
 function Motor.tick(r,s,note)
@@ -1020,14 +1189,20 @@ function Motor.tick(r,s,note)
                 -- the original, occupied seat may return to a live trip.
                 if waiting(r,v) then
                     track(v)
-                    if v.trip then v.trip.remaining=math.sqrt(I.distance2(v.pos,v.trip.goal)) end
+                    if v.trip then
+                        v.trip.remaining=math.sqrt(I.distance2(v.pos,v.trip.goal))
+                        if I.distance2(v.pos,v.trip.from)>0.8^2 then v.trip.departed=true end
+                    end
                     if not v.suspended then
                         v.suspended=r.now
                         log("Car #"..v.id.." waiting for "..v.temporary)
                     end
-                    v.pending=nil
-                    if r.now-v.suspended>=(if v.trip then 24 else 3) and not v.unload then
-                        v.trip,v.unload=nil,true
+                    -- A driver can finish boarding as control changes.
+                    -- Preserve one existing destination for a bounded wait.
+                    -- The original queue deadline and crew still apply.
+                    local limit=if v.trip then 24 elseif v.pending then 8 else 3
+                    if (r.now-v.suspended>=limit or (v.pending and r.now>v.pending.untilTime)) and not v.unload then
+                        v.trip,v.pending,v.stopping,v.unload=nil,nil,nil,true
                         note(r,"Car protected - awaiting exit")
                     end
                     continue
@@ -1040,9 +1215,13 @@ function Motor.tick(r,s,note)
             continue
         end
         if v.suspended then
-            log(string.format("Car #%d verified after %.2fs",v.id,r.now-v.suspended))
+            local delay=r.now-v.suspended
+            log(string.format("Car #%d verified after %.2fs",v.id,delay))
             v.suspended=nil
-            if not manifest(v,false,true) then v.unload,v.trip=true,nil end
+            if (v.pending and delay>=8) or not manifest(v,false,true) then
+                v.unload,v.trip,v.pending,v.stopping=true,nil,nil,nil
+                note(r,"Crew check failed - unloading")
+            end
         end
         readEngine(v)
         track(v)
@@ -1058,30 +1237,27 @@ function Motor.tick(r,s,note)
             for _,u in v.seats do
                 if u.ride and u.ride.phase=="boarding" then waiting=true break end
             end
-            if r.now>pending.untilTime then
+            if not v.seats[-1] or pending.driver~=v.seats[-1].ride then
+                v.pending=nil
+                note(r,"Driver changed - reissue drive")
+            elseif r.now>pending.untilTime then
                 v.pending=nil
                 note(r,"Boarding timed out")
+            elseif pending.groundUntil and r.now>=pending.groundUntil then
+                v.pending=nil
+                note(r,"Road unavailable - retry")
             elseif not waiting and not v.settling and not (v.overflow and v.overflow.retry)
                 and (not v.borrowed or manifest(v,false,true)) then
-                Motor.drive(r,v,pending,note)
+                if I.loaded(r.center,pending) then
+                    Motor.drive(r,v,pending,note)
+                elseif not pending.groundUntil then
+                    pending.groundUntil=r.now+2.4
+                    note(r,"Waiting for road collision")
+                end
             end
         end
-        local trip=v.trip
-        if trip then
-            local dist=I.distance2(v.pos,trip.goal)
-            trip.remaining=math.sqrt(dist)
-            if trip.remaining<trip.best-0.8 then trip.best,trip.progress=trip.remaining,r.now end
-            local detour=trip.remaining>trip.best+math.max(6,trip.length*0.65)
-            if dist<4.5^2 or detour or r.now-trip.progress>24 then
-                if manifest(v,false) then brake(r,v) end
-                local moved=math.sqrt(I.distance2(v.pos,trip.from))
-                local arrived=dist<4.5^2 and moved>1
-                v.trip=nil
-                log(string.format("Drive end #%d moved %.1f remaining %.1f",v.id,moved,math.sqrt(dist)))
-                if not arrived then v.unload=true end
-                note(r,if not arrived then "Route blocked - unloading" elseif v.borrowed then "Car arrived" else "Van arrived")
-            end
-        end
+        if v.trip then route(r,v,note) end
+        if v.stopping then observeStop(r,v,note) end
     end
 end
 

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 const { LuauState } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : 'luau-web')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const script = read('../scripts/rts_mouse.luau')
-const modules = ['rts_terrain', 'rts_factions', 'rts_infantry', 'rts_loadout', 'rts_entry', 'rts_transport', 'rts_roster', 'rts_response', 'rts_battle', 'rts_symbols', 'rts_scout', 'rts_map', 'rts_preview', 'rts_catalogue', 'rts_editor', 'rts_hud']
+const modules = ['rts_terrain', 'rts_factions', 'rts_infantry', 'rts_loadout', 'rts_entry', 'rts_transport', 'rts_scout', 'rts_roster', 'rts_response', 'rts_battle', 'rts_symbols', 'rts_map', 'rts_preview', 'rts_catalogue', 'rts_editor', 'rts_hud']
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)

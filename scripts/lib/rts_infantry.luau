@@ -439,6 +439,9 @@ function Infantry.engage(u,handle,now)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,8,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,43,true)
     call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,handle,0,0,12000,0)
+    -- The native task has its own 12 s duration. Keep the contact's first
+    -- observation separate so reissuing cannot reset fire or damage traces.
+    u.fire.issued=now
     call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,true)
     u.move,u.target,u.street=nil,nil,nil
 end
