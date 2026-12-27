@@ -12,6 +12,8 @@ local mode, gain, flip = 1, 1, 1
 local deltaLook = false
 local session = nil
 local pending = nil
+local pitch = math.rad(-72)
+local terrain = Terrain.new(pitch)
 local MAX_ATTEMPTS = 4
 local restore, releaseGuard = false, false
 local previous = {}
@@ -88,6 +90,7 @@ local function stop(reason)
     local s = session
     if not s then return end
     session = nil
+    Terrain.clear(terrain)
     releaseGuard = down(1) or down(2)
     pending = {cam = s.cam, reason = reason, attempts = 0}
     log(sources[mode] .. " last " .. s.source .. " | " .. summary(s))
@@ -102,7 +105,6 @@ local function playable(ped)
 end
 
 -- North up. Keep the aim point centered when changing altitude.
-local pitch = math.rad(-72)
 local function cameraPosition(s)
     return s.x + s.east, s.y + s.north - s.height / math.tan(-pitch), s.z + s.height
 end
@@ -125,7 +127,6 @@ local function start()
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
         age = 0, hudGap = 0,
-        terrain = Terrain.new(pitch),
     }
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
@@ -242,7 +243,7 @@ local function clicks(s)
         s.rights += 1
         -- Snapshot the pointer the player saw, including HUD-only presses.
         if s.displayU then
-            s.click = {u=s.displayU, v=s.displayV, w=s.width, h=s.height}
+            s.click = {u=s.displayU, v=s.displayV, w=s.viewportWidth, h=s.viewportHeight}
             s.ping, s.pingU, s.pingV = 0.25, s.displayU, s.displayV
         end
     end
@@ -257,6 +258,9 @@ local function tick(dt)
         return
     end
     local s = session
+    dt = math.clamp(dt, 0, 0.1)
+    -- A cancelled query can outlive the camera. Drain without issuing another.
+    if not s and terrain.probe then Terrain.tick(terrain,nil,nil,dt) end
     -- Block fire before every possible exit, even player loss or a failed query.
     if s or releaseGuard then
         suppress(mouseControls)
@@ -277,7 +281,6 @@ local function tick(dt)
         if toggle and not releaseGuard then start() end
         return
     end
-    dt = math.clamp(dt, 0, 0.1)
     s.age += dt
     s.hudGap += dt
     if s.hudGap > 2 then stop("HUD not drawing") return end
@@ -308,16 +311,18 @@ local function tick(dt)
     clicks(s)
     if pressed(0x2E) then -- Delete
         s.click, s.ping = nil, 0
-        Terrain.clear(s.terrain)
+        Terrain.clear(terrain)
     end
     -- Capture the world ray before this tick changes the camera pose.
     if s.click and not call("CAMERA::IS_CAM_RENDERING", "i32->b", s.cam) then
         s.click = nil
-        s.terrain.status = "Waiting for camera"
+        Terrain.clear(terrain)
+        terrain.status = "Waiting for camera"
     end
-    Terrain.tick(s.terrain, s.ped, s.click, dt)
+    Terrain.tick(terrain, s.ped, s.click, dt)
     s.click = nil
     pan(s, dt)
+    Terrain.reproject(terrain)
 end
 
 local function drawDestination(t,w,h)
@@ -342,7 +347,7 @@ local function draw(s)
     local w, h = ui.viewport_size()
     if w < 1 or h < 1 then return end
     s.aspect = w/h
-    s.displayU, s.displayV, s.width, s.height = s.u, s.v, w, h
+    s.displayU, s.displayV, s.viewportWidth, s.viewportHeight = s.u, s.v, w, h
     local x, y = s.u*w, s.v*h
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
     ui.draw_rect(a, b, 382, 157, 0.023, 0.047, 0.058, 0.91, 5)
@@ -361,8 +366,8 @@ local function draw(s)
     row(6, if s.failedU or s.failedN then
         "Input call failed:" .. (if s.failedU then " U" else "") .. (if s.failedN then " N" else "")
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
-    row(7,s.terrain.status,true)
-    drawDestination(s.terrain,w,h)
+    row(7,terrain.status,true)
+    drawDestination(terrain,w,h)
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)

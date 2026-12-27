@@ -7,6 +7,9 @@ local function finite(n)
 end
 
 local function project(t, x, y, z)
+    -- Poison reused float outputs so a partial native write cannot replay a hit.
+    buffer.fill(t.bx,0,255)
+    buffer.fill(t.by,0,255)
     local on = call("GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD", "v3,buf,buf->b",
         x, y, z, t.bx, t.by)
     if not on then return nil end
@@ -22,24 +25,26 @@ local function rayFor(t, click)
     local x, y, z = call("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
     if not (finite(x) and finite(y) and finite(z)) then return nil end
     local c, s = math.cos(t.pitch), math.sin(t.pitch)
-    local fy, fz = y + 10*c, z + 10*s
+    -- A wider basis reduces loss of precision at large world coordinates.
+    local depth, offset = 40, 2
+    local fy, fz = y + depth*c, z + depth*s
     local u, v = project(t, x, fy, fz)
-    local ru, rv = project(t, x+0.5, fy, fz)
-    local tu, tv = project(t, x, fy-0.5*s, fz+0.5*c)
+    local ru, rv = project(t, x+offset, fy, fz)
+    local tu, tv = project(t, x, fy-offset*s, fz+offset*c)
     if not (u and ru and tu) then return nil end
     local a,b,d,e = ru-u, tu-u, rv-v, tv-v
     local det = a*e - b*d
     if math.abs(det) < 1e-6 then return nil end
     local du, dv = click.u-u, click.v-v
-    local right = 0.5*(du*e - dv*b)/det
-    local up = 0.5*(dv*a - du*d)/det
+    local right = offset*(du*e - dv*b)/det
+    local up = offset*(dv*a - du*d)/det
     -- Cross-check inside the viewport, including for clicks on its boundary.
     local cu, cv = project(t, x+0.9*right, fy-0.9*up*s, fz+0.9*up*c)
     if not cu or math.abs(cu-u-0.9*du)*click.w > 2 or math.abs(cv-v-0.9*dv)*click.h > 2 then
         return nil
     end
-    local length = math.sqrt(100 + right*right + up*up)
-    local dx, dy, dz = right/length, (10*c-up*s)/length, (10*s+up*c)/length
+    local length = math.sqrt(depth*depth + right*right + up*up)
+    local dx, dy, dz = right/length, (depth*c-up*s)/length, (depth*s+up*c)/length
     if not finite(dz) or dz >= -0.01 then return nil end
     return {x=x,y=y,z=z, dx=dx,dy=dy,dz=dz}
 end
@@ -66,9 +71,14 @@ local function validate(t, ray)
     if along < 0.25 or along > RANGE+0.01 or miss2 > 0.1^2 then
         return nil, "Hit outside ray"
     end
-    if call("WATER::GET_WATER_HEIGHT_NO_WAVES", "v3,buf->b", x,y,z+3,t.water) then
-        local surface = buffer.readf32(t.water,0)
-        if not finite(surface) or surface >= z-0.05 then return nil, "Water" end
+    -- As in the VISE trainer, retry above deep water if the low query misses.
+    for _,refZ in {z+3, math.max(z,0)+40} do
+        buffer.fill(t.water,0,255)
+        if call("WATER::GET_WATER_HEIGHT_NO_WAVES", "v3,buf->b", x,y,refZ,t.water) then
+            local surface = buffer.readf32(t.water,0)
+            if not finite(surface) or surface >= z-0.05 then return nil, "Water" end
+            break
+        end
     end
     return {x=x,y=y,z=z}, "Marked"
 end
@@ -95,13 +105,15 @@ local function poll(t, dt)
     p.age += dt
     buffer.fill(t.entity,0,0)
     buffer.fill(t.hit,0,0)
-    local status = call("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->i32",
+    buffer.fill(t.position,0,255)
+    buffer.fill(t.normal,0,0)
+    local status = call("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32",
         p.id,t.hit,t.position,t.normal,t.entity,false)
     if status == 1 and p.age < TIMEOUT then return end
     t.probe = nil
     if p.discard then return end
-    if status ~= 2 then
-        t.status = if status == 1 then "Probe timeout" else "Probe expired"
+    if p.age >= TIMEOUT or status ~= 2 then
+        t.status = if p.age >= TIMEOUT then "Probe timeout" else "Probe expired"
         return
     end
     t.point,t.status = validate(t,p)
@@ -123,29 +135,38 @@ local function update(t, ped, click, dt)
         local id = call("SHAPETEST::START_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32",
             r.x+0.25*r.dx, r.y+0.25*r.dy, r.z+0.25*r.dz,
             r.x+RANGE*r.dx, r.y+RANGE*r.dy, r.z+RANGE*r.dz, -1,ped,4)
-        if type(id) ~= "number" or id == 0 or id == -1 then
+        if not finite(id) or id == 0 or id == -1 then
             t.status = "Probe refused"
         else
             r.id, r.age = id, 0
             t.probe = r
         end
     end
-    local pt = t.point
-    if pt then
-        t.u,t.v = project(t,pt.x,pt.y,pt.z)
-        local visible = t.u and t.u >= 0 and t.u <= 1 and t.v >= 0 and t.v <= 1
-        if not visible then t.u,t.v = nil,nil end
-        t.status = string.format("%s  %.1f  %.1f  %.1f", if visible then "XYZ" else "Offscreen", pt.x,pt.y,pt.z)
-    end
 end
 
 function Terrain.tick(t, ped, click, dt)
+    if not click and not t.probe and not t.queued then return end
     local ok, err = pcall(update,t,ped,click,dt)
     if not ok then
         Terrain.clear(t)
         t.probe = nil
         t.status = "Terrain unavailable - see log"
         vise.log("[RTS Terrain] " .. tostring(err))
+    end
+end
+
+-- Reproject only after the camera has been moved. If a point temporarily
+-- leaves the viewport, keep its world coordinates for the return pan.
+function Terrain.reproject(t)
+    local pt = t.point
+    if not pt then return end
+    local ok,u,v = pcall(project,t,pt.x,pt.y,pt.z)
+    local visible = ok and u and u >= 0 and u <= 1 and v >= 0 and v <= 1
+    if visible then t.u,t.v = u,v else t.u,t.v = nil,nil end
+    local label = if visible then "XYZ" elseif ok then "Offscreen" else "Projection failed"
+    if pt.label ~= label then
+        pt.label = label
+        t.status = string.format("%s  %.1f  %.1f  %.1f", label,pt.x,pt.y,pt.z)
     end
 end
 
