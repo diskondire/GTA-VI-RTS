@@ -1,23 +1,35 @@
-# GTA VI RTS — Mouse experiment 01.1
+# GTA VI RTS — Experiment 02 · Terrain clicks and destination markers
 
-This standalone Luau prototype tests whether the game's look controls can drive a precise RTS pointer. It targets VISE 1.0.0 and GTA VI 1.0.2.1. Version 01.1 has been tested offline. Real mouse routing and camera recovery still need in-game verification.
+**[ChatGPT and Codex handoff](HANDOFF.md)** · [Offline checks](#offline-checks) · [Exit and recovery](#exit-and-recovery)
 
-**For the later in-game test**, the only runtime file is [scripts/rts_mouse.luau](scripts/rts_mouse.luau). It belongs in the runner's top-level `scripts` directory when ready. Leave the tests here. There are no companion plugins, asset files or mod dependencies beyond the standard VISE bundle and its HUD overlay.
+This standalone single-player Luau prototype adds terrain picking to the overhead camera and virtual cursor from 01.1. Right-click a surface to place a green diamond at its world coordinates. Pan away and back to see whether the marker stays put. The prototype issues no unit orders.
 
-## First run
+**Offline tests passed. In-game testing is pending.** The target is VISE 1.0.0 with its HUD overlay on GTA VI 1.0.2.1. Keep the prototype separate from RydeME and leave the game installation untouched until the user requests live testing.
+
+The runtime consists of [scripts/rts_mouse.luau](scripts/rts_mouse.luau) and [scripts/lib/rts_terrain.luau](scripts/lib/rts_terrain.luau). Preserve both paths. Node and the test files are only for offline checks.
+
+## Later in-game checklist
 
 1. Stand unarmed on foot in a quiet open area, outside missions, away from overhead structures. Close menus and turn off other camera mods. The world stays live. The player can still take damage.
 2. Tap **F7**. Expect a white crosshair at center, a diagnostic panel at upper left and a north-up view tilted 72 degrees down. **End** exits. F7 also toggles off.
 3. With controllers at rest and no keys held, move only the mouse slowly left and right, then up and down. Check for smooth motion, drift when stopped, and changes in **U** or **N**. Try fast sweeps. Leave **RATE** on for the first run.
-4. Hold the left button and drag in each direction. Look for a green box and a single increment of Drag on release. Right-click for an amber pulse. Exit if either click fires, aims or triggers another game action. These are screen-only tests. No NPCs, world picking or unit orders are involved.
-5. Pan, zoom and reset. Release all buttons and exit. Confirm the normal camera, movement, aiming and HUD return. Repeat F7 once to check re-entry.
+4. Drag with the left button. Look for a green box and a single increment of Drag on release. Right-click an identifiable spot on pavement. **Exit if either button fires, aims or triggers another game action.**
+5. An amber pulse acknowledges the click. A green diamond and XYZ indicate a surface hit. Try the center, corners and a slope. Pan and zoom while watching the same spot. Pan offscreen, then use Home to return. Check that the first pan keeps the initial 34 m altitude.
+6. Try a wall, vehicle and water. Record the panel message if a surface is unexpectedly accepted or rejected. Right-click twice quickly, then use Delete. An older marker should never reappear.
+7. Release all buttons and exit. Confirm the normal camera, movement, aiming and HUD return. Repeat F7 once and check that the marker is gone.
+
+The diamond is a HUD projection of a collision point. A roof or bridge can qualify. An obstacle can hide the ground while the diamond stays visible. Walkability, route availability and streaming outside the local area remain untested.
+
+## Controls
 
 | Input | Action |
 |---|---|
 | F7 / End | Toggle / exit |
+| Left drag | Draw a test rectangle |
+| Right click / Delete | Replace the destination / clear it and discard pending picks |
 | WASD | Pan within 45 m of the starting point |
 | Page Up / Page Down | Lower / raise the camera, 16–60 m above the starting elevation |
-| Home | Reset camera and recenter pointer |
+| Home | Reset camera and recenter pointer while retaining the destination |
 | M | Cycle AUTO, UNBOUND, NORMAL, PAD, KEYS |
 | T | Switch look timing between RATE and DELTA |
 | Minus / equals | Halve / double cursor speed |
@@ -40,4 +52,4 @@ Camera cleanup checks which camera is rendering before switching back to gamepla
 
 ## Offline checks
 
-With Node and `luau-web` 1.5.1 available, run `node tests/check.mjs`. An optional argument can point to an existing luau-web module entry file. The harness compiles the standalone file and exercises its callbacks against simulated input, HUD, camera and lifecycle events. These checks cannot validate native mouse routing, visual alignment, frame pacing or gameplay input suppression.
+With Node and `luau-web` 1.5.1 already available, run `node tests/check.mjs` from the repository root. An optional argument can point to an existing luau-web entry file. The harness compiles both Luau files and exercises their callbacks with simulated VISE calls. Expect 17 PASS lines, including 3,240 synthetic terrain picks. See the [handoff](HANDOFF.md) for the measured errors and remaining native checks.
