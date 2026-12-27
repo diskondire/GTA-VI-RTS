@@ -244,18 +244,19 @@ for _=1,180 do frame() end
 print(string.format("INFO simulated 40v40 steady actor calls %.2f/tick at 60 Hz",(fake.unitsCalls-massCost)/180))
 tap(RESET) frames(12) empty() tap(END) stopped()
 print("PASS exploratory 40v40 placement, staggered native dispatch and full reset")
+local function tapDoor() keys[0x11]=true tap(0x47) keys[0x11]=nil end
 tap(F2) setup(1) point(1) tap(1) selected(1)
 local one=actor(handle(fake.issued-1))
 fake.door=string.rep("D",16)
 fake.actors[fake.door]={door=true,x=10,y=26,z=5}
-fake.locked=true tap(0x47) frames(18)
+fake.locked=true tapDoor() frames(18)
 assert(rows[11]:find("No unlocked") and fake.sets==0,rows[11])
-fake.locked=false tap(0x47) frames(5)
+fake.locked=false tapDoor() frames(5)
 assert(rows[11]:find("Select troops"))
-fake.locked=true tap(0x47)
+fake.locked=true tapDoor()
 assert(one.order=="hold" and rows[11]:find("Door unavailable"))
-fake.locked=false tap(0x47) frames(5)
-tap(0x47) frames(4)
+fake.locked=false tapDoor() frames(5)
+tapDoor() frames(4)
 assert(one.order=="move" and one.goal.y>28,rows[11])
 one.area,one.room=10,99
 frames(4) assert(one.order=="move")
@@ -266,10 +267,145 @@ assert(one.order=="hold" and rows[11]:find("Entered"),rows[11])
 tap(0x43)
 assert(camera.z<one.z+1.5 and camera.z>one.z and camera.y<one.y,"indoor view")
 tap(HOME) assert(camera.z==39)
+tapDoor() frames(4)
+assert(one.order=="move" and one.goal.y<25,rows[11])
+tapDoor() frames(3) assert(rows[11]:find("Crossing in progress"))
+one.x,one.y=one.goal.x,one.goal.y
+frames(4) assert(one.order=="move","outside position alone is insufficient")
+one.area,one.room=0,0
+frames(6) assert(one.order=="hold" and rows[11]:find("Exited"),rows[11])
+print("PASS confirmed exit through the same door, duplicate command suppression and room readback")
 tap(RESET) frames(4) assert(fake.actors[fake.door].door)
 fake.actors[fake.door]=nil fake.door=nil
 empty() tap(END) stopped()
 print("PASS door scan, lock change, threshold depth, indoor room readback and untouched door")
+
+do
+    local R,E=require("rts_roster"),require("rts_entry")
+    local r=R.new()
+    local s={x=10,y=20,z=5,east=0,north=0,age=0}
+    R.enqueue(r,1,{x=14,y=20,z=5})
+    for _=1,10 do R.tick(r,s,0.1) end
+    local u=assert(r.units[1])
+    local a=actor(u.handle)
+    u.pos={x=a.x,y=a.y,z=a.z}
+    fake.door=string.rep("D",16)
+    fake.actors[fake.door]={door=true,x=10,y=26,z=5}
+    local function quiet() error("unexpected status from automatic survey") end
+    local function scan(n)
+        for _=1,n do
+            s.age+=0.1
+            E.survey(r,s)
+            E.tick(r,s,quiet)
+            assert(not s.focusDoor)
+        end
+    end
+    local callsBefore,writes=fake.unitsCalls,fake.writes
+    scan(9)
+    u.selected=true
+    for _,key in {"debug","hide","tracking","scout","spawn","layout","edit","typing"} do
+        s[key]=true scan(9) s[key]=nil
+    end
+    r.fighting=true scan(9) r.fighting=false
+    r.cleaning=true scan(9) r.cleaning=false
+    u.ride={} scan(9) u.ride=nil
+    u.dead=true scan(9) u.dead=nil
+    for i=12,0,-1 do s.east=i scan(1) end
+    scan(2)
+    assert(fake.unitsCalls==callsBefore and not r.door and not r.search)
+    scan(6)
+    assert(r.door and r.door.auto and r.door.room==10 and not r.search and fake.sets==0)
+    callsBefore=fake.unitsCalls
+    scan(100)
+    assert(fake.unitsCalls==callsBefore and fake.writes==writes)
+
+    E.order(r,s,{u},R.note)
+    local crossing=assert(u.move)
+    scan(9)
+    assert(u.move==crossing and r.door==crossing.entry.door)
+    a.area,a.room,u.pos=10,99,crossing.point
+    assert(E.check(u,r.now)=="Entered")
+    u.move=nil
+    writes=fake.writes
+    s.east=80 scan(10)
+    assert(not r.door and not r.search and u.inside==10)
+    callsBefore=fake.unitsCalls
+    scan(100)
+    assert(fake.unitsCalls==callsBefore)
+    s.east=0 fake.unloaded=true scan(10) fake.unloaded=nil
+    assert(not r.door and u.inside==10)
+    local originalId=u.insideDoorId -- only the same portal can be used to exit
+    u.insideDoorId="0x000000000000000A" scan(10)
+    assert(not r.door,"different door would replace the confirmed exit")
+    u.insideDoorId=originalId
+    s.east=6 scan(10)
+    assert(r.door and r.door.id==crossing.entry.door.id and u.inside==10 and fake.writes==writes)
+    E.order(r,s,{u},R.note)
+    assert(u.move.entry.exiting and u.move.point.y<25)
+    a.area,a.room,u.pos=0,0,u.move.point
+    assert(E.check(u,r.now)=="Exited" and not u.inside)
+    u.move=nil
+
+    -- A wide search-and-enter order survives the asynchronous sweep,
+    -- but a changed selection must cancel before tasking anyone.
+    a.y,u.pos.y=20,20
+    s.focusZ=9.5 -- camera ground sample on the gas station roof
+    local before=fake.moves
+    E.find(r,s,R.note,nil,{u})
+    u.selected=false
+    E.tick(r,s,R.note)
+    assert(not r.search and fake.moves==before)
+    u.selected=true
+    E.find(r,s,R.note,nil,{u})
+    E.tick(r,s,R.note)
+    assert(u.move and u.move.entry and not s.focusDoor and fake.moves==before+1)
+    u.move=nil
+    E.clear(r)
+    r.survey=nil
+    scan(9)
+    assert(r.door and r.door.auto and r.door.z==5)
+    E.clear(r)
+    r.survey,s.focusZ=nil,nil
+    print("PASS door scans use nearby infantry height over a roof")
+    print("PASS one-click garrison uses stable selected units and cancels on selection change")
+
+    -- Simulate a dense cell so the first sweep retains an item set.
+    local key="ITEMSETS::GET_ITEMSET_SIZE"
+    local size=actorNatives[key]
+    actorNatives[key]=function() return 12 end
+    local function partial()
+        E.survey(r,s)
+        s.age+=0.5
+        E.survey(r,s)
+        E.tick(r,s,quiet)
+        assert(r.search and r.search.auto and fake.sets==1)
+    end
+    s.east=0 partial()
+    s.edit={} scan(1) s.edit=nil
+    assert(not r.search and fake.sets==0)
+    partial()
+    E.find(r,s,R.note)
+    actorNatives[key]=size
+    assert(not r.search.auto and fake.sets==0)
+    E.survey(r,s)
+    E.tick(r,s,R.note)
+    assert(r.door and not r.door.auto and s.focusDoor==r.door)
+    s.focusDoor=nil
+    scan(10)
+    assert(r.door and not r.door.auto)
+    s.east=90 scan(10)
+    assert(not r.door and not r.search)
+    s.east=6
+    fault="ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET" scan(10) fault=""
+    assert(not r.door and not r.search and fake.sets==0)
+    R.reset(r)
+    for _=1,5 do R.tick(r,s,0.1) end
+    assert(fake.actors[fake.door].door)
+    fake.actors[fake.door]=nil fake.door=nil
+    empty()
+    print("PASS quiet door discovery, settled views, preserved room exit, scan interruption and manual takeover")
+end
+
 tap(F2)
 fake.focus={external=true}
 tap(0x4E) assert(fake.focus.external and rows[11]:find("Focus already"))
@@ -349,3 +485,293 @@ assert(not fake.focus and camera.x==10)
 tap(END) stopped() empty()
 fake.loaded,fake.ground=nil,nil
 print("PASS F2 fast travel and remote squads or individual waypoint placement without confirming a field")
+
+do
+    local R,B=require("rts_roster"),require("rts_battle")
+    local r=R.new()
+    local origin={x=10,y=20,z=5,yaw=math.pi/2}
+    for i=1,5 do
+        R.enqueue(r,1,{x=13+i*2,y=20,z=5})
+        for _=1,10 do R.tick(r,origin,0.1) end
+        local u=assert(r.units[i],r.status)
+        local a=actor(u.handle)
+        u.pos={x=a.x,y=a.y,z=a.z}
+        assert(u.ready and u.formation=="Block" and u.pace=="Run")
+    end
+    B.roster(r,1)
+    local squad=B.squad(r)
+    local function move()
+        B.point(r,origin,{x=10,y=25,z=5,squad=squad})
+    end
+    local function goal(i,dx,dy,speed)
+        local a=actor(squad[i].handle)
+        assert(a.order=="move" and a.pace==speed)
+        assert(math.abs(a.goal.x-10-dx)<0.001 and math.abs(a.goal.y-25-dy)<0.001 and a.goal.z==5)
+    end
+    move()
+    goal(1,-1.9,-0.95,2)
+    goal(5,0.95,0.95,2)
+    local writes=fake.writes
+    local previous=squad[1].move
+    assert(B.configure(r,squad,"Line","Walk"))
+    assert(fake.writes==writes and squad[1].move==previous)
+    goal(1,-1.9,-0.95,2)
+    move()
+    for i=1,5 do goal(i,0,(i-3)*1.9,1) end
+    assert(B.configure(r,squad,"Column",nil))
+    move()
+    for i=1,5 do goal(i,(i-3)*1.9,0,1) end
+    assert(B.configure(r,squad,"Wedge","Run"))
+    move()
+    goal(1,1.9,-3.8,2)
+    goal(3,-1.9,0,2)
+    goal(5,1.9,3.8,2)
+    assert(B.configure(r,{squad[1]},"Line","Walk"))
+    move()
+    goal(1,-1.9,-0.95,2)
+    goal(5,0.95,0.95,2)
+    assert(squad[1].formation=="Line" and squad[1].pace=="Walk")
+    assert(B.configure(r,squad,"Line",nil))
+    move()
+    goal(1,0,-3.8,2)
+    assert(B.configure(r,squad,nil,"Walk"))
+    fake.noMesh=true
+    local moves=fake.moves
+    move()
+    assert(fake.moves==moves and r.status=="Move 0/5")
+    fake.noMesh=nil
+    local last=squad[5]
+    local a=actor(last.handle)
+    writes=fake.writes
+    assert(not B.configure(r,{},"Block","Run"))
+    assert(not B.configure(r,squad,"Circle","Run"))
+    assert(not B.configure(r,squad,"Block","Sprint"))
+    assert(not B.configure(r,{table.clone(last)},"Block","Run"))
+    for _,field in {"selected","ride","dead"} do
+        local old=last[field]
+        last[field]=if field=="selected" then false else true
+        assert(not B.configure(r,squad,"Block","Run"))
+        last[field]=old
+    end
+    a.owned=false
+    assert(not B.configure(r,squad,"Block","Run"))
+    a.owned=true
+    a.seated=true
+    assert(not B.configure(r,squad,"Block","Run"))
+    a.seated=false
+    assert(fake.writes==writes)
+    for _,u in squad do assert(u.formation=="Line" and u.pace=="Walk") end
+    R.reset(r)
+    for _=1,5 do R.tick(r,origin,0.1) end
+    empty()
+    print("PASS infantry formation, camera rotation, pace, mixed choices, terrain and ownership checks")
+end
+
+do
+    local F,B,R=require("rts_factions"),require("rts_battle"),require("rts_roster")
+    local origin={x=10,y=20,z=5}
+    local r=R.new()
+    local function step(n)
+        for _=1,n do
+            R.tick(r,origin,0.1)
+            B.tick(r,nil,false)
+        end
+        assert(not unexpected and fake.sets==0)
+    end
+    local function field(n)
+        r=R.new()
+        for side=1,n do
+            R.enqueue(r,if side<=2 then side else side+2,{x=10+3*side,y=20,z=5})
+            step(10)
+            local u=assert(r.units[side],r.status)
+            assert(u.ready and u.side==side and u.group==300+side)
+            u.x,u.y=0.2*side,0.5
+        end
+        assert(r.sides==n)
+        return r.units
+    end
+    local function verify(active)
+        for a,ga in r.groups do
+            for b,gb in r.groups do
+                local expected=if a==b then 1 elseif active then F.get(r,a,b) else 3
+                assert(fake.relations[ga*1000+gb]==expected)
+            end
+        end
+    end
+    local function clear()
+        R.reset(r)
+        assert(not F.set(r,1,2,1))
+        step(5)
+        assert(not r.cleaning and not next(r.groups) and #r.units==0)
+        empty()
+    end
+    assert(F.get(r,1,1)==1 and F.get(r,1,2)==5 and F.get(r,4,2)==5)
+    for _,args in {{1,1,5},{0,2,3},{1,5,1},{1,2.5,3},{"1",2,1},{1,2,0},{1,2,2},{1,2,4}} do
+        assert(not F.set(r,table.unpack(args)))
+    end
+    assert(not next(r.relations) and F.get(r,1,0)==3)
+    local units=field(3)
+    local before=fake.attacks
+    B.toggle(r) step(2)
+    assert(r.fighting and fake.attacks==before+3)
+    verify(true)
+    actor(units[1].handle).hp=0 step(5)
+    assert(r.fighting and units[2].target==units[3] and units[3].target==units[2])
+    actor(units[2].handle).hp=0 step(5)
+    assert(not r.fighting and r.result=="Green wins")
+    verify(false)
+    clear()
+    print("PASS three-sided free-for-all, live retarget, Green victory and ceasefire")
+
+    units=field(4)
+    local function draw()
+        local marks={}
+        local screen,blue,red,selected,totals=B.draw(r,nil,function() end,1920,1080,{
+            budget=function() return 6 end,
+            badge=function(key) table.insert(marks,key) return true end,
+        },false,false)
+        assert(#screen==4 and blue==1 and red==1 and table.concat(totals,",")=="1,1,1,1")
+        return screen,marks,selected
+    end
+    local screen,marks=draw()
+    assert(marks[3]=="dot3" and marks[4]=="dot4")
+    for i=3,4 do
+        local x=screen[i].u
+        B.select(r,{screen=screen,drag=true,x0=x-0.04,u=x+0.04,y0=0.4,v=0.6,w=1920,h=1080})
+        local _,badges,count=draw()
+        assert(count==1 and badges[i]=="sel"..i and B.squad(r)[1]==units[i])
+    end
+    local foreign={ready=true,pos=origin,handle=neighbor,side=2}
+    fake.actors[neighbor]=civilian
+    B.target(r,{units[1]},foreign)
+    B.target(r,{foreign},units[1])
+    assert(not r.fighting and not civilian.mission and not civilian.order)
+    fake.actors[neighbor]=nil
+    before=fake.attacks
+    B.toggle(r) step(3)
+    assert(r.fighting and fake.attacks==before+4)
+    verify(true)
+    B.toggle(r) verify(false)
+    for a=1,3 do
+        for b=a+1,4 do
+            assert(F.set(r,b,a,3) and F.get(r,a,b)==3 and F.get(r,b,a)==3)
+        end
+    end
+    assert(not F.hasEnemies(r))
+    B.toggle(r)
+    assert(not r.fighting and r.status=="No enemies")
+    assert(F.set(r,1,2,1) and F.set(r,4,1,5) and F.set(r,2,4,5))
+    assert(F.get(r,2,1)==1 and F.get(r,1,4)==5)
+    before=fake.attacks
+    B.target(r,{units[1]},units[2])
+    B.target(r,{units[3]},units[1])
+    assert(not r.fighting and fake.attacks==before)
+    B.target(r,{units[1]},units[4])
+    assert(r.fighting and units[1].target==units[4])
+    assert(not F.set(r,1,4,3) and F.get(r,4,1)==5)
+    step(5)
+    verify(true)
+    assert(units[2].target==units[4] and not units[3].target and fake.attacks==before+3)
+    B.target(r,{units[4]},units[3])
+    assert(units[4].target~=units[3] and fake.attacks==before+3)
+    actor(units[4].handle).hp=0 step(6)
+    assert(not r.fighting and r.result=="Alliance wins")
+    verify(false)
+    clear()
+    print("PASS four factions, icons, selection, symmetric diplomacy, manual attack, neutral spectator and allied victory")
+
+    units=field(3)
+    assert(F.set(r,1,3,3))
+    B.toggle(r) step(3)
+    actor(units[2].handle).hp=0 step(6)
+    assert(not r.fighting and r.result=="Truce")
+    verify(false)
+    assert(F.set(r,1,3,5))
+    B.toggle(r) step(3)
+    assert(r.fighting and units[1].target==units[3] and units[3].target==units[1])
+    clear()
+    assert(fake.relations[301303]==3 and fake.relations[303301]==3)
+    print("PASS neutral survivors, revised relationships after hold and reset during multi-side combat")
+
+    units=field(4)
+    assert(F.set(r,1,3,3) and F.set(r,1,4,3) and F.set(r,2,3,3) and F.set(r,2,4,3))
+    assert(F.set(r,1,2,1))
+    B.toggle(r) step(3)
+    assert(r.fighting and units[3].target==units[4] and units[4].target==units[3])
+    actor(units[3].handle).hp=0
+    actor(units[4].handle).hp=0
+    step(5)
+    assert(not r.fighting and r.result=="Draw")
+    clear()
+    print("PASS simultaneous Green and Violet casualties leave neither spectator as winner")
+
+    local I=require("rts_infantry")
+    units=field(3)
+    R.enqueue(r,1,{x=22,y=20,z=5})
+    step(10)
+    assert(F.set(r,1,2,1) and F.set(r,1,3,3) and F.set(r,2,3,3))
+    assert(not F.hasEnemies(r))
+    assert(I.firePolicy(r,{units[1]},true))
+    assert(F.hasEnemies(r) and units[1].group==305 and units[4].group==301)
+    B.toggle(r) step(3)
+    assert(r.fighting and units[1].target==units[2] and not units[4].target)
+    assert(fake.relations[305301]==1 and fake.relations[301305]==1)
+    assert(fake.relations[305302]==5 and fake.relations[301302]==1)
+    assert(not I.firePolicy(r,{units[4]},true))
+    B.target(r,{units[1]},units[4])
+    assert(units[1].target==units[2])
+    B.toggle(r)
+    assert(I.firePolicy(r,{units[1]},false) and not F.hasEnemies(r))
+    clear()
+    print("PASS opt-in free fire respects teammates, leaves allies unchanged and only commands the chosen soldier")
+
+    units=field(2)
+    local survivor=units[2]
+    local a=actor(survivor.handle)
+    B.toggle(r)
+    a.hp,a.fatal,a.upright=49,true,true
+    step(18)
+    assert(not survivor.dead and r.fighting and a.combatMove==1 and a.combatRange==2 and a.lethal and a.canBeDown==false)
+    a.upright,a.ragdoll=false,true
+    step(20)
+    assert(survivor.dead and survivor.incapacitated and r.result=="Blue wins")
+    a.upright,a.ragdoll=true,false
+    step(18)
+    assert(not survivor.dead and not survivor.incapacitated and not r.result and not r.fighting)
+    B.roster(r,survivor)
+    assert(survivor.selected and not units[1].selected)
+    clear()
+    print("PASS standing wounded soldier, down marker state, verified recovery and restored selection")
+
+    units=field(2)
+    R.enqueue(r,1,{x=13,y=23,z=5}) step(10)
+    R.enqueue(r,2,{x=17,y=23,z=5}) step(10)
+    B.toggle(r) step(4)
+    assert(units[1].target~=units[3].target and units[2].target~=units[4].target)
+    B.toggle(r)
+    B.roster(r,1)
+    local before=fake.moves
+    assert(B.reform(r,origin,B.squad(r),"Column","Run"))
+    assert(fake.moves==before+2 and units[1].move and units[3].move and not units[4].move)
+    assert(units[1].move.point.x==units[3].move.point.x)
+    clear()
+    print("PASS distributed engagement, defensive native settings and immediate formation without another waypoint")
+    units=field(2)
+    r.automatic=true
+    local enemy=actor(units[2].handle)
+    local target=units[2]
+    target.selected=true
+    enemy.hp,enemy.down,enemy.ragdoll=119,true,true
+    step(30)
+    assert(r.fighting and target.selected and not target.dead and units[1].target==target)
+    enemy.hp,enemy.dying=9,true
+    step(18)
+    assert(r.fighting and target.outSince and not target.dead and not r.result)
+    enemy.dying,enemy.down,enemy.ragdoll=false,false,false
+    step(10)
+    assert(not target.outSince and target.selected and enemy.targetable and enemy.bleedTime==2.5)
+    enemy.hp=0 step(5)
+    assert(target.dead and not r.fighting and r.result=="Blue wins")
+    clear()
+    print("PASS automatic skirmish retains selection across knockdowns until confirmed native death")
+end

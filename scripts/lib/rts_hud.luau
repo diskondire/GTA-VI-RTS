@@ -1,302 +1,703 @@
--- One hit map per presented frame, in normalized viewport coordinates.
--- Rows store the actual unit reference so a late release cannot pick a new unit.
-local Hud={}
-local ink={0.035,0.049,0.063}
-local panel={0.085,0.11,0.135}
-local tile={0.145,0.181,0.216}
-local line={0.22,0.273,0.32}
-local dim={0.66,0.74,0.79}
-local white={0.946,0.97,1}
-local mint={0.41,1,0.81}
-local blue={0.26,0.76,1}
-local red={1,0.37,0.33}
-local amber={1,0.8,0.4}
-local marks={blue,red}
+-- Zeus / Defilade editor. One normalized hit map per presented frame.
+-- Rendering uses cached data only. Region payloads preserve actual unit
+-- references, even when a list shrinks between press and release.
+local Motor=require("rts_transport")
+local Map=require("rts_map")
+local Preview=require("rts_preview")
+local Factions=require("rts_factions")
+local Editor=require("rts_editor")
+local I=require("rts_infantry")
+local Loadout=require("rts_loadout")
+local Hud={pageSize=5}
+local ink={0.075,0.079,0.062}
+local panel={0.125,0.133,0.114}
+local raised={0.188,0.196,0.168}
+local border={0.397,0.392,0.325}
+local white={0.949,0.945,0.91}
+local dim={0.71,0.718,0.678}
+local gold={0.94,0.75,0.28}
+local accent={0.54,0.383,0.063}
+local blue,red={0.29,0.65,0.91},{0.886,0.388,0.345}
+local green={0.61,0.87,0.38}
+local marks={blue,red,{0.37,0.85,0.48},{0.78,0.57,1}}
+local teams={"BLUE","RED","GREEN","VIOLET"}
 local compass={"N","NE","E","SE","S","SW","W","NW"}
-local pageSize=5
+
+-- id, title, icon, count. The final category stages both sides at the
+-- current camera. Group templates create one selectable squad on completion.
+Hud.templates={
+    {"guard","Security  /  K17","person",1},
+    {"team","Infantry team (3)","group",3},
+    {"squad","Infantry squad (5)","group",5},
+    {"van","Vapid Shuttle","transport",1},
+}
+local sizes={3,5,10,20,30,40}
+local presets={4,5,6,12,17,18}
+for i,n in sizes do
+    table.insert(Hud.templates,{"preset"..n,n.."v"..n,"battle",n,presets[i]})
+end
+local categories={
+    {"Infantry",1,1},{"Groups",2,3},{"Transport",4,4},{"Battle presets",5,10}
+}
+function Hud.init(s)
+    s.drawer=true
+    s.kits={}
+    for i=1,4 do s.kits[i]={role=1,gun=1} end
+    s.rosterBank=1
+    s.catalog={side=1,index=1,fold={},offset=0,query=""}
+end
 
 function Hud.hit(s,u,v)
     if not s.regions or not u then return end
     for i=#s.regions,1,-1 do
-        local area=s.regions[i]
-        if u>=area[1] and u<=area[3] and v>=area[2] and v<=area[4] then return area[5] end
+        local a=s.regions[i]
+        if u>=a[1] and u<=a[3] and v>=a[2] and v<=a[4] then return a[5] end
     end
 end
 
-local function hint(s,r,terrain,n)
-    if s.scout then
-        if r.noticeUntil and r.now<r.noticeUntil then return r.status,amber end
-        return s.mapMessage,if s.collision then mint else amber
+-- Called at input delivery with the last displayed cursor. Even an empty
+-- part of a visible panel owns the wheel. Never leak it back to the camera.
+function Hud.wheel(s,steps)
+    if s.debug then return false end
+    if s.map then Map.wheel(s,steps) return true end
+    if s.button~=nil then return true end
+    local u,v=s.displayU,s.displayV
+    if not u or Hud.hit(s,u,v)==nil then return false end
+    local a=s.drawnDrawer
+    if a and u>=a[1] and u<=a[3] and v>=a[2] and v<=a[4] and not s.edit then
+        local c=s.catalog
+        c.scroll=(c.scroll or 0)-steps
+        local delta=math.modf(c.scroll)
+        c.scroll-=delta
+        c.offset=math.clamp(c.offset+delta,0,a.max)
     end
-    if s.mapWarning then return s.mapWarning,amber end
-    if s.tracking then return "SHIFT H   CLEAN VIEW    WASD   FREE",mint end
-    if r.search then return "SCANNING FOR UNLOCKED DOORS",amber end
-    if r.cleaning then return r.status,amber end
-    if s.layout then return string.format("DEPLOYING     %02d / %02d",#r.units,s.layout.n*2),mint end
-    if r.noticeUntil and r.now<r.noticeUntil and r.status~=r.result then return r.status,white end
-    if r.result then return r.result,if r.result=="Blue wins" then blue elseif r.result=="Red wins" then red else white end
-    if terrain.status~="RMB mark   Delete clear" and not terrain.point then return terrain.status,amber end
-    if s.spawn==3 or s.spawn==4 then
-        return if s.spawn==3 then "PLACE BLUE VAN" else "PLACE RED VAN",marks[s.spawn-2]
+    return true
+end
+
+local function canvas(ui,s,w,h)
+    local k=math.min(h/1080,w/1520)
+    local W,H=w/k,h/k
+    local g={k=k,w=W,h=H,drawerW=math.clamp(W*0.188,324,550),areas={},ui=ui}
+    local mx,my=s.u*W,s.v*H
+    function g.hit(x,y,ww,hh,id)
+        local a={x/W,y/H,(x+ww)/W,(y+hh)/H,id or 0}
+        table.insert(g.areas,a)
+        return mx>=x and mx<=x+ww and my>=y and my<=y+hh,a
+    end
+    function g.box(x,y,ww,hh,c,a)
+        if ww<=0 or hh<=0 then return end
+        ui.draw_rect(x*k,y*k,ww*k,hh*k,c[1],c[2],c[3],a or 1)
+    end
+    function g.text(t,x,y,size,c,align)
+        local a=align or 1
+        if ui.draw_text_px and ui.draw_text_px(x*k,y*k,t,size*k,c[1],c[2],c[3],1,2,a)~=false then return end
+        ui.draw_text((x-a*#t*size*0.24)*k,y*k,t,c[1],c[2],c[3],1)
+    end
+    function g.icon(key,x,y,size,c,fallback)
+        if ui.badge and ui.badge(key,x*k,y*k,size*k,{c[1]*255,c[2]*255,c[3]*255,1}) then return end
+        if fallback then g.text(fallback,x,y-11,17,c) end
+    end
+    function g.card(x,y,ww,hh)
+        local _,a=g.hit(x,y,ww,hh)
+        g.box(x,y,ww,hh,border,0.94)
+        g.box(x+1,y+1,ww-2,hh-2,ink,0.94)
+        return a
+    end
+    function g.btn(id,x,y,ww,hh,name,active,icon,size)
+        local hot=g.hit(x,y,ww,hh,id) and id~=0
+        local c=if id==0 then dim elseif hot then gold else white
+        local fill=if active then accent elseif hot then raised else ink
+        if g.compact and not active and not hot then
+            g.box(x,y,ww,hh,raised,0.96)
+        else
+            g.box(x,y,ww,hh,if active or hot then gold else border,0.94)
+            g.box(x+1,y+1,ww-2,hh-2,fill,0.97)
+        end
+        if icon then g.icon(icon,x+23,y+hh/2,27,c) end
+        local font=size or 19
+        g.text(name,x+ww/2+(if icon then 13 else 0),y+(hh-font*1.3)*0.5,font,if active then white else c)
+    end
+    return g
+end
+
+local function selectSide(side)
+    return if side<=2 then 9+side else "all"..side
+end
+
+local function catalogue(g,s,r,totals,canPlace,canStage)
+    local c=s.catalog
+    local w=g.drawerW
+    local h=math.min(g.h-24,1056)
+    local x,y=g.w-w-12,12
+    local area=g.card(x,y,w,h)
+    local a=x+14
+    local width=w-28
+    g.box(x+1,y+1,w-2,48,panel)
+    local fold=g.hit(x,y,w,49,"units")
+    g.text("UNITS",a+5,y+10,23,if fold then gold else white,0)
+    g.icon("collapse",x+w-34,y+24,24,white,"-")
+    local wide=r.sides==2
+    local part=(width+6)/r.sides
+    for side=1,r.sides do
+        local bx=a+(side-1)*part
+        g.btn("side"..side,bx,y+60,part-6,42,teams[side],c.side==side,nil,if wide then 19 else 15)
+        g.box(bx+3,y+98,part-12,4,marks[side])
+    end
+    local kit=s.kits[c.side]
+    local hot=g.hit(a,y+116,width-38,41,"search")
+    g.box(a,y+116,width,41,if s.typing or hot then gold else border)
+    g.box(a+1,y+117,width-2,39,panel)
+    g.icon("lens",a+19,y+136,24,dim,"?")
+    g.text(if #c.query==0 and not s.typing then "Search units" else c.query..(if s.typing then "_" else ""),
+        a+41,y+124,18,if s.typing then white else dim,0)
+    if #c.query>0 or s.typing then
+        g.text("X",a+width-19,y+124,18,if g.hit(a+width-38,y+116,38,41,"clearSearch") then gold else white)
+    end
+    local list={}
+    for i,cat in categories do
+        local first=#list
+        local match=string.find(string.upper(cat[1]),c.query,1,true)
+        for j=cat[2],cat[3] do
+            local item=Hud.templates[j]
+            if j==1 then
+                for k,role in I.roles do
+                    local name=if k==1 then item[2] else role.name
+                    if match or string.find(string.upper(name),c.query,1,true) then
+                        if #list==first then table.insert(list,-i) end
+                        if not c.fold[i] then table.insert(list,100+k) end
+                    end
+                end
+            elseif match or string.find(string.upper(item[2]),c.query,1,true) then
+                if #list==first then table.insert(list,-i) end
+                if not c.fold[i] then table.insert(list,j) end
+            end
+        end
+    end
+    local base=y+170
+    local foot=y+h-266
+    local amount=math.floor((foot-base-38)/46)
+    area.max=math.max(0,#list-amount)
+    s.drawnDrawer=area
+    c.offset=math.clamp(c.offset,0,area.max)
+    if #list==0 then g.text("No matching units",a+10,base+8,18,dim,0) end
+    for i=c.offset+1,math.min(c.offset+amount,#list) do
+        local j=list[i]
+        local top=base+(i-1-c.offset)*46
+        local role=if j>100 then j-100 else nil
+        if role then j=1 end
+        local inside=g.hit(a,top,width,44,if j<0 then "fold"..(-j) elseif role and role>1 then "role"..role else "pick"..j)
+        if j<0 then
+            local closed=c.fold[-j]
+            g.icon(if closed then "right" else "collapse",a+15,top+22,19,white,if closed then ">" else "-")
+            g.text(categories[-j][1],a+36,top+7,21,if inside then gold else white,0)
+        else
+            local item=Hud.templates[j]
+            local active=j==c.index and (not role or role==kit.role)
+            if active or inside then
+                g.box(a,top,width,43,if active then accent else raised)
+            end
+            if not (g.compact and item[5]) then g.icon(item[3],a+53,top+21,28,white) end
+            g.text(if role then I.roles[role].name else item[2],a+(if g.compact and item[5] then 43 else 86),top+9,19,white,0)
+            if item[5] then g.text(tostring(j-1),a+width-16,top+10,17,dim,2) end
+        end
+    end
+    if area.max>0 then
+        g.btn(if c.offset>0 then "up" else 0,a,foot-40,57,33,"UP",false,nil,15)
+        g.text("Scroll catalogue",x+w/2,foot-34,16,dim)
+        g.btn(if c.offset<area.max then "down" else 0,a+width-57,foot-40,57,33,"DN",false,nil,15)
+    end
+    local item=Hud.templates[c.index]
+    local preset=item[5]
+    local allow=if preset then canStage else canPlace
+    g.box(a,foot,width,1,border)
+    g.icon(item[3],a+33,foot+51,58,white)
+    local infantry=c.index<=3
+    g.text(if c.index==1 then I.roles[kit.role].name else item[2],a+82,foot+14,20,white,0)
+    g.text(if preset then "Blue and Red" elseif infantry then Loadout.guns[kit.gun].name else teams[c.side],a+82,foot+51,18,if preset then dim else marks[c.side],0)
+    if infantry then g.btn(if canPlace then "kit" else 0,a+width-122,foot+45,120,38,"LOADOUT",false,nil,16) end
+    local placing=s.spawn and c.index==s.placeIndex and c.side==s.side
+    local button=if preset then "STAGE BATTLE" elseif placing then "FINISH PLACING" elseif item[4]>1 then "PLACE GROUP" else "PLACE UNIT"
+    g.btn(if placing then 3 elseif allow then "deploy" else 0,a+22,foot+96,width-44,48,button,placing)
+    if allow then
+        g.box(a+22,foot+96,width-44,2,gold)
+        g.box(a+22,foot+142,width-44,2,gold)
+    end
+    local info=if r.cleaning then "Resetting" elseif s.layout then "Deploying"
+        elseif preset and not canStage then "Clear field first" elseif preset then "At camera centre"
+        elseif placing then "Approximate preview" else "Enter placement mode"
+    g.text(info,x+w/2,foot+152,17,if allow then dim else gold)
+    g.box(a,foot+193,width,1,border)
+    for side=1,r.sides do
+        local X=a+8+(side-1)*width/r.sides
+        g.box(X,foot+211,18,18,marks[side])
+        if wide then g.text(teams[side],X+29,foot+208,19,white,0) end
+        g.text(string.format("%02d",totals[side]),X+width/r.sides-16,foot+208,18,white,2)
+    end
+end
+
+local function live(u)
+    return u.ready and u.pos and not u.dead and not u.gone
+end
+local function activity(u)
+    if u.ride then return if u.ride.phase=="aboard" then "ABOARD" elseif u.ride.phase=="leaving" then "UNLOADING" else "BOARDING" end
+    if u.street then return "RAMPAGE" end
+    if u.target then return "ATTACKING" end
+    if u.move then return "MOVING" end
+    if u.inside then return "INSIDE" end
+    if u.holstered then return "HOLSTERED" end
+    return "READY"
+end
+
+function Hud.list(r,side)
+    local result={}
+    for _,v in r.vehicles do
+        if v.side==side and live(v) then table.insert(result,v) end
     end
     for _,u in r.units do
-        if u.selected and u.ride then
-            return if u.ride.phase=="aboard" then "RMB DRIVE    U UNLOAD" else "BOARDING",mint
-        end
+        if u.side==side and live(u) then table.insert(result,u) end
     end
-    if n==1 and not s.spawn then
-        for _,u in r.units do
-            if u.selected and u.inside then return "INSIDE     C  ROOM VIEW     HOME  OVERHEAD",amber end
-        end
-    end
-    if n>0 and not s.spawn then return string.format("%02d SELECTED     RMB ORDER     C FOCUS",n),mint end
-    if s.spawn then
-        return "CLICK GROUND TO PLACE "..(if s.spawn==1 then "BLUE" else "RED"),if s.spawn==1 then blue else red
-    end
-    if #r.units==0 then return "PLACE INFANTRY   /   CHOOSE A MATCH",dim end
-    return if r.fighting then "BATTLE LIVE     SPACE TO HOLD" else "DRAG TO SELECT     SPACE TO FIGHT",dim
+    return result
 end
 
--- The in-game backend spends one shared sprite per glyph. Keep the roster
--- paged and keep the overlay independent of entity count and native queries.
-function Hud.draw(ui,s,r,t,w,h,blues,reds,selected)
-    local scale=math.min(h/1080,w/1440)
-    local mid,bottom=w/scale/2,h/scale
-    local left,right=26,mid*2-286
-    local mx,my=s.u*w/scale,s.v*h/scale
-    local regions={}
-    local function hit(x,y,width,height,action)
-        table.insert(regions,{x/(2*mid),y/bottom,(x+width)/(2*mid),(y+height)/bottom,action})
-        return mx>=x and mx<=x+width and my>=y and my<=y+height
-    end
-    local function box(px,py,ww,hh,color,alpha)
-        ui.draw_rect(px*scale,py*scale,ww*scale,hh*scale,color[1],color[2],color[3],alpha or 1)
-    end
-    local function stroke(x0,y0,x1,y1,px,color)
-        ui.draw_line(x0*scale,y0*scale,x1*scale,y1*scale,color[1],color[2],color[3],1,px*scale)
-    end
-    local function label(str,px,py,size,color,align,bold)
-        local a=align or 1
-        if ui.draw_text_px then
-            if ui.draw_text_px(px*scale,py*scale,str,size*scale,color[1],color[2],color[3],1,
-                if bold then 2 else 1,a)~=false then return end
+-- Snapshot what is actually alive, including a selected empty vehicle.
+function Hud.selection(r)
+    local q={troops={},groups={},hp=0,max=0,vans=0,foot=0,seated=false}
+    local groups={}
+    for _,u in r.units do
+        if u.team and live(u) then
+            local team=groups[u.team]
+            if not team then
+                team={tag=u.team,count=0,selected=0}
+                table.insert(q.groups,team)
+                groups[u.team]=team
+            end
+            team.count+=1
+            if u.selected then
+                team.selected+=1
+                q.grouped=true
+            end
         end
-        ui.draw_text((px-a*#str*size*0.24)*scale,py*scale,str,color[1],color[2],color[3],1)
+        if not u.selected or not live(u) then continue end
+        table.insert(q.troops,u)
+        if #q.troops==1 then q.role=u.role q.gun=u.gun
+        else
+            if q.role~=u.role then q.role=nil end
+            if q.gun~=u.gun then q.gun=nil end
+        end
+        q.side=u.side
+        q.hp+=u.hp or 0
+        q.max+=u.maxHp or 0
+        local state=activity(u)
+        if not u.ride then q.foot+=1 end
+        q.state=if not q.state or q.state==state then state else "MIXED"
     end
+    for _,v in r.vehicles do
+        if not live(v) then continue end
+        if next(v.seats) then q.seated=true end
+        if Motor.selected(v) then
+            q.vans+=1
+            q.van=q.van or v
+            q.side=v.side
+        end
+    end
+    if q.vans==1 and q.foot==0 then
+        local v=q.van
+        q.state=if v.unload then "UNLOADING" elseif v.pending then "DRIVE QUEUED"
+            elseif v.trip then "DRIVING" elseif not next(v.seats) then "EMPTY"
+            elseif not v.seats[-1] then "NO DRIVER" elseif v.seats[-1].ride.phase=="aboard" then "DRIVER READY" else "BOARDING"
+    end
+    for _,team in q.groups do
+        if team.selected==team.count and team.count==#q.troops then q.team=team.tag end
+    end
+    return q
+end
 
-    local function title(x,text)
-        box(x,26,260,56,panel,0.96)
-        box(x,26,260,3,mint)
-        for i=0,1 do
-            stroke(x+17,53+8*i,x+28,46+8*i,3,mint)
-            stroke(x+28,46+8*i,x+39,53+8*i,3,mint)
+local function toolbar(g,s,r,q,totals)
+    local function tab(id,x,width,t,active)
+        g.btn(id,x,12,width,42,t,active)
+    end
+    tab("menu",15,90,"MENU",not s.minimal)
+    tab("units",113,100,"UNITS",s.drawer)
+    tab(if s.layout or r.cleaning then 0 else "map",221,94,"MAP   M")
+    tab("sites",323,134,"LOCATIONS",s.menu=="sites")
+    tab("battles",465,111,"BATTLES",s.menu=="battles")
+    tab(if Factions.locked(r) or r.cleaning or r.job or r.equip or s.layout or #r.queue>0 then 0 else "factions",584,129,"FACTIONS",s.edit and s.edit.kind=="factions")
+    tab(8,721,105,"RESET")
+    local edge=if s.drawer then g.w-g.drawerW-28 else g.w-15
+    local state=if r.cleaning then "RESETTING" elseif r.rampage then "RAMPAGE" elseif r.result then r.result elseif r.fighting then "LIVE"
+        elseif s.layout then "DEPLOYING" elseif r.automatic then "AUTO" else "SETUP"
+    g.card(edge-140,12,140,42)
+    g.text(state,edge-70,21,18,if r.fighting or r.result then gold else white)
+    if edge>=1448 and not g.compact then
+        local start=s.origin or s
+        local km=math.sqrt((s.x+s.east-start.x)^2+(s.y+s.north-start.y)^2)/1000
+        local heading=(-math.deg(s.yaw))%360
+        g.card(edge-432,12,283,42)
+        g.text(compass[math.floor(heading/45+0.5)%8+1].." "..string.format("%03d",math.floor(heading+0.5)%360),edge-387,23,16,white)
+        g.text(string.format("%.0f M",s.height),edge-300,23,16,white)
+        g.icon("pin",edge-242,33,21,dim)
+        g.text(string.format("%.2f KM",km),edge-163,23,16,dim,2)
+    end
+    local wide=r.sides==2
+    for side=1,r.sides do
+        local c,num=marks[side],totals[side]
+        local x=if side>2 then 124 else 15
+        local y=68+(side-1)%2*49
+        local w=if wide then 214 else 105
+        local hot=g.hit(x,y,w,44,if num>0 then selectSide(side) else 0)
+        g.box(x,y,w,44,if q.side==side then c else border)
+        g.box(x+2,y+2,w-4,40,if hot and num>0 then raised else ink,0.97)
+        if wide then g.icon("person",x+24,y+22,30,c) end
+        g.text(teams[side],x+(if wide then 54 else 8),y+11,if wide then 19 else 15,white,0)
+        g.text(string.format("%02d",num),x+w-(if wide then 21 else 8),y+10,if wide then 20 else 17,c,2)
+    end
+    g.btn("roster",15,166,214,38,"ROSTER",s.menu=="roster","group",17)
+    if s.menu or s.help or s.edit then return end
+    local y=214
+    -- Page by group identity. Each rendered shortcut carries the actual
+    -- group table, so a loss cannot redirect a click to its replacement.
+    s.teamPages=math.max(1,math.ceil(#q.groups/4))
+    s.teamPage=math.clamp(s.teamPage or 1,1,s.teamPages)
+    for i=(s.teamPage-1)*4+1,math.min(#q.groups,s.teamPage*4) do
+        local line=q.groups[i]
+        local team=line.tag
+        local c=marks[team.side]
+        local hot=g.hit(15,y,214,40,team)
+        g.box(15,y,214,40,if q.team==team then accent elseif hot then raised else ink,0.95)
+        g.box(15,y,4,40,c)
+        g.text("SQUAD",34,y+9,17,white,0)
+        g.text(string.format("%02d",team.id),110,y+9,17,white,0)
+        g.text(string.format("%02d",line.count),208,y+8,18,c,2)
+        y+=43
+    end
+    if s.teamPages>1 then
+        g.btn("teamNext",15,y,214,36,"NEXT",false,nil,16)
+        y+=41
+    end
+    if not s.minimal then
+        y+=8
+        for _,item in {{"home","RECENTER"},{21,"WAYPOINT"},{16,"CONTROLS"},{9,"HIDE UI"},{"exit","EXIT RTS"}} do
+            g.btn(item[1],15,y,214,36,item[2],false,nil,16)
+            y+=39
         end
-        label(text,x+54,41,22,white,0,true)
     end
-    local function button(id,x,y,wid,key,name,tint,active,muted)
-        local hover=hit(x,y,wid,52,id)
-        local fill=if active then tint elseif hover then line else tile
-        box(x,y,wid,52,fill,if active or hover then 1 else 0.79)
-        if not active then box(x,y,4,52,if muted then line else tint) end
-        local fg=if active then ink elseif muted then dim else white
-        local pad=if wid>140 then 18 else 12
-        label(key,x+pad,y+17,15,if active then ink else dim,0,true)
-        label(name,x+wid-pad,y+14,19,fg,2,true)
-    end
-    local time=math.floor(r.duration or 0)
-    local state=if s.scout then "SCOUT" elseif r.result then "FINAL" elseif r.fighting then "LIVE" elseif (r.duration or 0)>0 then "HOLD" else "SETUP"
-    local accent=if r.fighting then amber else mint
-    hit(mid-296,26,592,78,0)
-    box(mid-296,26,592,78,ink,0.95)
-    box(mid-294,28,228,74,panel)
-    box(mid+66,28,228,74,panel)
-    box(mid-296,26,5,78,blue)
-    box(mid+291,26,5,78,red)
-    label("BLUE",mid-268,43,23,blue,0,true)
-    label("RED",mid+268,43,23,red,2,true)
-    label(string.format("%02d",blues),mid-88,35,37,white,2,true)
-    label(string.format("%02d",reds),mid+88,35,37,white,0,true)
-    for i,n in {blues,reds} do
-        local left=if i==1 then mid-268 else mid+88
-        local fraction=math.clamp(n/math.max(1,r.peak or 0),0,1)
-        box(left,83,180,5,line)
-        if n>0 then box(left+(if i==1 then 180*(1-fraction) else 0),83,180*fraction,5,if i==1 then blue else red) end
-    end
-    label(state,mid,37,16,accent,1,true)
-    label(string.format("%02d:%02d",math.floor(time/60),time%60),mid,59,23,white,1,true)
+end
 
-
-    local heading=(-math.deg(s.yaw))%360
-    local dir=compass[math.floor(heading/45+0.5)%8+1]
-    hit(mid-111,104,222,37,0)
-    box(mid-111,104,222,37,ink,0.87)
-    label(string.format("%s  %03d",dir,math.floor(heading+0.5)%360),mid-53,112,17,white,1,true)
-    box(mid-2,112,2,18,line)
-    label(string.format("%02d M",math.floor(s.height+0.5)),mid+54,112,17,dim,1,true)
-    for _,van in r.vehicles do
-        if (s.tracking and s.hide) or not van.ready or not van.u then continue end
-        local px,py=van.u*mid*2,van.v*bottom
-        local key=if van.side==1 then "car1" else "car2"
-        if not ui.badge or not ui.badge(key,px*scale,py*scale,52*scale) then
-            box(px-25,py-16,50,32,ink)
-            label("VAN",px,py-12,17,marks[van.side],1,true)
+local function menus(g,s,r,canStage)
+    local which=if s.help then "help" else s.menu
+    if not which then return end
+    local x,y,w=15,216,362
+    local function title(t,height)
+        g.card(x,y,w,height)
+        g.text(t,x+17,y+14,19,white,0)
+        g.text("X",x+w-24,y+14,19,if g.hit(x+w-51,y,51,47,"closeMenu") then gold else dim)
+        g.box(x+12,y+48,w-24,1,border)
+    end
+    if which=="help" then
+        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Orbit     Q E    Rotate","R F    Tilt     Z X    Zoom",
+            "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command","Drag    Select     RMB    Order",
+            "RMB / Esc    Cancel placing","U    Unload     M    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
+            "Shift H    Hide interface","F2 / End    Exit RTS"}
+        title("CONTROLS",564)
+        for i,v in lines do g.text(v,x+18,y+56+27*(i-1),18,white,0) end
+    elseif which=="roster" then
+        title("ROSTER",566)
+        local top=y+56
+        if r.sides>2 then g.btn("bank",x+150,y+6,141,35,if s.rosterBank==1 then "MORE SIDES" else "BACK",false,nil,15) end
+        for side=s.rosterBank,math.min(r.sides,s.rosterBank+1) do
+            local list=Hud.list(r,side)
+            local last=math.max(1,math.ceil(#list/Hud.pageSize))
+            local page=math.clamp(s.pages[side],1,last)
+            s.pages[side]=page
+            local hot=g.hit(x+12,top,w-24,40,selectSide(side))
+            g.box(x+12,top,w-24,40,if hot then raised else panel)
+            g.text(teams[side],x+22,top+8,19,marks[side],0)
+            g.text("ALL",x+124,top+10,16,dim)
+            if last>1 then
+                g.text(string.format("%d/%d",page,last),x+w-110,top+10,16,white)
+                g.btn(if side>2 then "next"..side else 12+side,x+w-72,top,58,40,"NEXT",false,nil,15)
+            end
+            local start=(page-1)*Hud.pageSize
+            for i=start+1,math.min(start+Hud.pageSize,#list) do
+                local u=list[i]
+                local Y=top+42+(i-start-1)*40
+                local active=u.selected or (u.transport and Motor.selected(u))
+                if g.hit(x+12,Y,w-24,39,u) or active then g.box(x+12,Y,w-24,39,if active then accent else raised) end
+                local label=if u.borrowed then "CAR" elseif u.transport then "SHUTTLE" elseif u.ride then (if u.ride.seat==-1 then "DRIVER" else "PASSENGER")
+                    elseif u.inside then "INSIDE" elseif u.holstered then "HOLSTERED" else I.roles[u.role or 1].name
+                g.text(string.format("%02d",u.id),x+26,Y+8,17,white,0)
+                g.text(label,x+78,Y+8,17,white,0)
+                if u.transport then
+                    g.text((u.aboard or 0).." / "..math.min(6,(u.capacity or 5)+1),x+w-23,Y+8,17,white,2)
+                else
+                    g.box(x+w-109,Y+17,82*math.clamp((u.hp or 0)/math.max(1,u.maxHp or 0),0,1),6,green)
+                end
+            end
+            top+=251
         end
-        if next(van.seats) then
-            box(px-21,py-41,42,21,ink)
-            label(tostring(van.aboard or 0),px,py-40,16,white,1,true)
+    elseif which=="sites" then
+        title("LOCATIONS",382)
+        for i,site in s.sites do
+            g.btn(24+i,x+14,y+60+(i-1)*51,w-28,44,site.name,false,"pin")
+        end
+        g.btn(29,x+14,y+265,162,44,"PIN")
+        g.btn(if s.pin then 30 else 0,x+186,y+265,162,44,"GO")
+        g.btn(20,x+14,y+316,162,44,if s.scout then "SET FIELD" else "SCOUT",s.scout)
+        g.btn(21,x+186,y+316,162,44,"WAYPOINT")
+    elseif which=="battles" then
+        title("BATTLE PRESETS",if r.sides>2 then 406 else 262)
+        for i,n in sizes do
+            g.btn(if canStage then presets[i] else 0,x+14+(i-1)%2*172,y+60+math.floor((i-1)/2)*51,162,44,n.."v"..n)
+        end
+        g.text(if canStage then "Blue and Red" else "Clear field first",x+w/2,y+220,18,dim)
+        if r.sides>2 then
+            g.box(x+12,y+258,w-24,1,border)
+            g.text("ALL FACTIONS",x+17,y+276,18,white,0)
+            for i,n in {3,5,10} do
+                g.btn(if canStage then "multi"..n else 0,x+13+(i-1)*114,y+317,108,51,r.sides.." x "..n)
+            end
         end
     end
-    if s.origin then
-        local km=math.sqrt((s.x+s.east-s.origin.x)^2+(s.y+s.north-s.origin.y)^2)/1000
-        hit(mid-100,141,200,32,0)
-        box(mid-100,141,200,32,ink,0.83)
-        label(string.format("%s    %.2f KM",if s.scout then "SCOUT" else "FIELD",km),mid,147,15,mint,1,true)
+end
+
+local function healthColor(h)
+    return if h<0.32 then red elseif h<0.65 then gold else green
+end
+
+local function inspector(g,s,q,alive,canBorrow)
+    if not q.side then return end
+    local x,y=15,g.h-252
+    local n=#q.troops
+    local van=if q.vans==1 and q.foot==0 then q.van else nil
+    local c=marks[q.side]
+    if not van and (n>1 or q.grouped) and not s.spawn and not s.layout and not s.pointOrder then
+        g.btn(if n>1 and not q.team then "group" else 0,x,y-41,119,36,"G   GROUP",false,nil,16)
+        g.btn(if q.grouped then "split" else 0,x+123,y-41,140,36,"SHIFT G   SPLIT",false,nil,16)
+        g.btn(if n>1 and q.vans==0 then "edit" else 0,x+267,y-41,109,36,"FORM",false,nil,16)
+    end
+    if not van and q.foot>0 and q.vans==0 and not s.menu and not s.help and not s.pointOrder and not s.spawn
+        and not s.layout and canBorrow then
+        local gap=if n>1 or q.grouped then 82 else 41
+        g.btn("parked",x,y-gap,208,36,"PARKED CAR",false,"transport",16)
+    end
+    g.card(x,y,376,238)
+    g.text(if van and van.borrowed then "CAR" elseif van then "SHUTTLE" elseif q.team then "SQUAD" elseif q.role then I.roles[q.role].name else "INFANTRY",x+17,y+11,18,white,0)
+    if q.team and not van then g.text(string.format("%02d",q.team.id),x+95,y+11,18,c,0) end
+    if q.gun and not van then g.text(Loadout.guns[q.gun].name,x+168,y+13,14,dim) end
+    g.text(string.format("%d / %d",n,alive),x+268,y+11,17,white,2)
+    g.text("SELECTED",x+360,y+11,15,dim,2)
+    g.box(x+15,y+44,346,1,border)
+    if van then
+        g.icon("transport",x+52,y+89,54,c,"VAN")
+        g.text(if van.borrowed then "PARKED CAR" else "Vapid Shuttle",x+100,y+57,19,white,0)
+        g.text(string.format("#%02d",van.id),x+351,y+57,18,dim,2)
+        g.text(string.format("%d / %d",van.aboard or 0,math.min(6,(van.capacity or 5)+1)),x+100,y+93,18,white,0)
+        g.text("ABOARD",x+188,y+95,15,dim,0)
+        if van.trip then g.text(string.format("%.0f M",van.trip.remaining),x+350,y+92,18,gold,2) end
+    elseif n>5 then
+        g.icon("group",x+60,y+91,64,c)
+        g.text(string.format("%d",n),x+110,y+69,30,white,0)
+        g.text("SELECTED",x+194,y+76,18,dim,0)
+    else
+        for i,u in q.troops do
+            local cx=x+16+(i-0.5)*68.8
+            local hp=math.clamp((u.hp or 0)/math.max(1,u.maxHp or 0),0,1)
+            if g.hit(cx-32,y+47,64,88,u) then g.box(cx-32,y+47,64,88,raised) end
+            g.icon("person",cx,y+72,39,white,"+")
+            g.box(cx-20,y+95,40,5,border)
+            g.box(cx-20,y+95,40*hp,5,healthColor(hp))
+            g.text(tostring(u.id),cx,y+106,17,white)
+        end
+    end
+    g.box(x+15,y+137,346,1,border)
+    g.box(x+20,y+156,19,19,c)
+    g.text(teams[q.side],x+51,y+153,18,white,0)
+    g.text(q.state or "READY",x+130,y+154,16,white,0)
+    g.btn(if q.vans>1 or (van and van.borrowed) or (q.foot>0 and q.vans>0) then 0 else "edit",x+282,y+147,80,36,"EDIT",s.edit~=nil,nil,16)
+    local health=math.clamp(q.hp/math.max(q.max,1),0,1)
+    g.text(if van then "CREW HP" else "HEALTH",x+18,y+197,16,dim,0)
+    g.box(x+112,y+204,242,8,raised)
+    if q.max>0 then g.box(x+112,y+204,242*health,8,healthColor(health)) end
+end
+
+local function notice(s,r,t)
+    if r.cleaning then return r.status end
+    if s.layout then
+        local p=s.layout
+        return string.format("Deploying   %d / %d",math.max(0,#r.units-(p.base or 0)),if p.group then p.n else p.n*p.factions)
+    end
+    if r.equip then return "Equipping "..#r.equip end
+    if s.mapWarning then return s.mapWarning end
+    if s.scout then return s.mapMessage end
+    if r.search and not r.search.auto then return "Searching for doors" end
+    if r.job or #r.queue>0 then return r.status end
+    if r.noticeUntil and r.now<r.noticeUntil and r.status~=r.result then return r.status end
+    if not t.point and s.pickNotice and s.pickNotice>s.age then return t.status end
+    if s.tracking then return "Following   /   WASD to release" end
+end
+
+local function orders(g,s,r,q,t,totals)
+    local right=if s.drawer then g.w-g.drawerW-26 else g.w-15
+    local w=math.min(708,right-410)
+    local x=math.clamp((g.w-w)/2,402,right-w)
+    local mid=x+w/2
+    local y=g.h-139
+    local status=notice(s,r,t)
+    if status then
+        local text=if #status>47 then string.sub(status,1,44).."..." else status
+        local width=math.clamp(26+#text*11,206,w)
+        g.card(mid-width/2,y-49,width,39)
+        g.text(text,mid,y-41,17,gold)
+    end
+    g.card(x,y,w,125)
+    if s.spawn then
+        local item=Hud.templates[s.placeIndex]
+        g.text(teams[s.side],mid-145,y+10,18,marks[s.side])
+        g.text(if s.placeIndex==1 then I.roles[s.kits[s.side].role].name else item[2],mid+30,y+10,19,white)
+        g.btn(3,mid-129,y+39,258,44,"FINISH PLACING",true)
+        g.text(if item[4]>1 then "Click ground    /    Shift to repeat    /    RMB to cancel"
+            else "Click ground to place    /    RMB or Esc to cancel",mid,y+94,17,dim)
+        return
+    end
+    local list={}
+    local title,hint
+    if s.pointOrder then
+        title=s.pointOrder
+        hint=if title=="ATTACK" then "Click an enemy marker    /    Esc to cancel"
+            elseif title=="PICK CREW" then "Click or drag friendly infantry    /    Esc to cancel"
+            elseif title=="PARKED CAR" then "Click beside an empty parked car    /    Esc to cancel"
+            elseif title=="BOARD" then "Click a friendly shuttle    /    Esc to cancel"
+            else "Click a destination    /    Esc to cancel"
+        list={{3,"CANCEL"}}
+    elseif q.side then
+        if q.vans>0 and q.foot==0 then
+            title="VEHICLE ORDERS"
+            local v=q.van
+            if v.seats[-1] and not v.unload then table.insert(list,{32,"DRIVE","move"}) end
+            if q.vans==1 and not v.borrowed and not Factions.locked(r) and not v.trip and not v.unload and not next(v.seats) then
+                table.insert(list,{"crew","PICK CREW","group"})
+            end
+            if next(v.seats) and not v.unload then table.insert(list,{24,"UNLOAD","leave"}) end
+            hint=if not next(v.seats) then "Select infantry and right-click this shuttle" else "Click road to drive    /    U to unload"
+        else
+            title=if #q.troops>1 then "SQUAD ORDERS" else "UNIT ORDERS"
+            list={{32,"MOVE","move"}}
+            local enemies=false
+            for _,u in q.troops do
+                for i=1,r.sides do if totals[i]>0 and Factions.hostile(r,u,i) then enemies=true break end end
+                if enemies then break end
+            end
+            if not q.seated and enemies and not r.equip then table.insert(list,{"attack","ATTACK","target"}) end
+            if not Factions.locked(r) then
+                for _,v in r.vehicles do
+                    if live(v) and not v.borrowed and v.side==q.side and not v.unload and not v.trip then
+                        local chosen=q.vans==1 and q.van
+                        local direct=chosen and chosen.ready and chosen.side==q.side and not chosen.gone
+                        table.insert(list,{if direct then "boardDirect" else "board",if direct then "BOARD VAN" else "BOARD","transport"})
+                        break
+                    end
+                end
+                if #list<4 and q.foot>0 then
+                    local inside=r.door~=nil
+                    for _,u in q.troops do
+                        if not u.ride and (not r.door or u.inside~=r.door.room) then inside=false break end
+                    end
+                    table.insert(list,{19,if inside then "EXIT" elseif r.search and not r.search.auto then "CANCEL" else "GARRISON","building"})
+                end
+            end
+            hint=if not q.team and #q.troops>1 then "G to group    /    Click ground to move"
+                else "Click ground to move    /    RMB to attack    /    Esc to clear"
+        end
+        if #list<3 then table.insert(list,{15,"FOCUS","eye"}) end
+        if #list<4 then table.insert(list,{31,if s.tracking then "RELEASE" else "FOLLOW","eye"}) end
+    else
+        title=if s.layout then "DEPLOYMENT" elseif s.scout then "SCOUT" else "FREE CAMERA"
+        hint="WASD   Fly     Shift   Boost     Wheel   Zoom     MMB   Orbit"
+        if s.layout then list={{"cancelStage","CANCEL"}}
+        else
+            list={{"home","RECENTER","pin"},{29,"PIN"}}
+            if totals[1]+totals[2]+totals[3]+totals[4]>0 then table.insert(list,{31,if s.tracking then "RELEASE" else "FOLLOW","eye"})
+            else table.insert(list,{20,if s.scout then "SET FIELD" else "SCOUT","eye"}) end
+            table.insert(list,{16,"HELP"})
+        end
+    end
+    g.text(title,mid,y+7,17,white)
+    local bw=math.min(201,(w-26-10*(#list-1))/#list)
+    for i,btt in list do
+        g.btn(if r.cleaning then 0 else btt[1],mid+(i-1-#list/2)*(bw+10)+5,y+37,bw,47,btt[2],
+            btt[1]==31 and s.tracking,btt[3],if bw<140 then 16 else 18)
+    end
+    g.text(hint,mid,y+94,if w<605 then 15 else 17,dim)
+end
+
+local function world(g,s,r)
+    local spent=0
+    for _,v in r.vehicles do
+        if not live(v) or not v.u or spent>=24 or v.u<0 or v.u>1 or v.v<0 or v.v>1 then continue end
+        local x,y=v.u*g.w,v.v*g.h
+        local selected=Motor.selected(v)
+        if selected then
+            g.icon("ring",x,y,61,gold)
+            spent+=1
+        end
+        g.icon("car"..v.side,x,y,52,white,"VAN")
+        spent+=1
+        if next(v.seats) then
+            g.box(x-21,y-45,42,21,ink)
+            g.text(tostring(v.aboard or 0),x,y-44,16,white)
+            spent+=2
+        end
+    end
+    for _,u in r.responders or {} do
+        if u.ready and not u.dead and not u.gone and u.x and u.x>0 and u.x<1 and u.y>0 and u.y<1 then
+            local x,y=u.x*g.w,u.y*g.h
+            g.box(x-39,y-12,78,24,ink,0.94)
+            g.text("POLICE",x,y-10,15,gold)
+        end
     end
     local d=r.door
-    if d and d.u and not (s.tracking and s.hide) then
-        local px,py=d.u*mid*2,d.v*bottom
-        box(px-18,py-18,36,36,ink,0.94)
-        if not ui.badge or not ui.badge("building",px*scale,py*scale,29*scale,{255,195,80,1}) then
-            label("G",px,py-13,21,amber,1,true)
-        end
-        box(px-18,py+16,36,3,amber)
+    if d and d.u then
+        g.box(d.u*g.w-18,d.v*g.h-18,36,36,ink)
+        g.icon("building",d.u*g.w,d.v*g.h,29,gold,"+")
     end
-    local compact=#r.units>14
-    if not s.hide then
-        local x=right+12
-        hit(right,26,260,884,0)
-        box(right,82,260,828,ink,0.86)
-        title(right,"CREATE")
-        label("INFANTRY",x+6,99,15,dim,0,true)
-        button(1,x,128,114,"1","BLUE",blue,s.spawn==1,r.fighting)
-        button(2,x+122,128,114,"2","RED",red,s.spawn==2,r.fighting)
-        button(3,x,188,236,"3","SELECT",mint,not s.spawn)
-        label("MATCH",x+6,269,15,dim,0,true)
-        local locked=#r.units>0 or s.layout or #r.vehicles>0
-        button(4,x,298,114,"4","3v3",mint,false,locked)
-        button(5,x+122,298,114,"5","5v5",mint,false,locked)
-        button(6,x,358,114,"6","10v10",mint,false,locked)
-        button(12,x+122,358,114,"7","20v20",mint,false,locked)
-        button(17,x,418,114,"8","30v30",mint,false,locked)
-        button(18,x+122,418,114,"9","40v40",mint,false,locked)
-        local name=if r.fighting then "HOLD" elseif (r.duration or 0)>0 and not r.result then "RESUME" else "FIGHT"
-        button(7,x,505,236,"SPACE",name,accent,r.fighting or (blues>0 and reds>0 and not s.layout))
-        button(8,x,565,236,"BS","RESET",red)
-        button(19,x,641,236,"G",if r.search then "CANCEL" elseif d then "ENTER" else "FIND DOOR",amber,d~=nil,r.fighting)
-        button(20,x,722,236,"N",if s.scout then "SET FIELD" else "SCOUT",mint,s.scout,s.layout~=nil)
-        button(21,x,782,236,"O","WAYPOINT",mint,false,s.layout~=nil)
-        button(9,x,842,236,"SHIFT H","HIDE UI",dim)
+end
 
-        hit(right,916,260,111,0)
-        box(right,916,260,111,ink,0.88)
-        label("TRANSPORT",x+6,927,15,dim,0,true)
-        label("VAN   /   6",x+40,927,15,dim,0,true)
-        button(22,x,960,114,if s.side~=2 then "0" else " ","BLUE",blue,s.spawn==3,r.fighting)
-        button(23,x+122,960,114,if s.side==2 then "0" else " ","RED",red,s.spawn==4,r.fighting)
-        local showHelp=s.help or #r.units==0
-        local y=82
-        if showHelp then
-            local rows=if s.help and #r.units==0 then {
-                "1 / 2   Infantry","0   Transport","3   Select","Drag   Select","RMB   Order",
-                "G   Find door","G   Enter","U   Unload","N   Scout","N   Set field","O   Waypoint"
-            } elseif compact then {
-                "Wheel   Zoom","MMB   Orbit","WASD   Pan","RMB   Order","F2   Exit"
-            } else {
-                "WASD   Pan","Shift   Fast","Wheel   Zoom","MMB   Orbit","Q E   Rotate","R F   Tilt",
-                "C   Focus","Home   Recenter","Drag   Select","RMB   Order","F2   Exit"
-            }
-            local tall=78+#rows*39
-            hit(left,26,260,tall+56,0)
-            box(left,y,260,tall,ink,0.84)
-            title(left,"CONTROLS")
-            for i,text in rows do
-                label(text,left+24,y+39*i-19,20,white,0,false)
-            end
-            y+=tall-62
-        else
-            local lists={{},{}}
-            for _,u in r.units do
-                if u.ready and not u.dead and u.pos then table.insert(lists[u.side],u) end
-            end
-            local count=math.min(#lists[1],pageSize)+math.min(#lists[2],pageSize)
-            local tall=246+count*37
-            hit(left,26,260,tall+56,0)
-            box(left,y,260,tall,ink,0.86)
-            title(left,"EDIT")
-            for side,list in lists do
-                local tint=marks[side]
-                local pages=math.max(1,math.ceil(#list/pageSize))
-                local page=math.clamp(s.pages[side],1,pages)
-                s.pages[side]=page
-                local start=(page-1)*pageSize
-                local px=left+12
-                y+=14
-                local hover=hit(px,y,236,45,9+side)
-                box(px,y,236,45,if hover then line else tile)
-                box(px,y,4,45,tint)
-                label(if side==1 then "BLUE" else "RED",px+18,y+10,20,tint,0,true)
-                if pages>1 then
-                    label(string.format("%d/%d",page,pages),px+153,y+12,16,dim,1,true)
-                    local hot=hit(px+188,y,48,45,12+side)
-                    box(px+188,y,48,45,if hot then tint else line)
-                    label(">",px+212,y+8,22,if hot then ink else white,1,true)
-                else
-                    label("ALL",px+218,y+12,16,dim,2,true)
-                end
-                y+=49
-                for i=start+1,math.min(start+pageSize,#list) do
-                    local unit=list[i]
-                    local hot=hit(px,y,236,37,unit)
-                    if hot or unit.selected then box(px,y,236,36,if hot then line else tile) end
-                    local fill=if unit.selected then mint else tint
-                    local hp=math.clamp(unit.hp/math.max(1,unit.maxHp),0,1)
-                    if not compact then
-                        box(px+13,y+10,3,15,fill)
-                        box(px+99,y+16,119,5,line)
-                    end
-                    label(string.format("%02d",unit.id),px+32,y+6,18,if unit.selected then mint else white,0,true)
-                    if unit.inside then label("IN",px+80,y+8,14,amber,1,true)
-                    elseif unit.ride then label(if unit.ride.seat==-1 then "D" else "P",px+80,y+8,14,mint,1,true)
-                    elseif unit.holstered then label("H",px+80,y+8,14,amber,1,true) end
-                    box(px+99,y+16,119*hp,5,fill)
-                    y+=37
-                end
-            end
-            button(15,left+12,y+14,236,"C","FOCUS",mint,false,selected==0 and not t.point)
-            y+=74
-        end
-        button(16,left+12,y,236,"H",if s.help then (if #r.units>0 then "ROSTER" else "CAMERA") else "HELP",dim)
-        if #r.units==0 and #r.vehicles==0 and not s.layout and not r.cleaning and s.sites then
-            local top=y+78
-            hit(left,top,260,370,0)
-            box(left,top,260,370,ink,0.86)
-            box(left,top,260,3,mint)
-            label("LOCATIONS",left+17,top+15,17,mint,0,true)
-            for i,site in s.sites do
-                local active=(s.x+s.east-site.x)^2+(s.y+s.north-site.y)^2<4
-                button(24+i,left+12,top+48+60*(i-1),236,"0"..i,site.name,dim,active)
-            end
-            button(29,left+12,top+295,114,"+","PIN",mint)
-            button(30,left+134,top+295,114,">","GO",mint,false,not s.pin)
-        end
-        if #r.units>0 then
-            button(31,left+12,y+66,236,"SHIFT C","FOLLOW CAM",mint,s.tracking,s.layout~=nil)
-            y+=64
-        end
-        if #r.vehicles>0 then button(24,left+12,y+72,236,"U","UNLOAD",amber) end
+function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
+    local g=canvas(ui,s,w,h)
+    totals=totals or Factions.totals(r)
+    if s.map then
+        s.drawnDrawer=nil
+        Map.draw(g,s,r,marks,teams,totals)
+        s.regions=g.areas
+        return
     end
-    local message,tint=hint(s,r,t,selected)
-    local length=math.clamp(#message*11+62,296,650)
+    if s.spawn then Preview.draw(g,s,marks[s.side]) end
+    g.compact=ui.budget and (b+n+totals[3]+totals[4]>=24 or #r.vehicles>2 or s.edit~=nil or r.sides>2)
+    s.drawnDrawer=nil
+    if not (s.hide and s.tracking) then world(g,s,r) end
     if s.hide then
-        hit(mid-90,bottom-65,180,42,9)
-        box(mid-90,bottom-65,180,42,ink,0.78)
-        label("SHIFT H   EDITOR",mid,bottom-54,17,white,1,true)
+        local mid=g.w/2
+        g.card(mid-121,12,242,43)
+        g.text("BLUE",mid-101,21,18,blue,0)
+        g.text(tostring(b),mid-17,20,19,white,2)
+        g.text(tostring(n),mid+17,20,19,white,0)
+        g.text("RED",mid+101,21,18,red,2)
+        if not s.tracking then g.btn(9,mid-109,g.h-62,218,44,"SHIFT H   EDITOR",false,nil,16) end
     else
-        hit(mid-length/2,bottom-76,length,48,0)
-        box(mid-length/2,bottom-76,length,48,ink,0.91)
-        label(message,mid,bottom-63,18,tint,1,true)
+        local q=Hud.selection(r)
+        local canPlace=not (r.cleaning or Factions.locked(r) or s.layout)
+        local canStage=canPlace and #r.units+#r.vehicles+#r.queue==0 and not r.job
+        toolbar(g,s,r,q,totals)
+        if s.drawer then catalogue(g,s,r,totals,canPlace,canStage) end
+        if s.edit then
+            Editor.draw(g,s,r,q,marks,teams)
+        else
+            menus(g,s,r,canStage)
+            inspector(g,s,q,totals[q.side] or 0,canPlace and not r.equip)
+            orders(g,s,r,q,t,totals)
+        end
     end
-    s.regions=regions
+    s.regions=g.areas
 end
 
 return Hud

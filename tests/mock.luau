@@ -111,7 +111,7 @@ function kit.set_screen(x,y) kit.w=x*1080/y end
 function kit.width() return kit.w end
 function kit.height() return 1080 end
 function kit.begin_frame() assert(not inHud) kit.n=0 end
-function kit.end_frame() assert(not inHud) end
+function kit.end_frame() assert(not inHud) kit.peak=math.max(kit.peak or 0,kit.n) end
 function kit.count() return kit.n end
 function kit.rect(x,y,width,height)
     assert(not inHud)
@@ -129,11 +129,16 @@ local Terrain = require("rts_terrain")
 do
 local pictures={}
 for name,uv in modules.rts_symbols do pictures[uv[1]+uv[2]*2048]=name end
-function kit.picture() return {} end
-function kit.image(_,_,_,_,_,_,uv)
+function kit.picture(name) return name end
+function kit.image(name,_,_,_,_,_,uv)
     assert(not inHud)
     kit.n+=1
-    local word=pictures[uv[1]*2048+uv[2]*1024*2048]
+    if name=="lib/rts_chart.png" then
+        assert(uv[1]>=0 and uv[2]>=0 and uv[3]<=1 and uv[4]<=1 and uv[3]>uv[1] and uv[4]>uv[2])
+        table.insert(rows,"survey")
+        return
+    end
+    local word=pictures[uv[1]*2048+uv[2]*2048*2048]
     assert(word)
     table.insert(rows,word)
 end
@@ -353,98 +358,6 @@ for _=1,25 do frame(0.1) end
 stopped() assert(not next(fake.actors))
 kit.state.skipped=false overlay=true
 print("PASS F2 only, no-overlay game sprite HUD, pointer, terrain, unit, watchdog and cleanup")
--- Exercise the same regions drawn for the player using the GameInput path.
-do
-    keys[0x42]=nil
-    overlay=false
-    local function frames(n)
-        for _=1,n do frame(0.1) end
-    end
-    local function click(x,y,right)
-        motion({dx=x-cx,dy=y-cy}) frame()
-        assert(math.abs(cx-x)<0.1 and math.abs(cy-y)<0.1)
-        tap(if right then 2 else 1)
-    end
-    local function has(text)
-        return table.find(rows,text)~=nil
-    end
-    tap(F2) frames(2)
-    assert(has("CREATE") and has("CONTROLS"),table.concat(rows,"+"))
-    fake.loaded=true fake.ground=5
-    assert(has("LOCATIONS") and has("NORTH FIELD") and kit.n<340)
-    tap(0x48) assert(has("0   Transport") and kit.n<350,kit.n)
-    tap(0x48)
-    click(146,743) frames(10)
-    assert(fake.focus and fake.focus.y>4600 and has("SET FIELD"))
-    click(90,922) frames(4)
-    assert(table.concat(rows):find("Location pinned"))
-    click(1740,752) frames(3)
-    assert(has("SCOUT") and math.abs(camera.x+5584.05)<0.1)
-    tap(HOME) frames(2)
-    assert(not fake.focus and camera.x==10)
-    click(215,922) frames(8)
-    assert(fake.focus and fake.focus.y>4600)
-    tap(HOME) frames(2)
-    fake.loaded=nil fake.ground=nil
-    assert(not next(fake.actors) and not fake.focus)
-    print("PASS camera-only location buttons, pin, return, contextual help and panel budget")
-    click(1700,153)
-    click(1840,153,true)
-    assert(not world.marker and not next(fake.actors))
-    click(720,450) frames(10)
-    assert(has("EDIT") and has("01"),table.concat(rows,"+"))
-    click(110,155) frames(20)
-    assert(table.concat(rows):find("01 SELECTED"))
-    click(1800,591) frames(5)
-    assert(not next(fake.actors))
-    click(1830,318) frames(140)
-    assert(has("EDIT") and has("05"))
-    local cost=kit.n
-    keys[0x10]=true tap(0x43) keys[0x10]=nil
-    local orbitX=camera.x
-    frames(6) assert(math.abs(camera.x-orbitX)>0.05 and camera.z<39 and has("FOLLOW CAM"))
-    keys[0x10]=true tap(0x48) keys[0x10]=nil frames(2)
-    assert(not has("CREATE") and kit.n<120,kit.n)
-    local issued=fake.issued
-    tap(1) tap(2) frames(6) assert(not world.marker and fake.issued==issued)
-    keys[0x10]=true tap(0x48) keys[0x10]=nil frames(2) assert(has("CREATE"))
-    tap(HOME) frames(4)
-    assert(camera.z==39 and camera.x==10)
-    click(110,117) frames(20)
-    assert(table.concat(rows):find("05 SELECTED"))
-    print("INFO default 5v5 sprites "..cost.." / selected "..kit.n)
-    click(113,751) frames(8)
-    local trackX=camera.x
-    frames(16)
-    assert(trackX<10 and math.abs(camera.x-trackX)<0.8,"squad tracking did not converge")
-    keys[0x44]=true frames(5) keys[0x44]=nil
-    local held=camera.x
-    frames(5)
-    assert(camera.x==held,"pan must cancel tracking")
-    tap(HOME) frames(2)
-    print("PASS cinematic orbit, clean view mouse suppression, selected follow, WASD and Home release")
-    click(1750,530) frames(3)
-    assert(has("HOLD"))
-    click(1750,530) frames(18)
-    assert(has("RESUME"))
-    click(1750,591) frames(4)
-    click(1830,380) frames(450)
-    assert(has("20") and has("1/4"),table.concat(rows,"+"))
-    click(246,118)
-    assert(has("2/4"))
-    click(110,116) frames(20)
-    assert(table.concat(rows):find("20 SELECTED"))
-    assert(kit.n<=340,kit.n)
-    print("INFO default selected 20v20 sprites "..kit.n)
-    keys[0x10]=true tap(0x48) keys[0x10]=nil
-    assert(not has("CREATE"))
-    click(960,1030)
-    assert(has("CREATE"))
-    tap(0x48) assert(has("CONTROLS"))
-    tap(0x08) frames(5)
-    assert(not next(fake.actors)) tap(END) stopped()
-    overlay=true
-    print("PASS sprite editor input, roster, paging, panel consumption, presets, battle and clean view")
-end
+-- EDITOR TESTS
 tap(F2) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

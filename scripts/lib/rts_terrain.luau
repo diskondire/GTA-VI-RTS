@@ -42,6 +42,8 @@ local function projectionPlane(t)
     return x,y,z,c,s,a,b,depth,offset,u,v,m11,m12,m21,m22,det,basis
 end
 
+Terrain.projectionPlane=projectionPlane
+
 local function rayFor(t, click)
     local x,y,z,c,s,a,b,depth,offset,u,v,m11,m12,m21,m22,det,basis=projectionPlane(t)
     if not x then return nil end
@@ -74,7 +76,12 @@ end
 
 local function validate(t, ray)
     if buffer.readi32(t.hit,0) == 0 then return nil, "No surface" end
-    if vise.native.handle_valid(buffer.tostring(t.entity)) then return nil, "Entity in the way" end
+    local hit=buffer.tostring(t.entity)
+    local vehicle
+    if vise.native.handle_valid(hit) then
+        if not ray.parked or call("ENTITY::IS_ENTITY_A_VEHICLE","h->b",hit)~=true then return nil,"Entity in the way" end
+        vehicle=hit
+    end
     local x,y,z = read3(t.position)
     local nx,ny,nz = read3(t.normal)
     if not (finite(x) and finite(y) and finite(z) and finite(nx) and finite(ny) and finite(nz)) then
@@ -82,7 +89,7 @@ local function validate(t, ray)
     end
     local normalLength = math.sqrt(nx*nx + ny*ny + nz*nz)
     if normalLength < 0.9 or normalLength > 1.1 then return nil, "Invalid normal" end
-    if nz/normalLength < math.cos(math.rad(45)) then return nil, "Surface too steep" end
+    if not vehicle and nz/normalLength < math.cos(math.rad(45)) then return nil, "Surface too steep" end
     -- Confirm this hit belongs to the original click, even after a camera pan.
     local rx,ry,rz = x-ray.x, y-ray.y, z-ray.z
     local along = rx*ray.dx + ry*ray.dy + rz*ray.dz
@@ -99,7 +106,7 @@ local function validate(t, ray)
             break
         end
     end
-    return {x=x,y=y,z=z}, "Marked"
+    return {x=x,y=y,z=z,parked=ray.parked,vehicle=vehicle}, "Marked"
 end
 
 function Terrain.new(pitch)
@@ -137,7 +144,7 @@ local function poll(t, dt)
     end
     t.point,t.status = validate(t,p)
     if t.point then
-        t.point.side,t.point.squad=p.side,p.squad
+        t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
@@ -146,7 +153,10 @@ local function update(t, ped, click, dt)
     if click then
         Terrain.clear(t)
         t.queued = rayFor(t,click)
-        if t.queued then t.queued.side,t.queued.squad=click.side,click.squad end
+        if t.queued then
+            t.queued.side,t.queued.squad,t.queued.add,t.queued.recipe=click.side,click.squad,click.add,click.recipe
+            t.queued.parked=click.explicit=="PARKED CAR"
+        end
         t.status = if t.queued then "Checking surface" else "Projection unavailable"
     end
     if t.probe then poll(t,dt) end

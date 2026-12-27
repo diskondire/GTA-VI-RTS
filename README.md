@@ -1,34 +1,48 @@
 # GTA VI RTS · Experiment 03
 
-Single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Find a battlefield, deploy Blue and Red infantry, move them by shuttle or on foot and watch Rockstar AI fight from the free camera. [Live evidence, current issues and rollback](HANDOFF.md).
+A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly across the map, deploy infantry, send squads into buildings or shuttles and watch Rockstar AI fight. [Evidence, issues and rollback](HANDOFF.md).
 
 ## First battle
 
-Stand on foot well away from traffic and other characters. Press **F2**, fly with **WASD** and hold **Shift** for longer trips. Scroll to change height. Center the view on open ground. Press **5** to place five per side. Wait for **Squads ready** and press **Space**. Backspace clears the field. End returns to gameplay.
+Start on foot away from traffic. Press **F2**, then **M** and choose **Meadow**. Press **5** on an empty field for 5v5. Combat starts automatically when the preset finishes deploying. **Shift+C** orbits the fight, **Shift+H** toggles the panels, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
 
-Near the Starlet Motel starting position, Home followed by a preset uses the lawn west of the building. This avoids the courtyard where security NPCs can receive a pistol but fail to draw it. For a remote start, click **Meadow** in Locations or simply fly anywhere with open ground. Other locations use the current view. Avoid placing soldiers next to the player, on roofs or near parked cars. The player remains vulnerable.
+For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. The editor checks each placement separately and retries blocked slots. Manual placement has no fixed faction cap. Game performance, free space, streaming and native request limits still apply. The player stays at the starting position and remains vulnerable.
 
-**Watch a large battle.** On an empty field, click **Meadow**. Press **9** once and let both counters reach 40. Press **Space**, then **Shift+C** for the orbit and **Shift+H** for an unobstructed view with the score. Repeat **Shift+H** to see unit markers again. WASD releases the tracking camera.
+## Build a squad
 
-## Editor
+1. In **Units**, pick a side and appearance. **Loadout** sets a kit for new infantry on this side. Search filters the catalogue. Use Enter to leave search.
+2. Click **Infantry team (3)** or **Infantry squad (5)**, then click clear terrain. Shift repeats group placement. For individuals and shuttles choose **Place Unit**. The preview estimates positions. The engine validates each slot on placement.
+3. Left-click a soldier, squad badge or shortcut. Drag a box for several units or Shift-click to change the selection. Press **G** to form one squad from selected teammates. Each squad has one badge at ground level. **Shift+G** splits it. Open **Roster** to select individual members.
+4. Left-click clear ground to move a selection. Right-click also moves, attacks a hostile unit, boards a friendly shuttle or uses a marked entrance. Esc clears a tool or selection. **3** returns to command mode.
+5. Double-click a unit or choose **Edit**. Apply a loadout, speed, engagement rule or formation. Formation changes move a squad immediately when it has valid positions. Armor depends on the model's equipment. A verified weapon can still be applied without armor.
+
+**Factions** configures two to four sides and the relationship between each pair. **Battles** includes presets for the active factions. Hostile teams engage automatically and accept new orders and reinforcements during combat. The normal editor has no battle pause button.
+
+| Engagement | Targets |
+|---|---|
+| Diplomacy | Hostile RTS factions only. Default |
+| Free fire | All other RTS sides, including allies |
+| Rampage | Other sides and nearby eligible civilian and police NPCs. This can cause collateral damage. It excludes teammates, the player and protected actors |
+
+Rampage is opt-in per selection. Only owned RTS actors receive orders. After observed gunfire, the editor checks for nearby police before trying to send up to two tracked officers. It never sets the player's wanted level or takes control of bystanders. The game's own response may vary.
+
+## Quick controls
 
 | Input | Action |
 |---|---|
-| 1 / 2 | Blue / Red placement. Left-click clear ground for each soldier during setup |
-| 0 | Place a shuttle for the last chosen side. The van buttons choose Blue or Red directly |
-| U | Unload selected crews or all crews if no troops are selected |
-| G | Find an unlocked door around the view, then order selected troops inside |
-| 3 | Select mode. Click a soldier, van body or marker, or drag a box. A mixed box prefers Blue |
-| Left panel | Select one soldier or the entire faction. Use the arrow to page through the roster |
-| Right-click | Move selected troops in formation or attack a marked enemy. With no selection, mark terrain |
-| 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field. Larger sizes are stress tests |
-| Space | Fight / hold / resume |
-| Backspace | Remove script-owned armies including casualties and pending spawns |
-| Delete | Clear the marked door and terrain clicks and stop staging. Already issued orders continue |
-| Shift+H / H / B | Toggle editor panels / switch help or roster / legacy diagnostics |
+| 1 / 2 / 0 | Place Blue / Red infantry or a shuttle for the chosen side |
+| 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field |
+| G / Shift+G | Group / split |
+| Ctrl+G | Manual door search or use the marked entrance |
+| U | Unload selected crews, or all crews with no selection |
+| M | Travel chart. Click a location or terrain, drag or use WASD to pan, scroll to zoom |
+| V / R / O | Open GTA's map / return on the tested build / fly to an existing waypoint |
+| Backspace | Clear owned units, casualties, vehicles, responders and pending placements |
+| Delete | Clear marked doors, pending picks and staging. Existing orders continue |
+| H / Shift+H / B | Controls / toggle panels / diagnostic display |
 | F2 / End | Toggle RTS / exit and recover |
 
-Use the top number row. The score counts active fighters. Abilities, paths and damage come from the game. Manual placement has no fixed faction cap. VISE requests, available space and game performance still limit what can spawn. Each placement checks terrain, ownership and equipment. If a slot stays blocked, reposition and place the remaining units manually. Never force a reset by unloading a busy script.
+Use the top number row. Left and right panels capture clicks. Wheel input over the catalogue scrolls the list. The editor doesn't show a clock.
 
 ## Finding a battlefield
 
@@ -40,9 +54,10 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 
 ## Shuttles and entrances
 
-- Face along a clear road with Q or E. Place a van in an open area, then select up to six same-side infantry. Right-click its badge to board. Wait for the driver and passenger count. Click the van body, drag a box over it or select a seated passenger. Right-click clear road ahead to drive. You can queue the destination during boarding. Use **U** to unload before starting a fight. Long detours and blocked routes can interrupt a trip.
-- Center the view on a building, press **G** and look for a gold door. Select troops outside and press **G** again or right-click the door. An **IN** row means the game reported a room beyond the threshold. Select just that soldier and press **C** for a room-level view. **Home** restores the overhead camera. Right-click open ground outside to leave. A locked or inaccessible entrance is never forced.
-- **H** beside a soldier means holstered. Troops can move, board and enter buildings in some restricted areas. They need a drawn weapon to fight. **D** and **P** indicate driver and passenger assignments.
+- Place a shuttle on a clear road, select up to six teammates and right-click the shuttle to board. You can also select an empty shuttle and choose **Pick Crew**. Click the loaded shuttle, then click road ahead to drive. You can queue a destination while boarding. **U** unloads. Park before changing the engine or driving style in Edit.
+- **Parked Car** is experimental. It looks for an eligible empty, unlocked car near a ground click. Occupied or protected cars are excluded. Borrowed vehicles remain unowned and are never deleted on reset.
+- Select infantry and frame an entrance. A background scan marks an available door. Right-click it or use **Garrison**. If no marker is visible, Garrison searches nearby cells and sends the original selection to the closest candidate it finds. A new selection cancels a pending order. **Ctrl+G** remains available for a manual search. The editor never unlocks doors. A room readback confirms entry. Select one occupant and press **C** for a closer view. Use **Exit** at the marked door or move outside. Obstacles, unstreamed rooms and the navmesh can block entry.
+- A holstered weapon can prevent combat. Near Starlet Motel, try West Lawn instead of the courtyard.
 
 ## Camera and pointer controls
 
@@ -57,7 +72,7 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 | Shift+H during follow | Toggle the score-only view. Mouse orders are disabled while markers are hidden |
 | Page Up / Page Down | Original overhead zoom range of 16–60 m |
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
-| M / T / Y / minus and equals | Input source / timing / invert Y / adjust gain |
+| Minus and equals | Adjust gain. In diagnostics M / T / Y change source / timing / invert Y |
 
 There is no fixed battlefield radius. The engine must provide ground, collision, pathing and a valid environment for each action. Distant areas may stop simulating until the camera returns. Close inspection reaches 3.5 m at the default pitch. Shallow angles have a shorter boom. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
 
@@ -66,6 +81,10 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 Keep all files under [scripts](scripts) at their relative paths in the VISE scripts directory. Keep the bundled UI kit and its atlas installed for frame generation. There is no RydeME runtime dependency.
 
 The local runner needs the [pointer plugin](native/rts_pointer.c) for relative motion, wheel zoom and middle drag. Build on Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>` and place the tested `rts_pointer.asi` in the VISE plugins folder while the game is closed. Restart the game for a native plugin update. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease. The labels and symbols are already included. `native/build-hud.ps1` rebuilds them on Windows.
+
+## Survey credits
+
+The optional travel chart uses locations from [Ober Driver by armaku](https://github.com/armaku-mods/OberDriver), © 2026 armaku, [gtadb.org and contributors](https://gtadb.org) and RydeME R1 annotations and offsets, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build extracts 1,372 XYZ records, combines them into 1,232 cells of 40 m and colors the north-up survey by density and elevation. The chart shows sampled areas. It cannot determine road access or exact shorelines. Rebuild with `native/build-chart.ps1 -SurveyPath <path-to-R1-locations/index.luau>`. Appearance and weapon keys were cross-checked against the local VISE catalogue. The editor uses no external spawner at runtime.
 
 ## Exit and recovery
 

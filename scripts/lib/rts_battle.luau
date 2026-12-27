@@ -4,29 +4,33 @@ local I=require("rts_infantry")
 local Motor=require("rts_transport")
 local Entry=require("rts_entry")
 local R=require("rts_roster")
+local Factions=require("rts_factions")
+local Response=require("rts_response")
 local Battle={}
 local call=vise.native.call
 
-local function alive(u)
-    return u.ready and not u.dead and u.pos~=nil
-end
+local alive=Factions.alive
 
-local function counts(r)
-    local blue,red,selected=0,0,0
-    for _,u in r.units do
-        if alive(u) then
-            if u.side==1 then blue+=1 else red+=1 end
-            if u.selected then selected+=1 end
-        end
-    end
-    return blue,red,selected
+local function enemyOf(r,u,v)
+    if not v or v.ride or u.ride or not alive(v) then return false end
+    if u.responder then return v.rampage and v.reported end
+    if v.responder then return u.rampage end
+    return Factions.hostile(r,u,v.side)
 end
 
 function Battle.hit(screen,u,v,w,h)
     local best,hit=math.huge,nil
     for _,icon in screen do
-        local d=((icon.u-u)*w)^2+((icon.v-v)*h)^2
-        if d<=math.max(15,h*0.016)^2 and d<best then best,hit=d,icon.unit end
+        local x,y=(u-icon.u)*w,(v-icon.v)*h
+        local d=x*x+y*y
+        -- The ground badge and the top of the body can be far apart.
+        -- Capture the body segment on the displayed frame, never a later pose.
+        if icon.baseX then
+            local dx,dy=(icon.baseX-icon.u)*w,(icon.baseY-icon.v)*h
+            local a=math.clamp((x*dx+y*dy)/math.max(1,dx*dx+dy*dy),0,1)
+            d=math.min(d,(x-a*dx)^2+(y-a*dy)^2)
+        end
+        if d<=math.max(15,h*0.018)^2 and d<best then best,hit=d,icon.unit end
     end
     return hit
 end
@@ -42,34 +46,49 @@ function Battle.roster(r,choice)
         v.selected=v.ready and not v.gone and (choice==v or (choice==v.side and next(v.seats)~=nil))
     end
     for _,u in r.units do
-        u.selected=alive(u) and (choice==u or choice==u.side or (u.ride and u.ride.v.selected)) or false
+        u.selected=alive(u) and (choice==u or choice==u.side or (u.team and choice==u.team)
+            or (u.ride and u.ride.v.selected)) or false
     end
 end
 
 function Battle.select(r,event)
     if not event.drag then
         local v=Motor.hit(event)
-        Battle.roster(r,v or Battle.hit(event.screen,event.u,event.v,event.w,event.h))
+        local u=Battle.hit(event.screen,event.u,event.v,event.w,event.h)
+        if event.add and u and not v and alive(u) then
+            for _,other in r.units do
+                if other.selected and other.side~=u.side then return end
+            end
+            for _,car in r.vehicles do car.selected=false end
+            u.selected=not u.selected
+            return
+        end
+        Battle.roster(r,v or (u and (u.team or u)))
         return v
     end
     local x1,x2=math.min(event.x0,event.u),math.max(event.x0,event.u)
     local y1,y2=math.min(event.y0,event.v),math.max(event.y0,event.v)
-    local side=nil
+    local side=event.onlySide
     local first
-    Battle.roster(r,nil)
+    if event.add then
+        for _,u in r.units do if u.selected and alive(u) then side=side or u.side break end end
+    else Battle.roster(r,nil) end
+    local locked=side
     for _,box in event.vehicles or {} do
         local v=box.vehicle
         local mx,my=event.h/event.w*0.02,0.02
-        if v.ready and not v.gone and x1<=math.max(box.r,box.x+mx) and x2>=math.min(box.l,box.x-mx)
+        if (not locked or locked==v.side) and v.ready and not v.gone and x1<=math.max(box.r,box.x+mx) and x2>=math.min(box.l,box.x-mx)
             and y1<=math.max(box.b,box.y+my) and y2>=math.min(box.t,box.y-my) then
             v.selected=true
-            side=math.min(side or 2,v.side)
+            side=math.min(side or v.side,v.side)
         end
     end
+    local function within(x,y) return x and x>=x1 and x<=x2 and y>=y1 and y<=y2 end
     for _,icon in event.screen do
-        if icon.u>=x1 and icon.u<=x2 and icon.v>=y1 and icon.v<=y2 and alive(icon.unit) then
+        if (not locked or icon.unit.side==locked) and (within(icon.u,icon.v) or within(icon.baseX,icon.baseY)
+            or (icon.baseX and within((icon.baseX+icon.u)/2,(icon.baseY+icon.v)/2))) and alive(icon.unit) then
             icon.unit.selected=true
-            side=math.min(side or 2,icon.unit.side)
+            side=math.min(side or icon.unit.side,icon.unit.side)
         end
     end
     for _,v in r.vehicles do
@@ -81,7 +100,12 @@ function Battle.select(r,event)
             end
         end
     end
-    for _,u in r.units do if u.side~=side then u.selected=false end end
+    local groups={}
+    for _,u in r.units do
+        if u.side~=side then u.selected=false
+        elseif u.selected and u.team and not event.add then groups[u.team]=true end
+    end
+    for _,u in r.units do if u.team and groups[u.team] and alive(u) then u.selected=true end end
     return first
 end
 
@@ -93,13 +117,72 @@ function Battle.squad(r)
     return squad
 end
 
+-- Membership is editor metadata on owned unit records. It never changes
+-- Rockstar relationship groups. A new field starts without any memberships.
+function Battle.group(r,split,units)
+    if r.cleaning then return end
+    local squad=units or Battle.squad(r)
+    local first=squad[1]
+    if not first or (#squad<2 and not split) then R.note(r,"Select two or more soldiers") return end
+    local existing={}
+    for _,u in squad do
+        if u.side~=first.side or not alive(u) or not table.find(r.units,u) then R.note(r,"Selection changed") return end
+        if u.team then existing[u.team]=true end
+    end
+    if split then
+        for _,u in r.units do
+            if u.team and existing[u.team] then u.team=nil end
+        end
+        R.note(r,if next(existing) then "Squad disbanded" else "No squad selected")
+        return
+    end
+    r.teamSerial=(r.teamSerial or 0)+1
+    local team={isTeam=true,id=r.teamSerial,side=first.side}
+    for _,u in squad do u.team=team end
+    -- Regrouping a subset may leave a singleton in the old team.
+    for old in existing do
+        local remaining,count=nil,0
+        for _,u in r.units do if u.team==old and alive(u) then remaining=u count+=1 end end
+        if count==1 then remaining.team=nil end
+    end
+    R.note(r,string.format("Squad %02d formed - %d units",team.id,#squad))
+    return team
+end
+
+local formations={Block=true,Line=true,Column=true,Wedge=true}
+
+-- Validate the complete selection before changing preferences. An open menu
+-- may outlive a selection, a vehicle reservation or a unit's ownership.
+function Battle.configure(r,squad,formation,pace)
+    if r.cleaning or not squad or #squad==0 or (formation==nil and pace==nil) then return false end
+    if formation~=nil and not formations[formation] then return false end
+    if pace~=nil and pace~="Run" and pace~="Walk" then return false end
+    for _,u in squad do
+        if not table.find(r.units,u) or not u.selected or not alive(u) or u.ride
+            or not u.handle or not I.live(u) then return false end
+    end
+    for _,u in squad do
+        u.formation=formation or u.formation
+        u.pace=pace or u.pace
+    end
+    return true
+end
+
 local function begin(r)
-    if r.cleaning or R.busy(r) then R.note(r,"Wait for preparation") return false end
+    if r.cleaning then return false end
+    if r.fighting then return true end
+    if not r.automatic and R.busy(r) then R.note(r,"Wait for preparation") return false end
+    local totals,participants=Factions.totals(r),{}
+    if not Factions.hasEnemies(r,totals,participants) then
+        local missing=totals[3]+totals[4]==0 and (totals[1]==0 or totals[2]==0)
+        R.note(r,if missing then "Both sides required" else "No enemies")
+        return false
+    end
     for _,v in r.vehicles do
-        if next(v.seats) then R.note(r,"U - unload before combat") return false end
+        if not r.automatic and participants[v.side] and next(v.seats) then R.note(r,"U - unload before combat") return false end
     end
     for _,u in r.units do
-        if alive(u) and u.holstered then
+        if not r.automatic and participants[u.side] and alive(u) and u.holstered then
             if not I.live(u) or not I.arm(u) or not I.drawn(u) then
                 R.note(r,"Move #"..u.id.." to open ground")
                 return false
@@ -107,43 +190,94 @@ local function begin(r)
             u.holstered=nil
         end
     end
-    local blue,red=counts(r)
-    if blue==0 or red==0 then R.note(r,"Both sides required") return false end
-    if not r.fighting then
-        r.fighting=true
-        r.result=nil
-        I.relationships(r.groups,true)
-        R.note(r,string.format("Battle %dv%d",blue,red))
-    end
+    local sizes={}
+    for i,n in totals do if participants[i] then table.insert(sizes,tostring(n)) end end
+    r.fighting,r.contenders,r.result=true,participants,nil
+    I.relationships(r.groups,true,r)
+    R.note(r,"Battle "..table.concat(sizes,"v"))
     return true
 end
 
-local function halt(r,message)
-    if r.groups[2] then I.relationships(r.groups,false) end
-    r.fighting=false
-    for _,u in r.units do
-        if alive(u) and I.live(u) then I.hold(u) end
+local function result(r,totals)
+    local winner
+    for side,n in totals do
+        if n==0 then continue end
+        -- Pairwise alliances are not transitive. All survivors must agree.
+        for other=1,side-1 do
+            if totals[other]>0 and Factions.get(r,side,other)~=1 then return "Truce" end
+        end
+        winner=if winner then "Alliance wins" else Factions.names[side].." wins"
     end
-    R.note(r,message)
+    return winner or "Draw"
+end
+
+local function halt(r,message)
+    if next(r.groups) then I.relationships(r.groups,false,r) end
+    r.fighting=false
+    -- Staggered observation can see one casualty a tick before another.
+    -- Reuse the final ownership and death checks to count actual survivors.
+    local survivors={0,0,0,0}
+    for _,u in r.units do
+        if r.contenders[u.side] and alive(u) and I.live(u) then
+            survivors[u.side]+=1
+            if not u.ride and not u.move and not u.street then I.hold(u) end
+        end
+    end
+    if not message then r.result=result(r,survivors) end
+    r.contenders=nil
+    R.note(r,message or r.result)
 end
 
 function Battle.toggle(r)
-    if r.cleaning then return end
+    if r.cleaning or r.automatic then return end
     if r.fighting then halt(r,"Battle stopped") else begin(r) end
 end
 
 function Battle.target(r,squad,enemy)
-    if #squad==0 or not alive(enemy) or enemy.side==squad[1].side then return end
+    local first=squad[1]
+    if r.cleaning or not first or not table.find(r.units,first) or not table.find(r.units,enemy) then return end
+    if not alive(enemy) or first.side==enemy.side then R.note(r,"Choose a live enemy") return end
     if not I.live(enemy) then return end
     local n=0
     for _,u in squad do
-        if alive(u) and u.side~=enemy.side and I.live(u) then
+        if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy) and alive(u) and table.find(r.units,u) and I.live(u) then
             if n==0 and not begin(r) then return end
-            I.attack(u,enemy,r.now)
+            if u.target~=enemy or not u.manual then I.attack(u,enemy,r.now) end
+            u.manual=true
             n+=1
         end
     end
-    if n>0 then R.note(r,string.format("%d attack #%d",n,enemy.id)) end
+    if n>0 then R.note(r,string.format("%d attack #%d",n,enemy.id))
+    else R.note(r,"Choose a live enemy") end
+end
+
+local function footSettings(squad)
+    local formation,pace=squad[1].formation,squad[1].pace
+    for _,u in squad do
+        if u.formation~=formation then formation="Block" end
+        if u.pace~=pace then pace="Run" end
+    end
+    return formation or "Block",pace or "Run"
+end
+
+local function footOffset(formation,i,count,a,b)
+    if formation=="Block" then
+        -- Keep the original world-aligned grid and center each partial row.
+        local cols=math.ceil(math.sqrt(count))
+        local rows=math.ceil(count/cols)
+        local row=math.floor((i-1)/cols)
+        local width=math.min(cols,count-row*cols)
+        return ((i-1)%cols-(width-1)/2)*1.9,(row-(rows-1)/2)*1.9
+    end
+    local right,forward=i-(count+1)/2,0
+    if formation=="Column" then
+        right,forward=0,-right
+    elseif formation=="Wedge" then
+        -- The center soldier (a pair for even squads) leads the flanks.
+        local depth=math.floor((count-1)/2)
+        forward=depth/2-math.floor(math.abs(right))
+    end
+    return (a*right-b*forward)*1.9,(b*right+a*forward)*1.9
 end
 
 function Battle.point(r,origin,p)
@@ -175,27 +309,52 @@ function Battle.point(r,origin,p)
     squad=foot
     if #vans>0 then p={x=p.x+7*b,y=p.y-7*a,z=p.z} end
     local n=0
-    local cols=math.ceil(math.sqrt(#squad))
-    local rows=math.ceil(#squad/cols)
+    local formation,pace=footSettings(squad)
     local assigned={}
     for i,u in squad do
         if not alive(u) or not I.live(u) then continue end
-        local row=math.floor((i-1)/cols)
-        local width=math.min(cols,#squad-row*cols)
-        local q=I.destination(origin,{
-            x=p.x+((i-1)%cols-(width-1)/2)*1.9,
-            y=p.y+(row-(rows-1)/2)*1.9,z=p.z},false)
+        local dx,dy=footOffset(formation,i,#squad,a,b)
+        local slot={x=p.x+dx,y=p.y+dy,z=p.z}
+        if p.reform then
+            -- A squad on a slope can span several metres of elevation.
+            -- Re-sample each slot, then use the ordinary strict destination.
+            slot=I.ground(slot,math.min(3,0.9+math.sqrt(dx*dx+dy*dy)*0.42)) or slot
+        end
+        local q,reason=I.destination(origin,slot,false)
+        if not q and p.reform and i==1 then vise.log("[RTS Units] Formation slot "..tostring(reason)) end
         if not q then continue end
         for _,other in assigned do
             if I.distance2(q,other)<1 then q=nil break end
         end
         if q then
-            I.move(u,q,r.now)
+            local prior=u.move
+            if not prior or prior.entry or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
+                I.move(u,q,r.now,pace)
+            end
             table.insert(assigned,q)
             n+=1
         end
     end
-    R.note(r,string.format("Move %d/%d",n,#squad))
+    R.note(r,string.format(if p.reform then "Form up %d/%d" else "Move %d/%d",n,#squad))
+    return n
+end
+
+-- Reform around the displayed squad, without needing a waypoint. Preserve
+-- indoor and vehicle tasks, and never dispatch an order to an unselected ped.
+function Battle.reform(r,origin,squad,name,pace)
+    if #squad<2 or r.cleaning then return false end
+    local p={x=0,y=0,z=0,squad=squad,reform=true}
+    for _,u in squad do
+        if not alive(u) or u.ride or u.inside or (u.move and u.move.entry) or not u.selected then return false end
+        p.x+=u.pos.x p.y+=u.pos.y p.z+=u.pos.z
+    end
+    if not Battle.configure(r,squad,name,pace) then return false end
+    p.x,p.y,p.z=p.x/#squad,p.y/#squad,p.z/#squad
+    -- Cached entity origins can be above the navmesh at foot level.
+    local floor=I.ground(p,2.1)
+    if floor then p.z=floor.z end
+    local moved=Battle.point(r,origin,p) or 0
+    return moved>0
 end
 
 local function progress(r,u)
@@ -224,6 +383,46 @@ local function progress(r,u)
     end
 end
 
+-- Fatal injury alone is not a death certificate. A standing, armed ped
+-- can flag it after a hit. Keep a reversible casualty state until the
+-- game confirms death, disappearance or recovery on the same handle.
+local function unable(h)
+    local fatal=call("PED::IS_PED_FATALLY_INJURED","h->b",h)
+    local down=call("PED::IS_PED_INCAPACITATED","h->b",h)
+    local injured=call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)
+    if not (fatal or down or injured) then return end
+    if call("PED::IS_PED_SHOOTING","h->b",h) then return end
+    if not injured and call("PED::IS_PED_RAGDOLL","h->b",h)==false
+        and call("PED::IS_PED_ON_FOOT","h->b",h) and call("ENTITY::IS_ENTITY_UPRIGHT","h,f32->b",h,30) then return end
+    return if down then "down" elseif injured then "injury" else "fatal"
+end
+
+local function recheck(r,u)
+    u.revisit=r.now+0.85
+    local state=I.identity(u)
+    if state~="owned" then
+        if state=="gone" then u.incapacitated=nil end
+        return
+    end
+    local h=u.handle
+    u.hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
+    if u.hp<=0 or call("ENTITY::IS_ENTITY_DEAD","h->b",h) then
+        u.incapacitated=nil
+        vise.log("[RTS Units] Confirmed fallen #"..u.id)
+        return
+    end
+    local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
+    u.pos={x=x,y=y,z=z}
+    if unable(h) then u.recovering=nil return end
+    if not u.recovering then u.recovering=true u.revisit=r.now+0.24 return end
+    -- A casualty may stand up after the battle was declared over. Never
+    -- silently resume fighting. Make the survivor commandable again.
+    u.dead,u.incapacitated,u.recovering,u.outSince=nil,nil,nil,nil
+    u.move,u.target,u.nextRead=nil,nil,0
+    if not r.fighting then I.hold(u) r.result=nil end
+    R.note(r,"Recovered #"..u.id.." / side "..u.side)
+end
+
 local function observe(r,u)
     local h=u.handle
     local exists=call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
@@ -239,7 +438,7 @@ local function observe(r,u)
         vise.log(string.format("[RTS Units] Hit #%d HP %d -> %d",u.id,before,u.hp))
         u.damaged=true
     end
-    if u.hp<=0 or call("ENTITY::IS_ENTITY_DEAD","h->b",h) then
+    if call("ENTITY::IS_ENTITY_DEAD","h->b",h)==true then
         u.dead,u.selected=true,false
         R.note(r,"Fallen #"..u.id)
         return
@@ -248,21 +447,24 @@ local function observe(r,u)
     -- Use the game's state. Keep the handle for reset and never apply damage.
     if u.hp<u.maxHp and r.now>=(u.checkInjury or 0) then
         u.checkInjury=r.now+0.5
-        local fatal=call("PED::IS_PED_FATALLY_INJURED","h->b",h)
-        local down=call("PED::IS_PED_INCAPACITATED","h->b",h)
-        -- 1.0.2.1 can keep a wounded unit at 10 HP while the first two
-        -- predicates are false. The additional game state distinguishes it
-        -- from an armed, still active soldier with the same health.
-        local wounded=not fatal and not down and call("PED::_IS_INCAPACITATED","h->b",h)
-        if fatal or down or wounded then
-            u.outSince=u.outSince or r.now
-            if fatal or r.now-u.outSince>=0.8 then
-                u.dead,u.selected,u.incapacitated=true,false,true
-                R.note(r,"Incapacitated #"..u.id..(if wounded then " (injury)" else ""))
-                return
-            end
+        if r.automatic then
+            -- IS_PED_INCAPACITATED also fires for brief knockdowns above
+            -- 100 HP. Keep the unit on the field and targetable until the
+            -- engine confirms death. Suppress retasking only while dying.
+            u.outSince=if call("PED::_IS_PED_DYING","h->b",h) then u.outSince or r.now else nil
         else
-            u.outSince=nil
+            local reason=unable(h)
+            if reason then
+                u.outSince=u.outSince or r.now
+                if r.now-u.outSince>=0.8 then
+                    u.dead,u.selected,u.incapacitated=true,false,true
+                    u.revisit=r.now+0.5
+                    R.note(r,string.format("Incapacitated #%d (%s, %d HP)",u.id,reason,u.hp))
+                    return
+                end
+            else
+                u.outSince=nil
+            end
         end
     end
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
@@ -276,21 +478,33 @@ local function observe(r,u)
         assert(state=="owned","Unit identity changed #"..u.id.." "..tostring(why or state))
         u.audit=r.now+1
     end
-    if u.target and alive(u.target) then
-        if not u.shot and r.now>=(u.sampleShot or 0) then
-            u.sampleShot=r.now+0.34
+    if r.automatic and u.holstered and not u.ride and not u.equipping and not u.move and r.now>=(u.drawCheck or 0) then
+        u.drawCheck=r.now+2
+        if I.live(u) and I.arm(u) and I.drawn(u) then u.holstered=nil end
+    end
+    local targeting=(r.fighting or u.responder or (u.target and u.target.responder))
+        and not u.equipping and enemyOf(r,u,u.target)
+    if targeting or u.street then
+        if (not u.shot or (u.rampage and not u.reported)) and r.now>=(u.sampleShot or 0) then
+            u.sampleShot=r.now+(if u.rampage then 0.1 else 0.34)
             if call("PED::IS_PED_SHOOTING","h->b",h) then
                 u.shot=true
+                if u.rampage and r.rampage then
+                    u.reported=true
+                    r.rampage.shotAt=r.rampage.shotAt or r.now
+                end
                 vise.log("[RTS Units] Firing #"..u.id.." side "..u.side)
             end
         end
     end
-    if u.target and alive(u.target) and r.now>=u.checkCombat then
+    if targeting and r.now>=u.checkCombat then
         u.checkCombat=r.now+3
-        if call("PED::IS_PED_IN_COMBAT","h,h->b",h,u.target.handle)==false then
+        if call("PED::IS_PED_IN_COMBAT","h,h->b",h,u.target.handle)==false and not u.outSince then
             if I.live(u) and I.live(u.target) then
                 u.retries=(u.retries or 0)+1
+                -- Avoid continually restarting a native cover or aiming task.
                 I.attack(u,u.target,r.now)
+                u.checkCombat=r.now+math.min(10,3+u.retries*1.25)
                 if u.retries==1 or u.retries==3 then
                     vise.log(string.format("[RTS Units] Combat retry #%d (%d HP) -> #%d (%d HP) flee=%s gun=%s",
                         u.id,u.hp,u.target.id,u.target.hp,tostring(call("PED::IS_PED_FLEEING","h->b",h)),tostring(I.drawn(u))))
@@ -302,25 +516,34 @@ local function observe(r,u)
 end
 
 local function auto(r)
-    local blue,red=counts(r)
-    if blue==0 or red==0 then
-        r.result=if blue==red then "Draw" elseif blue>0 then "Blue wins" else "Red wins"
-        halt(r,r.result)
+    local totals=Factions.totals(r)
+    if not Factions.hasEnemies(r,totals,r.contenders) then
+        if r.automatic then
+            for _,u in r.units do
+                if u.incapacitated and r.contenders[u.side] then return end
+            end
+        end
+        halt(r)
         return
     end
     -- Issue once per acquisition. Rockstar owns pathing, aim, cover and fire.
     local dispatch=if #r.units<=10 then 10 else 6
-    local checked={}
+    local checked,pressure={},{}
+    for _,u in r.units do
+        if alive(u) and u.target and alive(u.target) then pressure[u.target]=(pressure[u.target] or 0)+1 end
+    end
     local function valid(u)
         if checked[u]==nil then checked[u]=I.live(u) end
         return checked[u]
     end
     for _,u in r.units do
-        if not alive(u) or u.move or (u.target and alive(u.target)) then continue end
+        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.equipping or u.holstered or u.move or u.street or enemyOf(r,u,u.target) then continue end
         local target,distance=nil,math.huge
         for _,v in r.units do
-            if alive(v) and v.side~=u.side then
-                local d=I.distance2(u.pos,v.pos)
+            if enemyOf(r,u,v) then
+                -- Prefer a nearby threat with fewer attackers. A short range
+                -- advantage still outweighs assigning another shooter.
+                local d=math.sqrt(I.distance2(u.pos,v.pos))+(pressure[v] or 0)*4.5
                 if d<distance and valid(v) then target,distance=v,d end
             end
         end
@@ -328,7 +551,8 @@ local function auto(r)
             if u.target and u.target~=target then
                 vise.log("[RTS Units] Retarget #"..u.id.." -> #"..target.id)
             end
-            u.retries=0
+            u.retries,u.manual=0,nil
+            pressure[target]=(pressure[target] or 0)+1
             I.attack(u,target,r.now)
             dispatch-=1
             if dispatch==0 then break end
@@ -336,7 +560,7 @@ local function auto(r)
     end
 end
 
-function Battle.tick(r,project,moved)
+function Battle.tick(r,project,moved,bodies)
     if r.cleaning then return end
     -- Stagger reads over several ticks. Refresh projection immediately on pan.
     local n=#r.units
@@ -345,24 +569,63 @@ function Battle.tick(r,project,moved)
     for i=1,n do
         local index=(start+i-1)%n+1
         local u=r.units[index]
-        if not u.ready or u.dead then continue end
-        local refresh=not u.pos or (budget>0 and r.now>=u.nextRead)
-        if refresh then
+        if not u.ready or (u.dead and not u.incapacitated) then continue end
+        local refresh=false
+        if u.incapacitated then
+            if budget>0 and r.now>=u.revisit then
+                recheck(r,u)
+                r.cursor=index
+                budget-=1
+                refresh=true
+            end
+        elseif not u.pos or (budget>0 and r.now>=u.nextRead) then
+            refresh=true
             observe(r,u)
             if r.cleaning then return end
             u.nextRead=r.now+0.1
             r.cursor=index
             budget-=1
         end
-        if project and alive(u) and (moved or refresh) then
-            local ok,x,y=pcall(project,u.pos)
+        if project and (alive(u) or u.incapacitated) and (moved or refresh) then
+            u.baseX,u.baseY=nil,nil
+            -- Projectors add 0.8 m to the actor origin. Offset twice that
+            -- amount to put the badge at the boots. Keep a second endpoint
+            -- for clicking the body at close range and shallow angles.
+            local ok,x,y=pcall(project,{x=u.pos.x,y=u.pos.y,z=u.pos.z-1.65})
             if ok and x and x>=0 and x<=1 and y>=0 and y<=1 then
                 u.x,u.y=x,y
+                if bodies and not u.ride then
+                    local valid,fx,fy=pcall(project,u.pos)
+                    if valid and fx and fy and math.abs(fx-x)<0.5 and math.abs(fy-y)<0.8 then u.baseX,u.baseY=fx,fy end
+                end
             else
                 u.x,u.y=nil,nil
             end
         end
     end
+    if r.automatic then
+        if r.policyChanged then
+            r.policyChanged=nil
+            if r.fighting then
+                I.relationships(r.groups,true,r)
+                for _,u in r.units do
+                    if u.target and not u.ride and alive(u) and not enemyOf(r,u,u.target) and I.live(u) then I.hold(u) end
+                end
+            end
+        end
+        -- Let matched presets finish placing both lines before opening fire.
+        -- Live reinforcements join without disturbing existing engagements.
+        if not r.fighting and not r.staging and Factions.hasEnemies(r) then begin(r) end
+    end
+    for _,u in r.responders or {} do
+        if not u.ready or u.dead then continue end
+        local due=not u.pos or r.now>=u.nextRead
+        if due then observe(r,u) u.nextRead=r.now+0.17 end
+        if project and alive(u) and (due or moved) then
+            u.x,u.y=project({x=u.pos.x,y=u.pos.y,z=u.pos.z-1.65})
+        end
+    end
+    if r.rampage or (r.responders and #r.responders>0) then Response.tick(r) end
     if r.fighting then auto(r) end
 end
 
@@ -383,25 +646,81 @@ function Battle.center(r)
 end
 
 function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
-    local blue,red,selected=counts(r)
-    local label=if mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
+    local totals=Factions.totals(r)
+    local blue,red,selected=totals[1],totals[2],0
+    for _,u in r.units do if u.selected and alive(u) then selected+=1 end end
+    local label=if mode==5 then "Green" elseif mode==6 then "Violet"
+        elseif mode==1 then "Blue" elseif mode==2 then "Red" else "Select"
+    local extra=if totals[3]+totals[4]>0 then string.format("   Green %d   Violet %d",totals[3],totals[4]) else ""
     row(8,"1 Blue  2 Red  3 Select   4 3v3  5 5v5  6 10v10",true)
-    row(9,string.format("%s   Blue %d   Red %d   Selected %d",label,blue,red,selected))
-    row(10,(if r.fighting then "LIVE" else "Setup").."  Space battle  BS reset  "..r.status,true)
+    row(9,string.format("%s   Blue %d   Red %d%s   Selected %d",label,blue,red,extra,selected))
+    row(10,(if r.fighting then "LIVE" else "Setup")..(if r.automatic then "  Auto  BS reset  " else "  Space battle  BS reset  ")..r.status,true)
     local screen={}
-    if clean or r.cleaning then return screen,blue,red,selected end
+    if clean or r.cleaning then return screen,blue,red,selected,totals end
     local budget=if ui.budget then ui.budget() else math.huge
-    local population=blue+red
+    local population=blue+red+totals[3]+totals[4]
     local detail=population<=math.floor(budget/3)
+    -- Count all surviving squad members but place a single marker at the
+    -- centroid of visible boots. Preserve each presented body hit for
+    -- Shift-clicks, box selection and right-click attacks.
+    local teams={}
+    if not diagnostics then
+        for _,u in r.units do
+            if not u.team or not alive(u) then continue end
+            local g=teams[u.team]
+            if not g then
+                g={visible=0,x=0,y=0,n=0,hp=0,max=0}
+                teams[u.team]=g
+            end
+            g.n+=1
+            g.hp+=u.hp or 0
+            g.max+=u.maxHp or 0
+            if u.selected then g.selected=true end
+            if u.x and (not u.ride or u.ride.phase=="boarding") then
+                g.x+=u.x g.y+=u.y g.visible+=1
+            end
+        end
+    end
+    local drawn=0
     for _,u in r.units do
         if not alive(u) or not u.x or (u.ride and u.ride.phase~="boarding") then continue end
-        table.insert(screen,{u=u.x,v=u.y,unit=u})
+        local team=teams[u.team]
+        if budget<=0 and not (team and team.drawn) then continue end
+        table.insert(screen,{u=u.x,v=u.y,unit=u,baseX=u.baseX,baseY=u.baseY})
+        if team and team.drawn then continue end
+        drawn+=1
         local x,y=u.x*w,u.y*h
         local red,green,blue=1,0.26,0.2
-        if u.side==1 then red,green,blue=0.15,0.6,1 end
+        if u.side==1 then red,green,blue=0.15,0.6,1
+        elseif u.side==3 then red,green,blue=0.36,0.86,0.33
+        elseif u.side==4 then red,green,blue=0.72,0.46,1 end
         local health=math.clamp(u.hp/math.max(1,u.maxHp),0,1)
-        if budget<=0 then continue end
-        if diagnostics and (not ui.budget or population<=15) then
+        if team then
+            team.drawn=true
+            local cx,cy=team.x/team.visible,team.y/team.visible
+            table.insert(screen,{u=cx,v=cy,unit=u,squad=true})
+            local k=h/1080
+            local size=if detail then 46 else 36
+            x,y=cx*w,cy*h
+            local key=(if team.selected then "pickedsquad" else "squad")..u.side
+            if not ui.badge or not ui.badge(key,x,y,size*k) then
+                ui.draw_rect(x-19*k,y-14*k,38*k,28*k,red,green,blue,1)
+                if team.selected then ui.draw_rect_outline(x-20*k,y-15*k,40*k,30*k,1,0.8,0.2,1,0,2*k) end
+            end
+            if budget>=2 then
+                local caption=string.format("%02d",team.n)
+                if not ui.draw_text_px or ui.draw_text_px(x,y-size*k*0.23,caption,size*k*0.37,1,1,1,1,2,1)==false then
+                    ui.draw_text(x-8*k,y-9*k,caption,1,1,1,1)
+                end
+            end
+            budget-=2
+            if detail and budget>=2 then
+                local hp=math.clamp(team.hp/math.max(1,team.max),0,1)
+                ui.draw_rect(x-21*k,y+22*k,42*k,6*k,0.02,0.03,0.05,0.94)
+                ui.draw_rect(x-20*k,y+23*k,40*k*hp,4*k,red,green,blue,1)
+                budget-=2
+            end
+        elseif diagnostics and (not ui.budget or population<=15) then
             ui.draw_rect(x-5,y-5,10,10,red,green,blue,1,5)
             ui.draw_rect(x-15,y-18,30,6,0.04,0.04,0.04,1)
             ui.draw_rect(x-14,y-17,28*health,4,red,green,blue,1)
@@ -415,14 +734,31 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
                 if u.selected and not ui.budget then ui.draw_rect_outline(x-14*k,y-14*k,28*k,28*k,0.56,1,0.75,1,14,3*k) end
             end
             budget-=1
-            if detail or (health<0.9 and budget>population-#screen+1) then
-                ui.draw_rect(x-20*k,y-24*k,40*k,7*k,0.02,0.03,0.05,0.92)
-                ui.draw_rect(x-18*k,y-22*k,36*k*health,3*k,red,green,blue,1)
+            if detail or (health<0.9 and budget>population-drawn+1) then
+                ui.draw_rect(x-20*k,y+16*k,40*k,7*k,0.02,0.03,0.05,0.92)
+                ui.draw_rect(x-18*k,y+18*k,36*k*health,3*k,red,green,blue,1)
                 budget-=2
             end
         end
     end
-    return screen,blue,red,selected
+    if not diagnostics and budget>0 then
+        local wounded={}
+        for _,u in r.units do
+            if not u.incapacitated or not u.x or u.gone then continue end
+            if u.team then
+                if teams[u.team] or wounded[u.team] then continue end
+                wounded[u.team]=true
+            end
+            if budget<=0 then break end
+            local x,y,k=u.x*w,u.y*h,h/1080
+            if not ui.badge or not ui.badge("down"..u.side,x,y,25*k) then
+                ui.draw_rect(x-8*k,y-2*k,16*k,4*k,1,0.77,0.22,1)
+                ui.draw_rect(x-2*k,y-8*k,4*k,16*k,1,0.77,0.22,1)
+            end
+            budget-=1
+        end
+    end
+    return screen,blue,red,selected,totals
 end
 
 return Battle

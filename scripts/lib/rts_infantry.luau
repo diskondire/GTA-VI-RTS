@@ -1,4 +1,5 @@
 -- Build 1.0.2.1. Only the owner of a tracked result may pass a unit here.
+local Factions=require("rts_factions")
 local Infantry = {}
 local call = vise.native.call
 local pistol = 0x5875B5DC -- K17
@@ -6,29 +7,65 @@ Infantry.models = {
     "0x0CF7D6E42B585A9F", -- vise-validate: model-hash (g_m_m_penthouse_security_00)
     "0xAFC1AF61FA615800", -- vise-validate: model-hash (g_m_m_penthouse_security_01)
 }
-local names = {"VI_RTS_E03_BLUE", "VI_RTS_E03_RED"}
+-- Default appearances from the installed VISE ped catalogue. Only use
+-- these models through the tracked creator. Never adopt a local street ped.
+Infantry.roles={
+    {name="Security",models=Infantry.models},
+    {name="Police",models={
+        "0x0BAF7D0D002F6FFE", -- vise-validate: model-hash (s_m_x_vb_policeambient_00)
+        "0x104FC936332E200B", -- vise-validate: model-hash (s_f_x_vb_policeambient_00)
+    }},
+    {name="SWAT",models={
+        "0xE30935864A8FDB5A", -- vise-validate: model-hash (s_m_x_aa_armoredswat_00)
+        "0xF3DE794C9BFD8990", -- vise-validate: model-hash (s_m_x_aa_lightarmoredswat_00)
+    }},
+    {name="Mafia",models={
+        "0x60EF4825CE79BDFE", -- vise-validate: model-hash (g_m_m_italian_mafia_00)
+        "0xB8728E14ED8561C8", -- vise-validate: model-hash (g_m_m_italian_mafia_01)
+        "0x89EA2441B3E2733E", -- vise-validate: model-hash (g_m_m_italian_mafia_02)
+    }},
+    {name="Dealer",models={
+        "0x2E70E9F62DCE6D6F", -- vise-validate: model-hash (com_dlr_miss_dealer_m_00)
+    }},
+    {name="Cartel",models={
+        "0x052C28DD4E645BE0", -- vise-validate: model-hash (g_m_m_coa_cartel_00)
+    }},
+}
+local names = {"VI_RTS_E03_BLUE","VI_RTS_E03_RED","VI_RTS_E03_GREEN","VI_RTS_E03_VIOLET"}
 
-function Infantry.relationships(groups, active)
-    local relation = if active then 5 else 3 -- hate / ignore
-    for side=1,2 do
-        call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS", "i32,u32,u32->",
-            relation, groups[side], groups[3-side])
+function Infantry.relationships(groups,active,r)
+    for a,key in groups do
+        for b,other in groups do
+            if a~=b then
+                local relation=if a==9 or b==9 then (if r and not r.cleaning then Factions.level(r,a,b) else 3)
+                    elseif active then Factions.level(r or {},a,b)
+                    elseif Factions.side(a)==Factions.side(b) then 1 else 3
+                call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",relation,key,other)
+            end
+        end
     end
 end
 
-function Infantry.register(groups)
-    for side,name in names do
-        local key = vise.joaat(name)
-        assert(call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) == false, "Group already in use")
-        local out = buffer.create(8)
-        assert(call("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",key,out), "Group refused")
-        -- 1.0.2.1 can still return false from _IS_RELATIONSHIP_GROUP_ADDED
-        -- on later ticks. Require the echoed key and verify each ped below.
-        assert(buffer.readu32(out,0) == key,"Group registration mismatch")
-        groups[side] = key
+function Infantry.register(groups,count,extra,r)
+    local pending={}
+    for side=extra or 1,extra or count or 2 do
+        if groups[side] then continue end
+        local name=if side==9 then "VI_RTS_E03_RESPONSE" elseif side>=10 then names[side-9].."_STREET"
+            elseif side>4 then names[side-4].."_FREE" else names[side]
+        local key=vise.joaat(name)
+        assert(call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key)==false,"Group already in use")
+        pending[side]=key
+    end
+    for side,key in pending do
+        local out=buffer.create(8)
+        assert(call("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",key,out),"Group refused")
+        -- On this build the registration query can still read false. Require
+        -- the echoed key and verify every ped's group after assignment.
+        assert(buffer.readu32(out,0)==key,"Group registration mismatch")
+        groups[side]=key
         call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",1,key,key)
     end
-    Infantry.relationships(groups,false)
+    Infantry.relationships(groups,r and r.fighting,r)
 end
 
 function Infantry.unregister(groups)
@@ -56,14 +93,14 @@ end
 
 -- A safe-coordinate search can jump to a distant footpath. Validate the
 -- original ground independently rather than moving a click to that footpath.
-local function ground(p)
+local function ground(p,tolerance)
     local b,n=buffer.create(16),buffer.create(16)
     buffer.fill(b,0,255)
     if not call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",p.x,p.y,p.z+2.5,b,n) then
         return nil,"Ground not loaded"
     end
     local z=buffer.readf32(b,0)
-    if not (math.abs(z-p.z)<=0.8) then return nil,"Ground height mismatch" end
+    if not (math.abs(z-p.z)<=(tolerance or 0.8)) then return nil,"Ground height mismatch" end
     local nz=buffer.readf32(n,8)
     if not (nz>=0.71 and nz<=1.01) then return nil,"Steep or unknown ground" end
     for _,ref in {z+3,math.max(z,0)+40} do
@@ -150,12 +187,48 @@ function Infantry.live(u)
     return Infantry.identity(u) == "owned" and call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle) == false
 end
 
+-- Change only the chosen owned infantry. Never rewrite the relationship
+-- matrix of the whole faction for one soldier's rules of engagement.
+function Infantry.firePolicy(r,squad,enabled,rampage)
+    if r.cleaning or Factions.locked(r) or r.equip or not squad[1] then return false end
+    local side=squad[1].side
+    for _,u in squad do
+        if not table.find(r.units,u) or u.side~=side or u.dead or u.ride or not u.ready or not Infantry.live(u) then return false end
+    end
+    if rampage then enabled=true end
+    local index=if rampage then side+9 elseif enabled then side+4 else side
+    if not r.groups[index] then
+        if not pcall(Infantry.register,r.groups,nil,index,r) then return false end
+    end
+    local group=r.groups[index]
+    for _,u in squad do
+        if u.group~=group then
+            if not Infantry.live(u) then return false end
+            call("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",u.handle,group)
+            if call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",u.handle)~=group then return false end
+            u.group,u.freeFire=group,enabled
+            call("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",u.handle,group)
+        end
+    end
+    for _,u in squad do
+        if u.street and not rampage and Infantry.live(u) then Infantry.hold(u) end
+        u.rampage,u.streetCheck=if rampage then true else nil,nil
+        if not rampage then u.reported=nil end
+    end
+    if rampage then
+        r.rampage=r.rampage or {cursor=0,next=0}
+        r.result=nil
+    end
+    r.policyChanged=true
+    return true
+end
+
 function Infantry.hold(u)
     call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",u.handle,true)
     call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,false)
     call("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",u.handle,false,false)
     call("TASK::TASK_STAND_STILL","h,i32->",u.handle,-1)
-    u.move,u.target = nil,nil
+    u.move,u.target,u.street,u.manual=nil,nil,nil,nil
 end
 
 function Infantry.remove(u)
@@ -163,7 +236,7 @@ function Infantry.remove(u)
     local state = claim(u)
     if state == "gone" then return true end
     if state ~= "owned" then return false end
-    if (u.target or u.move) and not u.dead then
+    if (u.target or u.move or u.street) and not u.dead then
         -- Share the ownership check. A task failure must not prevent deletion.
         pcall(function()
             if call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle)==false then Infantry.hold(u) end
@@ -185,9 +258,26 @@ function Infantry.prepare(u,group,point)
     call("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",h,group)
     assert(call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)==group,"Group assignment failed")
     u.group=group
+    u.formation,u.pace="Block","Run"
     assert(call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false),"Grounding failed")
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert((x-point.x)^2+(y-point.y)^2<=2^2 and math.abs(z-point.z)<=1.8,"Spawn drift")
+    -- Lethal infantry combat. Let Rockstar resolve the weapon hit and the
+    -- death state. No scripted damage or changes to unrelated bystanders.
+    call("PED::SET_PED_CAN_BE_INCAPACITATED","h,b->",h,false)
+    call("PED::SET_PED_DIES_WHEN_INJURED","h,b->",h,true)
+    call("PED::SET_PED_CAN_BE_TARGETED_WHEN_INJURED","h,b->",h,true)
+    call("PED::_SET_PED_BLEEDOUT_TIME","h,f32->",h,2.5)
+    -- Bias native AI toward defensive movement and ranged engagement.
+    -- A readback verifies the assigned values, not how much cover exists.
+    local movement=if u.responder then 2 else 1
+    call("PED::SET_PED_COMBAT_MOVEMENT","h,i32->",h,movement)
+    call("PED::SET_PED_COMBAT_RANGE","h,i32->",h,2)
+    local motion=call("PED::GET_PED_COMBAT_MOVEMENT","h->i32",h)
+    local reach=call("PED::GET_PED_COMBAT_RANGE","h->i32",h)
+    if u.id==1 or u.responder or motion~=movement or reach~=2 then
+        vise.log(string.format("[RTS AI] #%d movement %s range %s",u.id,tostring(motion),tostring(reach)))
+    end
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,115,false)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,7,true)
     call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,50,false)
@@ -200,50 +290,56 @@ function Infantry.prepare(u,group,point)
 end
 
 function Infantry.arm(u)
-    local h = u.handle
-    if not call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",h,pistol,0,false) then return false end
+    local h,weapon = u.handle,u.weapon or pistol
+    if not call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",h,weapon,0,false) then return false end
     assert(Infantry.live(u),"Ownership lost during equipment")
-    call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,pistol,true,0,false,false,4)
-    local ammo = call("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",h,pistol)
-    if ammo == 0 then ammo = call("WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON","u32->u32",pistol) end
-    assert(ammo and ammo~=0,"Missing K17 ammo type")
+    call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,weapon,true,0,false,false,4)
+    local ammo = call("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",h,weapon)
+    if ammo == 0 then ammo = call("WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON","u32->u32",weapon) end
+    assert(ammo and ammo~=0,"Missing ammo type")
     call("WEAPON::SET_PED_AMMO_BY_TYPE","h,u32,i32,u32->",h,ammo,120,0xE5191663)
-    u.ammo=ammo
+    u.ammo,u.gun,u.weapon=ammo,u.gun or 1,weapon
     return true
 end
 
-function Infantry.move(u,p,now)
+function Infantry.move(u,p,now,pace)
     u.inside=nil
+    local walking=(pace or u.pace)=="Walk"
     -- Inline 0x80-byte task struct. A positive engine timeout can warp a ped.
     local b=buffer.create(0x80)
     buffer.writef32(b,0x08,p.x)
     buffer.writef32(b,0x0C,p.y)
     buffer.writef32(b,0x10,p.z)
-    buffer.writef32(b,0x18,2)
+    buffer.writef32(b,0x18,if walking then 1 else 2)
     buffer.writei32(b,0x20,-1)
     buffer.writef32(b,0x24,0.65)
     buffer.writef32(b,0x2C,40000)
     buffer.writef32(b,0x58,40000)
     call("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",u.handle,b)
-    u.target=nil
+    u.target,u.street,u.manual=nil,nil,nil
     u.move={point=p,anchor=u.pos,start=now,changed=now,
-        limit=math.max(35,12+math.sqrt(Infantry.distance2(p,u.pos)))}
+        limit=math.max(35,12+math.sqrt(Infantry.distance2(p,u.pos))*(if walking then 1.5 else 1))}
 end
 
 -- Inventory ownership and a full magazine do not mean the area permits guns.
 function Infantry.drawn(u)
     local gun=buffer.create(8)
     return call("WEAPON::GET_CURRENT_PED_WEAPON","h,buf,i32,b->b",u.handle,gun,0,false)
-        and buffer.readu32(gun,0)==pistol
+        and buffer.readu32(gun,0)==(u.weapon or pistol)
 end
 
-function Infantry.attack(u,enemy,now)
+function Infantry.engage(u,handle)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,7,true)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,8,false)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",u.handle,43,true)
-    call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,enemy.handle,0,0,12000,0)
+    call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,handle,0,0,12000,0)
     call("PED::SET_PED_KEEP_TASK","h,b->",u.handle,true)
-    u.move,u.target=nil,enemy
+    u.move,u.target,u.street=nil,nil,nil
+end
+
+function Infantry.attack(u,enemy,now)
+    Infantry.engage(u,enemy.handle)
+    u.target=enemy
     u.checkCombat=now+3
 end
 

@@ -1,0 +1,370 @@
+-- Drive the actual presented hit map rather than a second set of layout
+-- coordinates. One test-only observer reads the same state passed to draw.
+do
+    keys[0x42]=nil
+    local Hud=modules.rts_hud
+    local draw=Hud.draw
+    local session,r,t
+    Hud.draw=function(ui,s,field,terrain,...)
+        session,r,t=s,field,terrain
+        draw(ui,s,field,terrain,...)
+    end
+    local function frames(n)
+        for _=1,n do frame(0.1) end
+    end
+    local function has(label) return table.find(rows,label)~=nil end
+    local function region(id,last)
+        local match
+        for _,a in session.regions do
+            if a[5]==id then
+                match=a
+                if not last then break end
+            end
+        end
+        return assert(match,"missing control "..tostring(id).." / "..table.concat(rows," | "))
+    end
+    local function move(u,v)
+        motion({dx=(u-session.u)*session.aspect*1080,dy=(v-session.v)*1080})
+        frame()
+        assert(math.abs(session.displayU-u)<0.0001 and math.abs(session.displayV-v)<0.0001)
+    end
+    local function at(id,last)
+        local a=region(id,last)
+        move((a[1]+a[3])*0.5,(a[2]+a[4])*0.5)
+        assert(Hud.hit(session,session.displayU,session.displayV)==id,"blocked "..tostring(id))
+    end
+    local function use(id,last) at(id,last) tap(1) end
+    local function click(u,v,right) move(u,v) tap(if right then 2 else 1) end
+    local function reset()
+        tap(8) frames(12)
+        assert(not next(fake.actors) and not next(fake.requests) and not r.cleaning,r.status)
+    end
+    local function both(key)
+        keys[16]=true tap(key) keys[16]=nil frame()
+    end
+    local function noClock()
+        for _,label in rows do assert(not label:find("%d%d:%d%d"),"unexpected clock") end
+    end
+
+    for _,engine in {false,true} do
+        overlay=engine
+        for _,size in {{1280,720},{1920,1080},{2560,1440},{3440,1440}} do
+            w,h=size[1],size[2]
+            tap(F2) frames(2)
+            assert(has("MENU") and has("MAP   M") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
+            use("menu") assert(session.minimal and not has("EXIT RTS")) use("menu") assert(has("EXIT RTS"))
+            local bounds=session.drawnDrawer
+            assert(bounds[3]-bounds[1]>=0.18 and bounds[3]-bounds[1]<=0.22)
+            assert(not Hud.hit(session,0.5,0.5))
+            for _,a in session.regions do
+                assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
+            end
+            noClock()
+            tap(M) assert(session.map and has("TACTICAL MAP"))
+            assert(overlay or has("survey"))
+            for _,a in session.regions do assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1) end
+            tap(27) assert(not session.map and not session.spawn)
+            use("units") assert(not session.drawnDrawer and not has("Search units"))
+            use("units") assert(session.drawnDrawer)
+            use("side2") use("pick4") assert(not session.spawn)
+            use("deploy") assert(session.spawn==4 and has("FINISH PLACING"))
+            use(3,true) assert(not session.spawn)
+            use(16) assert(has("CONTROLS")) tap(0x48)
+            tap(END) stopped()
+        end
+    end
+    print("PASS real editor layout, modes and help on both backends at 720p, 1080p, 1440p and ultrawide")
+    overlay=false w,h=1920,1080
+    tap(F2) frames(2)
+    local c=session.catalog
+    use("fold1") assert(not has("person") or c.fold[1])
+    use("fold1") at("pick1")
+    local old=camera.z
+    motion({dx=0,dy=0,wheel=-120}) frames(4)
+    assert(c.offset>0 and camera.z==old)
+    motion({dx=0,dy=0,wheel=360}) frames(4) assert(c.offset==0 and camera.z==old)
+    move(0.5,0.5) motion({dx=0,dy=0,wheel=120}) frames(5)
+    assert(camera.z<old) tap(HOME)
+    local X,Y=camera.x,camera.y
+    use("search")
+    tap(0x57) tap(0x55) tap(0x20) tap(0x32) tap(8)
+    assert(c.query=="WU " and session.typing and not session.spawn and camera.x==X and camera.y==Y)
+    assert(has("No matching units") and not r.fighting and not r.cleaning)
+    tap(8) tap(8) tap(8) tap(0x4B) tap(0x31) tap(0x37)
+    assert(c.query=="K17" and not has("Groups") and not session.layout)
+    keys[0x31]=true frame() tap(13) frames(2)
+    assert(not session.spawn and not session.typing)
+    keys[0x31]=nil frame() use("clearSearch")
+    assert(c.query=="")
+    use("search") click(0.45,0.43) assert(not session.typing and not t.point and not next(fake.actors))
+    print("PASS search, held-key release, category filtering, panel-only scrolling and world zoom")
+
+    -- UI-originated drags (including blocking area zero) must stay captured.
+    local start=fake.issued
+    local d=session.drawnDrawer
+    local edge=d[1]+0.002
+    assert(Hud.hit(session,edge,0.6)==0)
+    tap(0x31)
+    move(edge,0.6) keys[1]=true frame() move(0.36,0.45) keys[1]=false frames(8)
+    assert(not t.point and fake.issued==start and session.spawn==1 and not session.dragU)
+    at("side2") keys[1]=true frame() move(0.41,0.42) keys[1]=false frames(5)
+    assert(c.side==1 and not t.point)
+    click(0.49,0.38,true) frames(5)
+    assert(not session.spawn and not t.point and not t.probe and fake.issued==start)
+    use("side2") use("pick1") use("deploy") tap(27)
+    assert(not session.spawn and not t.point)
+    use("deploy") use("units")
+    assert(not session.drawer and not session.spawn and fake.issued==start)
+    use("units") use("deploy")
+    world.delay=6 click(0.36,0.42) assert(t.probe)
+    tap(27) frames(10) world.delay=0
+    assert(not t.probe and not session.spawn and not t.point and fake.issued==start)
+    tap(0x31) move(0.39,0.43) keys[1]=true frame() tap(0x33)
+    keys[1]=false frames(6) assert(fake.issued==start)
+    print("PASS modal clicks, zero blockers, captured drags, Esc/RMB cancel, stale release and discarded terrain work")
+
+    fake.loaded=true fake.ground=5
+    tap(0x31) use("map") assert(not session.spawn and session.map)
+    local oldX,oldY,oldZ=camera.x,camera.y,camera.z
+    at("mapJump")
+    motion({dx=0,dy=0,wheel=240}) frames(2)
+    assert(session.map.z>2 and camera.z==oldZ)
+    local l=session.map.x
+    keys[1]=true frame() move(0.55,0.54) keys[1]=nil frame()
+    assert(session.map.x~=l and not fake.focus)
+    keys[0x57]=true tap(0x31) tap(0x35) tap(8) frames(5)
+    assert(session.map and not session.spawn and not session.layout and not r.cleaning)
+    assert(camera.x==oldX and camera.y==oldY and camera.z==oldZ)
+    tap(2) frames(2) keys[0x57]=nil frame()
+    assert(not session.map and not fake.focus and camera.y==oldY)
+    tap(M) use("mapJump") frames(10)
+    assert(not session.map and fake.focus and math.abs(fake.focus.x+2722)<0.5 and math.abs(fake.focus.y-1084)<0.5)
+    tap(HOME) frames(2) tap(M) use("region9") frames(10)
+    assert(fake.focus and math.abs(fake.focus.x+5280.29)<0.5 and session.scout)
+    tap(HOME) frames(2) assert(not fake.focus)
+    print("PASS tactical map projection, travel, zoom, pan, cancel and held-key capture")
+    use("sites") assert(has("NORTH FIELD"))
+    use(26) frames(10)
+    assert(fake.focus and fake.focus.y>4600 and session.scout)
+    use(29) assert(session.pin)
+    use(20) frames(3) assert(not session.scout and math.abs(camera.x+5584.05)<0.1)
+    tap(HOME) frames(2) assert(not fake.focus and camera.x==10)
+    use(30) frames(8) assert(fake.focus and fake.focus.y>4600)
+    tap(HOME) frames(2)
+    fake.loaded=nil fake.ground=nil
+    assert(not next(fake.actors) and not fake.focus)
+    use("closeMenu")
+    print("PASS location buttons, pin, return and restoration of streaming focus")
+    use("pick3") assert(session.spawn==1 and session.placeIndex==3)
+    move(0.38,0.41) frames(3)
+    assert(session.preview and #session.preview==5 and not t.probe and #r.units==0)
+    click(0.38,0.41) frames(95)
+    assert(#r.units==5 and not session.layout and not session.spawn,r.status)
+    local team=assert(r.units[1].team)
+    for _,u in r.units do assert(u.side==1 and u.ready and u.selected and u.team==team) end
+    local member=r.units[1]
+    local groupCount=0
+    for _,label in rows do if label=="pickedsquad1" then groupCount+=1 end end
+    assert(groupCount==1 and not has("sel1"))
+    tap(27) assert(not Hud.selection(r).side)
+    click(member.x,member.y) assert(Hud.selection(r).team==team)
+    both(0x47)
+    for _,u in r.units do assert(not u.team and u.selected) end
+    click(member.x,member.y) assert(#Hud.selection(r).troops==1)
+    keys[16]=true click(r.units[2].x,r.units[2].y) keys[16]=nil frame()
+    assert(#Hud.selection(r).troops==2)
+    tap(0x47)
+    local pair=assert(member.team)
+    assert(pair~=team and r.units[2].team==pair and not r.units[3].team)
+    tap(27) assert(not Hud.selection(r).side)
+    click(member.x,member.y) click(0.64,0.65) frames(5)
+    assert(#Hud.selection(r).troops==2 and member.move and r.units[2].move and not r.units[3].move)
+    local prevMoves=fake.moves
+    click(0.49,0.55) frames(6)
+    assert(fake.moves==prevMoves+2 and #Hud.selection(r).troops==2)
+    tap(27) use(pair)
+    assert(#Hud.selection(r).troops==2)
+    click(0.52,0.64,true) frames(5)
+    assert(member.move and r.units[2].move and not r.units[3].move)
+    use("split") use(10) use("group")
+    assert(Hud.selection(r).team and #Hud.selection(r).troops==5)
+    print("PASS direct group deployment, squad chips, G and Shift G, additive selection and shared move orders")
+    use(10)
+    assert(#Hud.selection(r).troops==5 and has("HEALTH"))
+    local unit=r.units[3]
+    use(unit)
+    assert(unit.selected and #Hud.selection(r).troops==1)
+    use("side2") use("pick1") assert(unit.selected and not session.spawn)
+    use("deploy") click(0.62,0.41,true) frames(4)
+    assert(unit.selected and not unit.move and not t.point and not session.spawn)
+    use("edit") use("dropFORMATION")
+    local before=fake.moves
+    click(0.7,0.53) assert(session.edit and not session.edit.open and fake.moves==before)
+    use("dropSPEED") tap(27) assert(session.edit and not session.edit.open)
+    use("dropFORMATION") use("setLine") use("dropSPEED") use("setWalk") use("apply")
+    assert(unit.formation=="Line" and unit.pace=="Walk" and not unit.move)
+    use(32)
+    assert(session.pointOrder=="MOVE")
+    click(0.52,0.68) frames(6)
+    assert(not session.pointOrder and unit.move,r.status)
+    use("deploy") click(0.60,0.43) frames(14) tap(0x33)
+    assert(#r.units==6 and r.units[6].side==2)
+    local hostile=r.units[6]
+    use("attack")
+    local count=fake.attacks
+    click(0.48,0.62)
+    assert(session.pointOrder=="ATTACK" and fake.attacks==count)
+    click(hostile.x,hostile.y) frames(2)
+    assert(fake.attacks>count and r.fighting and has("LIVE") and not has("HOLD BATTLE"))
+    tap(0x20) frames(2) assert(r.fighting and not has("RESUME BATTLE"))
+    use("deploy") click(0.58,0.61) frames(16) tap(0x33)
+    assert(#r.units==7 and r.units[7].target and r.fighting,"live reinforcements")
+    use("factions") use("pair123") use("apply") frames(2)
+    assert(not r.fighting and not r.units[7].target)
+    use("factions") use("pair125") use("apply") frames(2)
+    assert(r.fighting and r.units[7].target)
+    print("PASS automatic engagement, space cannot hold, live reinforcements and live diplomacy")
+    use("roster") use(unit)
+    assert(unit.selected)
+    at(unit)
+    keys[1]=true frame()
+    actor(unit.handle).hp=0
+    frames(10) keys[1]=false frame()
+    assert(unit.dead and not Hud.selection(r).side and not has("EDIT"),"stale row selected a replacement")
+    reset()
+    print("PASS one-sided groups, exact selected actor, dead selections, LMB move, dropdown capture and targeted attack")
+
+    fake.ground=5
+    use("side1") use("pick4") use("deploy") click(0.64,0.51) frames(11) tap(2)
+    local van=assert(r.vehicles[1],r.status)
+    click(van.u,van.v)
+    assert(has("VEHICLE ORDERS") and has("EDIT"))
+    click(van.u,van.v)
+    assert(has("EDIT SHUTTLE"))
+    use("dropDRIVING") use("setCautious") use("apply")
+    assert(van.cautious)
+    tap(0x31) click(0.38,0.49) frames(17) tap(0x33)
+    local driver=assert(r.units[1],r.status)
+    click(driver.x,driver.y) use("board") click(van.u,van.v) frames(2)
+    assert(driver.ride and driver.selected and has("DRIVE"))
+    click(0.69,0.27) frames(4)
+    assert(van.pending)
+    local a,car=actor(driver.handle),actor(van.handle)
+    car.seats[-1]=driver.handle
+    a.seated,a.inside,a.seat=true,van.handle,-1
+    a.boarding=nil
+    a.x,a.y,a.z=car.x,car.y,car.z
+    frames(6) assert(van.trip and not van.pending,r.status)
+    tap(0x55) frames(5) assert(a.leaving,"U must still unload")
+    car.seats[-1]=nil
+    a.seated,a.inside,a.seat,a.leaving=false,nil,nil,nil
+    frames(5)
+    assert(not driver.ride and session.drawer)
+    reset()
+    fake.ground=nil
+    print("PASS vehicle inspector, board and drive controls, delayed driver and preserved U unload")
+
+    use("factions") use("count4") use("pair131") use("pair243")
+    assert(r.sides==2 and session.edit)
+    use("apply")
+    local F=modules.rts_factions
+    assert(r.sides==4 and F.get(r,1,3)==1 and F.get(r,2,4)==3)
+    use("side3") use("role4") use("kit") use("dropLOADOUT") use("setAssault") use("dropPRIMARY") use("setM350")
+    assert(session.edit.gun==5 and session.edit.armor==50)
+    use("closeEdit",true)
+    assert(session.kits[3].role==4 and session.kits[3].gun==1)
+    use("pick2") click(0.55,0.46) frames(80)
+    assert(#r.units==3 and r.units[1].side==3 and r.units[1].role==4 and r.units[1].team)
+    use("all3") use("edit")
+    local moves=fake.moves
+    use("dropFORMATION") use("setWedge")
+    assert(fake.moves>moves and session.edit and r.units[1].formation=="Wedge","no immediate reform")
+    use("dropENGAGEMENT") use("setFree fire") use("apply")
+    assert(r.units[1].freeFire and r.units[1].group==307)
+    use("parked") assert(session.pointOrder=="PARKED CAR")
+    tap(2) assert(not session.pointOrder and #r.vehicles==0)
+    use("roster") use("bank") use(r.units[3])
+    assert(r.units[3].selected and #Hud.selection(r).troops==1)
+    use("closeMenu") reset()
+    use("battles") use("multi3") frames(245)
+    local totals=F.totals(r)
+    assert(#r.units==12 and totals[3]==3 and totals[4]==3,r.status)
+    use("all4") assert(#Hud.selection(r).troops==3)
+    frames(3)
+    assert(r.fighting and has("LIVE"))
+    reset()
+    use("factions") use("count2") use("apply") use("side1")
+    assert(r.sides==2)
+    print("PASS faction setup, model catalogue, immediate Wedge, free fire, four-way staging and paged side roster")
+
+    use("battles") use(5) frames(140)
+    assert(#r.units==10 and has("05"),r.status)
+    local cost=kit.n
+    both(0x43)
+    local orbitX=camera.x
+    frames(6) assert(math.abs(camera.x-orbitX)>0.05 and camera.z<39 and session.tracking)
+    both(0x48) frames(2)
+    assert(not has("MENU") and kit.n<120,kit.n)
+    local issued=fake.issued
+    tap(1) tap(2) frames(6) assert(not world.marker and fake.issued==issued)
+    both(0x48) frames(2) assert(has("MENU"))
+    tap(HOME) frames(4)
+    assert(camera.z==39 and camera.x==10)
+    use(10) frames(20)
+    assert(#Hud.selection(r).troops==5 and has("SELECTED"))
+    print("INFO default 5v5 sprites "..cost.." / selected "..kit.n)
+    use(31) frames(8)
+    local trackX=camera.x
+    frames(16)
+    assert(trackX<10 and math.abs(camera.x-trackX)<0.8,"squad tracking did not converge")
+    keys[0x44]=true frames(5) keys[0x44]=nil
+    local held=camera.x
+    frames(5)
+    assert(camera.x==held,"pan must cancel tracking")
+    tap(HOME) frames(2)
+    print("PASS cinematic orbit, clean view mouse suppression, selected follow, WASD and Home release")
+    assert(r.fighting and has("LIVE"))
+    tap(0x20) frames(18) assert(r.fighting and has("LIVE"))
+    use(8) frames(8)
+    for _,n in {20,40} do
+        kit.peak=0
+        use("battles") use(if n==20 then 12 else 18) frames(n*23)
+        assert(#r.units==2*n and has(tostring(n)),r.status)
+        use("roster") assert(has("1/"..n/5))
+        use(13) assert(has("2/"..n/5))
+        use(10) frames(20)
+        assert(#Hud.selection(r).troops==n)
+        print("INFO selected "..n.."v"..n.." drawer and paged roster "..kit.n)
+        -- The worst case includes a damage bar on every available badge,
+        -- selected roster rows, long feedback and a drag rectangle.
+        local ratio={}
+        for _,u in r.units do
+            local a=actor(u.handle)
+            ratio[u]=a.hp
+            a.hp=math.floor(u.maxHp*0.70)
+        end
+        frames(19)
+        r.status="Vehicle identity lost - reset"
+        r.noticeUntil=r.now+0.5
+        move(0.32,0.31) keys[1]=true frame() move(0.66,0.74)
+        print("INFO "..n.."v"..n.." damaged actors with all panels and drag "..kit.n)
+        keys[1]=false frame()
+        for u,hp in ratio do actor(u.handle).hp=hp end
+        frames(18) use(10)
+        use("units") frames(3) assert(not session.drawer)
+        use("units") tap(0x48) assert(has("CONTROLS")) tap(0x48)
+        use("edit") use("closeEdit",true)
+        both(0x48) assert(not has("MENU"))
+        use(9) assert(has("MENU"))
+        frames(16)
+        noClock()
+        assert(r.fighting and has("LIVE"))
+        print("INFO "..n.."v"..n.." sprite peak "..kit.peak)
+        assert(kit.peak<=360,kit.peak)
+        reset()
+    end
+    tap(END) stopped()
+    overlay=true
+    Hud.draw=draw
+    print("PASS real sprite editor paging, presets, selection, help and 40v40 frame budget")
+end

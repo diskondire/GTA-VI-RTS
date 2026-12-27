@@ -4,6 +4,7 @@ do
     local model="0xC38702A78B32861B"
     local null=string.rep("\0",16)
     fake.enters,fake.drives,fake.exits=0,0,0
+    fake.engineWrites=0
     local function guard(condition)
         if not condition then unexpected=true error("unsafe transport task or ownership") end
     end
@@ -16,13 +17,44 @@ do
         guard(a.owned and a.mission and not a.player and not a.ambient)
         return a
     end
+    local function passengerTarget(h)
+        local v=van(h)
+        if not v.street then return controlled(v) end
+        guard(not v.owned and not v.mission and not v.story and not v.scripted and fake.lastCar~=h)
+        return v
+    end
+    fake.streetModel="0x0000000012345678"
+    api("VEHICLE::IS_THIS_MODEL_A_CAR","u64->b",function(m) return m==fake.streetModel end)
+    api("PLAYER::GET_PLAYERS_LAST_VEHICLE","->h",function() return fake.lastCar or null end)
+    ped("VEHICLE::_IS_VEHICLE_TREATED_AS_MISSION","h->b",function(v) return v.story end)
+    ped("VEHICLE::_GET_IS_VEHICLE_SCRIPT_CONTROLLED","h->b",function(v) return v.scripted end)
+    ped("VEHICLE::_GET_IS_VEHICLE_PARKED","h->b",function(v) return v.parked end)
+    ped("VEHICLE::_GET_IS_VEHICLE_PARKED_AND_UNCLAIMED","h->b",function(v) return v.free end)
+    ped("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS","h->i32",function(v) return v.lock end)
+    ped("VEHICLE::IS_VEHICLE_DRIVEABLE","h,b,b->b",function(v) return v.drivable end)
+    setter("TASK::CLEAR_PED_TASKS","h,b,b->",function(a)
+        guard(not a.vehicle and a.inside and a.seat==-1)
+        a.stopped=true
+    end)
+    local claim=actorNatives["ENTITY::SET_ENTITY_AS_MISSION_ENTITY"]
+    actorNatives["ENTITY::SET_ENTITY_AS_MISSION_ENTITY"]=function(sig,h,...)
+        guard(not actor(h).street)
+        return claim(sig,h,...)
+    end
+    local clear=actorNatives["TASK::CLEAR_PED_TASKS_IMMEDIATELY"]
+    actorNatives["TASK::CLEAR_PED_TASKS_IMMEDIATELY"]=function(sig,h,...)
+        local a=actor(h)
+        if a.inside then guard(not actor(a.inside).street) end
+        a.boarding=nil
+        return clear(sig,h,...)
+    end
     api("STREAMING::IS_MODEL_A_VEHICLE","u64->b",function(m) return m==model end)
     api("VISE::_CREATE_VEHICLE_TRACKED","u64,v3,f32->u32",function(m,x,y,z,heading)
         guard(m==model and fake.models[m] and not next(fake.requests) and not fake.loading)
         if fake.refuse then return 0 end
         fake.issued+=1
         fake.requests[fake.issued]={vehicle=true,model=m,x=x+(fake.drift or 0),y=y,z=z,
-            heading=heading,hp=1000,mission=false,owned=false,seats={},speed=0}
+            heading=heading,hp=1000,mission=false,owned=false,seats={},speed=0,engine=false}
         return fake.issued
     end)
     ped("ENTITY::IS_ENTITY_A_PED","h->b",function(a) return not a.vehicle and not a.door end)
@@ -31,15 +63,25 @@ do
     local delete=actorNatives["ENTITY::DELETE_ENTITY"]
     actorNatives["ENTITY::DELETE_ENTITY"]=function(sig,b)
         local a=actor(buffer.tostring(b))
-        if a.vehicle then guard(not next(a.seats)) end
+        if a.vehicle then guard(not next(a.seats) and not a.street) end
         return delete(sig,b)
     end
     local near=actorNatives["ENTITY::_GET_ENTITIES_NEAR_POINT"]
+    local lookup=actorNatives["MISC::_GET_ENTITY_FROM_ITEM"]
+    actorNatives["MISC::_GET_ENTITY_FROM_ITEM"]=function(sig,item)
+        if fake.streetQuery then
+            signature(sig,"u64->h")
+            return fake.streetQuery
+        end
+        return lookup(sig,item)
+    end
     actorNatives["ENTITY::_GET_ENTITIES_NEAR_POINT"]=function(sig,x,y,z,r,set,kind)
         local count=near(sig,x,y,z,r,set,kind)
-        for _,a in fake.actors do
+        fake.streetQuery=nil
+        for h,a in fake.actors do
             if a.vehicle and (a.x-x)^2+(a.y-y)^2<r*r then
                 if kind==1 then fake.near-=1 elseif kind==2 then fake.near+=1 end
+                if kind==2 and a.street then fake.streetQuery=h end
             end
         end
         return count
@@ -64,16 +106,24 @@ do
     end)
     ped("PED::IS_PED_IN_VEHICLE","h,h,b,b,b->b",function(a,h) return a.inside==h end)
     ped("PED::GET_VEHICLE_PED_IS_USING","h,b->h",function(a) return a.inside or null end)
-    setter("VEHICLE::SET_VEHICLE_ENGINE_ON","h,b,b,b->",function(v,on)
-        guard(v.vehicle)
-        v.engine=on
+    api("VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING","h->b",function(h)
+        return van(h).engine
+    end)
+    setter("VEHICLE::SET_VEHICLE_ENGINE_ON","h,b,b,b->",function(v,on,instant,noAutoStart)
+        guard(v.vehicle and type(on)=="boolean" and instant and noAutoStart==(not on))
+        fake.engineWrites+=1
+        if not fake.ignoreEngine then v.engine=on end
     end)
     setter("VEHICLE::BRING_VEHICLE_TO_HALT","h,f32,i32,b,b->",function(v)
         guard(v.vehicle)
         v.braking=true
     end)
-    setter("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",function(a,h,ms,seat)
-        local v=controlled(van(h))
+    setter("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",function(a,h,ms,seat,_,flags)
+        local v=passengerTarget(h)
+        if v.street then
+            guard(ms==-1 and flags==0 and v.lock==1 and v.free and v.parked and not v.engine)
+            guard(v.speed<0.1 and seat<v.capacity)
+        end
         guard(not a.vehicle and not a.seated and seat>=-1 and seat<=4 and not v.seats[seat])
         guard(seat~=fake.busySeat)
         a.boarding={handle=h,seat=seat}
@@ -82,14 +132,14 @@ do
     api("TASK::TASK_VEHICLE_DRIVE_TO_COORD","h,h,v3,f32,i32,u64,i32,f32,f32->",
         function(driver,h,x,y,z,speed,_,m)
             local a=controlled(actor(driver))
-            local v=controlled(van(h))
+            local v=passengerTarget(h)
             guard(a.inside==h and v.seats[-1]==driver and m==v.model and speed>0)
-            v.goal={x=x,y=y,z=z}
+            v.goal={x=x,y=y,z=z,speed=speed}
             fake.drives+=1
         end)
     api("TASK::TASK_LEAVE_VEHICLE","h,h,i32,u64,u64,u64,i32->",function(p,h)
         local a=controlled(actor(p))
-        local v=controlled(van(h))
+        local v=passengerTarget(h)
         guard(a.inside==h and v.seats[a.seat]==p)
         a.leaving=true
         fake.exits+=1

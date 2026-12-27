@@ -1,9 +1,12 @@
 -- Fake the bridge, not the RTS. Positions, casualties and asynchronous responses
 -- change only when a test supplies them. No route finding or damage simulation.
 local actorNatives={}
-local groupKeys={VI_RTS_E03_BLUE=301,VI_RTS_E03_RED=302}
+local groupKeys={VI_RTS_E03_RESPONSE=309,
+    VI_RTS_E03_BLUE_STREET=310,VI_RTS_E03_RED_STREET=311,VI_RTS_E03_GREEN_STREET=312,VI_RTS_E03_VIOLET_STREET=313,
+    VI_RTS_E03_BLUE=301,VI_RTS_E03_RED=302,VI_RTS_E03_GREEN=303,VI_RTS_E03_VIOLET=304,
+    VI_RTS_E03_BLUE_FREE=305,VI_RTS_E03_RED_FREE=306,VI_RTS_E03_GREEN_FREE=307,VI_RTS_E03_VIOLET_FREE=308}
 local fake={actors={},requests={},groups={},relations={},models={},issued=0,deleted=0,
-    attacks=0,moves=0,releases=0,sets=0,unitsCalls=0}
+    attacks=0,moves=0,releases=0,sets=0,unitsCalls=0,writes=0}
 local function api(name,expected,fn)
     actorNatives[name]=function(sig,...)
         signature(sig,expected)
@@ -24,6 +27,7 @@ end
 local function setter(name,expected,fn)
     ped(name,expected,function(a,...)
         if a.player or not a.owned or not a.mission then unexpected=true error("foreign write") end
+        fake.writes+=1
         if fn then return fn(a,...) end
     end)
 end
@@ -83,8 +87,11 @@ ped("ENTITY::IS_ENTITY_DEAD","h->b",function(a) return a.hp<=0 end)
 ped("ENTITY::GET_ENTITY_MODEL","h->u64",function(a) return a.model end)
 ped("ENTITY::GET_ENTITY_COORDS","h,b->v3",function(a) return a.x,a.y,a.z end)
 ped("ENTITY::GET_ENTITY_HEALTH","h->i32",function(a) return a.hp end)
+ped("PED::IS_PED_RAGDOLL","h->b",function(a) return a.ragdoll==true end)
+ped("PED::IS_PED_ON_FOOT","h->b",function(a) return a.upright==true and not a.seated end)
+ped("ENTITY::IS_ENTITY_UPRIGHT","h,f32->b",function(a) return a.upright==true end)
 ped("PED::IS_PED_FATALLY_INJURED","h->b",function(a) return a.fatal==true end)
-ped("PED::_IS_INCAPACITATED","h->b",function(a) return a.wounded==true end)
+ped("PED::_IS_INCAPACITATED","h,b,b->b",function(a) return a.wounded==true end)
 ped("PED::IS_PED_INCAPACITATED","h->b",function(a) return a.down==true end)
 ped("PED::IS_PED_FLEEING","h->b",function() return false end)
 ped("ENTITY::GET_ENTITY_MAX_HEALTH","h,b->i32",function() return 150 end)
@@ -124,6 +131,15 @@ setter("ENTITY::SET_ENTITY_VISIBLE","h,b->",function(a,on) a.visible=on end)
 setter("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",function(a,alpha) a.alpha=alpha end)
 setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return not fake.float end)
 setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->")
+setter("PED::SET_PED_CAN_BE_INCAPACITATED","h,b->",function(a,v) a.canBeDown=v end)
+setter("PED::SET_PED_DIES_WHEN_INJURED","h,b->",function(a,v) a.lethal=v end)
+setter("PED::SET_PED_CAN_BE_TARGETED_WHEN_INJURED","h,b->",function(a,v) a.targetable=v end)
+setter("PED::_SET_PED_BLEEDOUT_TIME","h,f32->",function(a,v) a.bleedTime=v end)
+ped("PED::_IS_PED_DYING","h->b",function(a) return a.dying==true end)
+setter("PED::SET_PED_COMBAT_MOVEMENT","h,i32->",function(a,v) a.combatMove=v end)
+setter("PED::SET_PED_COMBAT_RANGE","h,i32->",function(a,v) a.combatRange=v end)
+ped("PED::GET_PED_COMBAT_MOVEMENT","h->i32",function(a) return a.combatMove end)
+ped("PED::GET_PED_COMBAT_RANGE","h->i32",function(a) return a.combatRange end)
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->")
 setter("PED::SET_PED_FLEE_ATTRIBUTES","h,i32,b->")
 setter("PED::SET_PED_KEEP_TASK","h,b->")
@@ -149,6 +165,8 @@ setter("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",function(a) a.target,a.orde
 setter("TASK::TASK_STAND_STILL","h,i32->",function(a) a.order="hold" end)
 setter("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",function(a,b)
     assert(buffer.len(b)==128 and buffer.readi32(b,32)==-1 and buffer.readf32(b,88)==40000)
+    a.pace=buffer.readf32(b,0x18)
+    assert(a.pace==1 or a.pace==2)
     a.order,a.target="move",nil
     a.goal={x=buffer.readf32(b,8),y=buffer.readf32(b,12),z=buffer.readf32(b,16)}
     fake.moves+=1

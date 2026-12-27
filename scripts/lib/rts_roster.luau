@@ -1,12 +1,14 @@
 -- One tracked creation at a time. The roster survives camera exit until drained.
+local Factions=require("rts_factions")
 local I = require("rts_infantry")
 local call = vise.native.call
 local Entry=require("rts_entry")
 local Motor=require("rts_transport")
+local Loadout=require("rts_loadout")
 local Roster = {}
 
 function Roster.new()
-    return {units={},vehicles={},queue={},groups={},serial=0,now=0,status="Ready",attempts=0}
+    return {units={},responders={},vehicles={},queue={},groups={},sides=2,relations={},fighting=false,serial=0,now=0,status="Ready",attempts=0}
 end
 
 function Roster.note(r,message)
@@ -16,13 +18,21 @@ function Roster.note(r,message)
 end
 
 function Roster.busy(r)
-    return r.job ~= nil or #r.queue>0
+    return r.job ~= nil or #r.queue>0 or r.equip~=nil
 end
 
-function Roster.enqueue(r,side,p)
-    if r.cleaning or r.fighting then return end
-    if side==3 or side==4 then
-        table.insert(r.queue,{side=side-2,vehicle=true,point=p,model=Motor.model})
+-- Keep the original Blue/Red terrain codes 1..4. The second bank is
+-- Green/Violet. Only real side indices cross into combat or transport.
+function Roster.code(side,van)
+    return side+(if side>2 then 2 else 0)+(if van then 2 else 0)
+end
+
+function Roster.enqueue(r,code,p)
+    if r.cleaning or Factions.locked(r) or code<1 or code>8 or code%1~=0 then return end
+    local side=(code-1)%2+1+(if code>4 then 2 else 0)
+    r.sides=math.max(r.sides,side)
+    if (code-1)%4>=2 then
+        table.insert(r.queue,{side=side,vehicle=true,point=p,model=Motor.model})
         r.status="Van queued"
         return
     end
@@ -33,8 +43,23 @@ function Roster.enqueue(r,side,p)
     if r.job and not r.job.unit and r.job.side==side then count+=1 end
     r.result=nil
     r.peak=math.max(r.peak or 0,count+1)
-    table.insert(r.queue,{side=side,point=p,model=I.models[side]})
+    local recipe=p.recipe or {}
+    local role=if I.roles[recipe.role] then recipe.role else 1
+    local models=I.roles[role].models
+    local variant=if role==1 then side-1 else count
+    table.insert(r.queue,{side=side,point=p,role=role,gun=recipe.gun or 1,armor=recipe.armor,
+        model=models[variant%#models+1]})
     r.status="Spawn queued"
+end
+
+-- One extra, non-player-controlled patrol uses the same creation queue,
+-- but is never a faction, a selectable unit, or a candidate for transport.
+function Roster.dispatch(r,p)
+    if r.cleaning or not r.rampage or Roster.busy(r) or #r.responders>=2 then return end
+    local role=I.roles[2]
+    local model=role.models[1+#r.responders%#role.models]
+    table.insert(r.queue,{responder=true,side=9,point=p,role=2,model=model,gun=1})
+    return true
 end
 
 local function finish(r,j)
@@ -63,9 +88,13 @@ local function collect(r,j)
         "Unresolved tracked result")
     for _,u in r.units do assert(u.handle~=h,"Duplicate tracked handle") end
     for _,v in r.vehicles do assert(v.handle~=h,"Duplicate vehicle") end
+    for _,v in r.responders do assert(v.handle~=h,"Duplicate responder") end
     r.serial+=1
-    j.unit={id=r.serial,side=j.side,handle=h,model=j.model}
-    if j.vehicle then
+    j.unit={id=r.serial,side=j.side,handle=h,model=j.model,role=j.role}
+    if j.responder then
+        j.unit.responder=true
+        table.insert(r.responders,j.unit)
+    elseif j.vehicle then
         j.unit.seats={}
         table.insert(r.vehicles,j.unit)
     else
@@ -76,6 +105,7 @@ local function collect(r,j)
 end
 
 local function advance(r,origin,j)
+    if j.responder and not r.rampage and not j.request then finish(r,j) return end
     if not j.loading then
         local valid=if j.vehicle then call("STREAMING::IS_MODEL_A_VEHICLE","u64->b",j.model)
             else call("STREAMING::IS_MODEL_A_PED","u64->b",j.model)
@@ -108,8 +138,9 @@ local function advance(r,origin,j)
                 end
                 -- Rejected placement, not a usable unit. Preserve the rest
                 -- of the formation. A failed delete uses normal recovery.
-                assert(r.units[#r.units]==u and I.remove(u),"Rejected spawn pending")
-                table.remove(r.units)
+                local list=if j.responder then r.responders else r.units
+                assert(list[#list]==u and I.remove(u),"Rejected spawn pending")
+                table.remove(list)
                 finish(r,j)
                 Roster.note(r,"Cannot draw here - try open ground")
                 return
@@ -118,7 +149,13 @@ local function advance(r,origin,j)
             assert(I.live(u),"Lost while arming")
             call("WEAPON::_REFILL_AMMO_IN_CURRENT_PED_WEAPON","h->b",u.handle)
             u.ready=true
-            Roster.note(r,"Ready #"..u.id.." / side "..u.side)
+            Roster.note(r,if j.responder then "Patrol responding #"..u.id
+                else "Ready #"..u.id.." / side "..u.side.." / "..I.roles[u.role].name)
+            if j.gun>1 or j.armor then
+                if not Loadout.apply(r,{u},if j.gun>1 then j.gun else nil,j.armor,Roster.note) then
+                    Roster.note(r,"Kit unavailable - K17")
+                end
+            end
             finish(r,j)
             return
         end
@@ -150,7 +187,7 @@ local function advance(r,origin,j)
             finish(r,j)
             return
         end
-        if not j.vehicle and not r.groups[1] then I.register(r.groups) end
+        if not j.vehicle and not r.groups[j.side] then I.register(r.groups,r.sides,if j.responder then 9 else nil,r) end
         r.center={x=origin.x,y=origin.y,z=origin.z}
         local id
         if j.vehicle then
@@ -172,8 +209,9 @@ end
 
 function Roster.reset(r)
     table.clear(r.queue)
+    r.contenders,r.equip,r.policyChanged,r.staging=nil,nil,nil,nil
     Entry.clear(r)
-    r.duration,r.peak,r.result=0,0,nil
+    r.duration,r.peak,r.result,r.teamSerial,r.rampage=0,0,nil,nil,nil
     r.neutralize=r.neutralize or r.fighting
     r.fighting=false
     r.cleaning=true
@@ -208,19 +246,21 @@ function Roster.drain(r,dt)
         elseif not safe then err=removed
         elseif waitForSeat then exiting=true end
     end
-    for i=#r.units,1,-1 do
-        local u=r.units[i]
-        if u.ride then continue end
-        local removed,gone=pcall(I.remove,u)
-        if removed and gone then table.remove(r.units,i)
-        elseif not removed then err=gone end
+    for _,list in {r.units,r.responders} do
+        for i=#list,1,-1 do
+            local u=list[i]
+            if u.ride then continue end
+            local removed,gone=pcall(I.remove,u)
+            if removed and gone then table.remove(list,i)
+            elseif not removed then err=gone end
+        end
     end
     if exiting then
         r.status="Waiting for passengers"
         r.retry=0.15
         return
     end
-    if #r.units==0 and #r.vehicles==0 and not r.job then
+    if #r.units==0 and #r.responders==0 and #r.vehicles==0 and not r.job and not r.neutralize then
         ok,err=pcall(I.unregister,r.groups)
         if ok and not next(r.groups) then
             r.center=nil
@@ -230,7 +270,7 @@ function Roster.drain(r,dt)
             return
         end
     end
-    if waiting and #r.units==0 then
+    if waiting and #r.units==0 and #r.responders==0 then
         r.status="Waiting for late spawn"
         r.retry=0.1
         return
@@ -241,16 +281,35 @@ function Roster.drain(r,dt)
     if r.attempts>=5 then Roster.note(r,"Cleanup pending - End to retry") end
 end
 
+-- A rough curb can move a newly grounded officer outside the allowed
+-- placement radius. Reject just that verified handle and let dispatch
+-- try another bearing. Unresolved ownership still uses the full drain.
+local function rejectOfficer(r,j)
+    if not j.responder or not j.terminal or not j.unit or r.responders[#r.responders]~=j.unit
+        or not j.unit.claimed or not I.remove(j.unit) then return false end
+    table.remove(r.responders)
+    finish(r,j)
+    return true
+end
+
 function Roster.tick(r,origin,dt)
     r.now+=dt
     if r.fighting then r.duration=(r.duration or 0)+dt end
     if r.cleaning then Roster.drain(r,dt) return end
+    Loadout.tick(r,Roster.note)
     if not r.job and #r.queue>0 then r.job=table.remove(r.queue,1) end
     local j=r.job
     if not j or (j.poll and r.now<j.poll) then return end
     j.poll=r.now+0.04
     local ok,err=pcall(advance,r,origin,j)
     if not ok then
+        if j.responder then
+            local handled,removed=pcall(rejectOfficer,r,j)
+            if handled and removed then
+                vise.log("[RTS Street] Rejected patrol placement "..tostring(err))
+                return
+            end
+        end
         Roster.reset(r)
         Roster.note(r,"Reset after "..tostring(err))
     end
