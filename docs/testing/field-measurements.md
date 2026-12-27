@@ -99,3 +99,38 @@ At Meadow with FRA-equipped Security, the Modules tab staged 5v5. The HUD showed
 The largest battle was **40v40** at the same location. All 80 became ready. Selecting Blue exposed 40 troops in the dock. The paged roster, markers and casualty counts continued updating during combat. There were 94 retargets and 68 confirmed deaths. Red won with 12 survivors. A fresh Move accepted all 12 and all arrived. Five additional Red Security then deployed with the field occupied. First and last visibility were 0.174 and 0.521 s, with all five kits complete after 1.336 s. Backspace cleared the field before travel.
 
 The installed UI kit enforces a per-frame ceiling of 360 pieces against a shared 400-sprite game list. Its 600-tick summaries from staging through the 40v40 result peaked at 295 pieces with zero reported drops and zero game frames without a tick in those windows. Window title samples were 43 fps at first contact and 41 fps during later combat. These are isolated observations. The offline damaged 40v40 UI test peaked at 317 pieces. VISE logged a 48 ms hitch around the reload and 54 ms at initial activation. The tests do not guarantee a stable frame rate or capacity with other HUDs active.
+
+## Roster expansion and squad builder
+
+At Meadow on `0a81111`, all ten additional group presets deployed using the compact catalogue. The game reported 31 visible soldiers and verified 31 assigned kits across two batches. The first batch accepted a Move for 15 of 15 troops. The second followed a confirmed field reset. The six new roles appeared in these deployments. The 20 model identifiers across all 12 roles were cross-checked against the local VISE catalogues. Individual appearance variants were not exhaustively tested in the game.
+
+| Group | Soldiers | First visible (s) | Last visible (s) | Kits ready (s) |
+|---|---:|---:|---:|---:|
+| Trail patrol | 4 | 0.270 | 0.312 | 1.250 |
+| River crew | 4 | 0.236 | 0.318 | 1.088 |
+| Bank detail | 4 | 0.233 | 0.316 | 0.873 |
+| VIP escort | 3 | 0.228 | 0.286 | 0.816 |
+| SWAT pair | 2 | 0.227 | 0.268 | 1.017 |
+| Mafia escort | 3 | 0.229 | 0.309 | 0.820 |
+| Cartel squad | 4 | 0.270 | 0.288 | 1.065 |
+| Lookouts | 2 | 0.245 | 0.264 | 0.689 |
+| Ranger pair | 2 | 0.230 | 0.270 | 0.684 |
+| River patrol | 3 | 0.229 | 0.270 | 0.848 |
+
+On `18d430e`, **Alpha** copied Patrol detail into a five-person Wedge with a Trail ranger, SWAT, Kingfisher, Bank guard and Bodyguard. The preview matched the selected shape. All five appeared within 0.390 s and carried the intended guns. Only three kits fully matched. The Trail ranger and Bodyguard reported zero armor for requested 50% and 100%. The SWAT and Bank guard confirmed 25% and 75%. All five accepted a new Move and arrived.
+
+**Bravo** used the same guns in a Column with stock armor for the two unsupported requests. First and last visibility were 0.144 and 0.347 s. All five kits were verified by 1.118 s. **Charlie** exercised explicit replacement and a two-person Line. Both kits were ready in 0.808 s. After Backspace, Home, End and a new F2 session all three saved squads were present. Searching for Goodwin returned Alpha and Bravo only. The next script reload cleared the slots as designed.
+
+## Custom matchups · `112e73c`
+
+The game loaded the 555-cell atlas. A three-person custom Wedge appeared between 0.239 and 0.320 s. The Trail ranger again could not equip 50% armor. The dock reported **Deployed 3 - kits verified 2/3**. Saving again with stock armor required the second confirmation. The field cleared before staging.
+
+At Meadow the **5v5** module used the saved Alpha against River crew. The actual Blue sequence was Trail ranger, SWAT, Police, Trail ranger, SWAT. Red deployed Kingfisher, Kingfisher, Crew guard, Crew guard, Kingfisher. Both sides consumed ammunition. The catalogue disabled staging while the field was occupied. Red won with five survivors. Reset reported Field clear.
+
+The **40v40** module at Meadow used Trail patrol against River crew. Every role matched its expected slot, with 20 each of Trail ranger, Park ranger, Kingfisher and Crew guard. The 60 non-default gun readbacks covered 20 Duke 556, 20 PD-90, 10 Goodwin and 10 FRA. The other 20 slots used K17. Both teams logged firing. The HUD showed the Blue selection and lineup menu during the fight. Blue won. Another Blue soldier fell after the result, leaving seven.
+
+A fresh Alpha deployed on the occupied field. One position was obstructed and retried. The three soldiers appeared between 0.171 and 0.370 s, with kits verified by 0.759 s. Two earlier clicks had produced no accepted destination. Rechecking the right-click location showed **Entity in the way** in the dock. The first click's specific rejection was not captured. On clear ground all ten soldiers accepted and completed both a dock Move and a separate right-click Move.
+
+During this run the HUD summaries reported a peak of 280 pieces, zero drops and zero game frames without a tick. The title bar sampled 35 fps during contact. Reload and first activation of this build logged hitches of approximately 31 and 51 ms. The offline mock at 40v40 used 208 pieces in the builder, 252 in the module picker and a maximum of 317 across the stress cases. No frame rate is guaranteed.
+
+Backspace cleared all tracked units, Home cleared streaming focus and End confirmed RTS off on the second camera cleanup check at 03:23 Singapore time. The game remained open.
