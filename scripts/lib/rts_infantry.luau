@@ -22,9 +22,10 @@ function Infantry.register(groups)
         assert(call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) == false, "Group already in use")
         local out = buffer.create(8)
         assert(call("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",key,out), "Group refused")
+        -- 1.0.2.1 can still return false from _IS_RELATIONSHIP_GROUP_ADDED
+        -- on later ticks. Require the echoed key and verify each ped below.
+        assert(buffer.readu32(out,0) == key,"Group registration mismatch")
         groups[side] = key
-        assert(buffer.readu32(out,0) == key and call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key),
-            "Group registration mismatch")
         call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",1,key,key)
     end
     Infantry.relationships(groups,false)
@@ -32,9 +33,7 @@ end
 
 function Infantry.unregister(groups)
     for side,key in groups do
-        if call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) then
-            call("PED::REMOVE_RELATIONSHIP_GROUP","u32->",key)
-        end
+        call("PED::REMOVE_RELATIONSHIP_GROUP","u32->",key)
         if call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) == false then groups[side]=nil end
     end
 end
@@ -43,8 +42,10 @@ local function near(p,kind,radius)
     -- Count only. Never fetch an ambient handle, even for collision checks.
     local set = call("ITEMSETS::CREATE_ITEMSET","b->i32",true)
     if not set or set < 0 then return true end
-    local ok,count = pcall(call,"ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",
-        p.x,p.y,p.z,radius,set,kind)
+    local ok,count = pcall(function()
+        call("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",p.x,p.y,p.z,radius,set,kind)
+        return call("ITEMSETS::GET_ITEMSET_SIZE","i32->i32",set)
+    end)
     call("ITEMSETS::DESTROY_ITEMSET","i32->",set)
     return not ok or count ~= 0
 end
@@ -53,16 +54,45 @@ function Infantry.distance2(a,b)
     return (a.x-b.x)^2 + (a.y-b.y)^2
 end
 
--- A valid terrain ray alone says nothing about the pedestrian navmesh.
+-- A safe-coordinate search can jump to a distant footpath. Validate the
+-- original ground independently rather than moving a click to that footpath.
+local function ground(p)
+    local b,n=buffer.create(16),buffer.create(16)
+    buffer.fill(b,0,255)
+    if not call("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",p.x,p.y,p.z+2.5,b,n) then
+        return nil,"Ground not loaded"
+    end
+    local z=buffer.readf32(b,0)
+    if not (math.abs(z-p.z)<=0.8) then return nil,"Ground height mismatch" end
+    local nz=buffer.readf32(n,8)
+    if not (nz>=0.71 and nz<=1.01) then return nil,"Steep or unknown ground" end
+    for _,ref in {z+3,math.max(z,0)+40} do
+        buffer.fill(b,0,255)
+        if call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",p.x,p.y,ref,b) then
+            if not (buffer.readf32(b,0)<z-0.05) then return nil,"Water" end
+            break
+        end
+    end
+    return {x=p.x,y=p.y,z=z}
+end
+
 function Infantry.destination(origin,p,spawn)
-    if Infantry.distance2(origin,p)>45^2 or math.abs(p.z-origin.z)>6 then return nil end
+    if not (Infantry.distance2(origin,p)<=45^2 and math.abs(p.z-origin.z)<=6) then return nil,"Outside field" end
     local b = buffer.create(16)
     buffer.fill(b,0,255)
-    if not call("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",p.x,p.y,p.z,true,b,12) then return nil end
-    local q = {x=buffer.readf32(b,0),y=buffer.readf32(b,4),z=buffer.readf32(b,8)}
-    if not (Infantry.distance2(p,q)<=1.5^2 and math.abs(q.z-p.z)<=0.8
-        and Infantry.distance2(origin,q)<=45^2 and math.abs(q.z-origin.z)<=6) then return nil end
-    if spawn and (Infantry.distance2(origin,q)<2^2 or near(q,1,1.4) or near(q,2,2.8)) then return nil end
+    local q,reason
+    if call("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",p.x,p.y,p.z,true,b,12) then
+        local nav={x=buffer.readf32(b,0),y=buffer.readf32(b,4),z=buffer.readf32(b,8)}
+        if Infantry.distance2(p,nav)<=1.5^2 and math.abs(nav.z-p.z)<=0.8 then q=nav end
+    end
+    if not q then q,reason=ground(p) end
+    if not q then return nil,reason end
+    if Infantry.distance2(origin,q)>45^2 or math.abs(q.z-origin.z)>6 then return nil,"Outside field" end
+    if spawn then
+        if Infantry.distance2(origin,q)<2^2 then return nil,"Too close to player" end
+        if near(q,1,1.4) then return nil,"Pedestrian in the way" end
+        if near(q,2,2.8) then return nil,"Vehicle in the way" end
+    end
     return q
 end
 
@@ -73,32 +103,33 @@ function Infantry.identity(u)
     local exists = call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
     if exists == false then u.gone=true return "gone" end
     if u.gone then return "unsafe" end
-    if exists ~= true or call("ENTITY::IS_ENTITY_A_PED","h->b",h) ~= true
-        or call("PED::IS_PED_A_PLAYER","h->b",h) ~= false
-        or call("ENTITY::GET_ENTITY_MODEL","h->u64",h) ~= u.model
-        or call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
-        return "unsafe"
+    if exists ~= true or call("ENTITY::IS_ENTITY_A_PED","h->b",h) ~= true then return "unsafe","not a ped" end
+    if call("PED::IS_PED_A_PLAYER","h->b",h) ~= false then return "unsafe","player" end
+    local model=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
+    if model ~= u.model then return "unsafe","model "..tostring(model) end
+    if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
+        return "unsafe","vehicle"
     end
     local mission = call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
     if mission == false and not u.claimed then return "new" end
     if mission ~= true or call("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",h) ~= true then
-        return "unsafe"
+        return "unsafe","mission="..tostring(mission).." or script mismatch"
     end
     if u.group and call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h) ~= u.group then
-        return "unsafe"
+        return "unsafe","group"
     end
     return "owned"
 end
 
 -- Only an exact newly returned handle can cross this boundary.
 local function claim(u)
-    local state = Infantry.identity(u)
+    local state,why = Infantry.identity(u)
     if state == "new" then
         call("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",u.handle,true,false)
-        state = Infantry.identity(u)
+        state,why = Infantry.identity(u)
     end
     if state == "owned" then u.claimed=true end
-    return state
+    return state,why
 end
 
 function Infantry.live(u)
@@ -128,8 +159,11 @@ end
 
 function Infantry.prepare(u,group,point)
     local h = u.handle
-    assert(claim(u) == "owned", "Tracked identity or ownership refused")
+    local state,why=claim(u)
+    assert(state == "owned","Tracked identity refused: "..tostring(why or state))
     assert(call("ENTITY::IS_ENTITY_DEAD","h->b",h)==false, "Spawn not alive")
+    call("ENTITY::SET_ENTITY_VISIBLE","h,b->",h,true)
+    call("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",h,255,false)
     call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",h,true)
     call("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",h,group)
     call("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",h,group)

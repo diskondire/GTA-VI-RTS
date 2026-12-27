@@ -97,9 +97,9 @@ local function advance(r,origin,j)
         Roster.note(r,"Model timeout")
         finish(r,j)
     elseif call("STREAMING::HAS_MODEL_LOADED","u64->b",j.model) then
-        local p=I.destination(origin,j.point,true)
+        local p,reason=I.destination(origin,j.point,true)
         if not p then
-            Roster.note(r,"Occupied or unsafe spawn")
+            Roster.note(r,reason)
             finish(r,j)
             return
         end

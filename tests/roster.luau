@@ -22,6 +22,7 @@ assert(#r.units==2 and r.units[1].id~=r.units[2].id)
 for i,u in r.units do
     local a=actor(u.handle)
     assert(u.ready and a.group==300+i and a.equipped and a.ammo==120 and a.order=="hold")
+    assert(a.visible and a.alpha==255)
 end
 assert(fake.relations[301302]==3 and fake.relations[302301]==3 and fake.relations[301301]==1)
 R.reset(r) step(1) empty()
@@ -44,6 +45,21 @@ for _,k in {"failed","refuse","delayGun"} do
     R.reset(r) step(2) empty()
 end
 print("PASS occupied, out of bounds, bad nav, group collision, model and grant failures")
+
+fake.ground,fake.snap,fake.groupReadMiss=5,8,true
+add(1) step(9)
+assert(r.units[1].ready and actor(r.units[1].handle).x==15)
+R.reset(r) step(1) empty()
+fake.snap,fake.noMesh,fake.groupReadMiss=nil,true,nil
+for _,case in {{"ground",3},{"ground",0/0},{"nz",0.1},{"occupied",2}} do
+    local key=case[1]
+    local old=fake[key]
+    fake[key]=case[2] add(1) step(6) empty()
+    fake[key]=old
+end
+world.water=5 add(1) step(6) empty() world.water=nil
+fake.noMesh,fake.ground=nil,nil
+print("PASS precise ground fallback, height, slope, water and independent occupancy checks")
 
 for _,timeout in {false,true} do
     fake.pending=true add(1) add(2,18) step(5)

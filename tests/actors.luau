@@ -36,15 +36,22 @@ api("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",function(x,y,z,on,b,flags)
     write3(b,x+(fake.snap or 0),y,z)
     return not fake.noMesh
 end)
+api("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",function(x,y,z,b,n)
+    if not fake.ground then return false end
+    buffer.writef32(b,0,fake.ground)
+    write3(n,0,0,fake.nz or 1)
+    return true
+end)
 api("ITEMSETS::CREATE_ITEMSET","b->i32",function() fake.sets+=1 return 71 end)
 api("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",function(x,y,z,r,set,kind)
     assert(set==71)
-    if fake.occupied==kind then return 1 end
+    fake.near=if fake.occupied==kind then 1 else 0
     if kind==1 then
-        for _,a in fake.actors do if (a.x-x)^2+(a.y-y)^2<r*r then return 1 end end
+        for _,a in fake.actors do if (a.x-x)^2+(a.y-y)^2<r*r then fake.near+=1 end end
     end
-    return 0
+    return 1 -- Deliberately distinct from the set size
 end)
+api("ITEMSETS::GET_ITEMSET_SIZE","i32->i32",function(id) assert(id==71) return fake.near end)
 api("ITEMSETS::DESTROY_ITEMSET","i32->",function() fake.sets-=1 end)
 api("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",function(model,x,y,z)
     assert(fake.models[model] and not next(fake.requests) and not fake.loading)
@@ -89,7 +96,9 @@ api("ENTITY::DELETE_ENTITY","buf->",function(b)
     if not fake.ignoreDelete then fake.actors[h]=nil fake.deleted+=1 end
     buffer.fill(b,0,0)
 end)
-api("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",function(k) return fake.groups[k]==true end)
+api("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",function(k)
+    return not fake.groupReadMiss and fake.groups[k]==true
+end)
 api("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",function(k,b)
     if fake.groups[k] then unexpected=true end
     fake.groups[k]=true
@@ -106,6 +115,8 @@ setter("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",function(a,g) a.
 ped("PED::IS_PED_IN_COMBAT","h,h->b",function(a,h) return a.target==h and a.order=="attack" end)
 ped("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",function(a) return a.group end)
 setter("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->")
+setter("ENTITY::SET_ENTITY_VISIBLE","h,b->",function(a,on) a.visible=on end)
+setter("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",function(a,alpha) a.alpha=alpha end)
 setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return not fake.float end)
 setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->")
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->")
