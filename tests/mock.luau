@@ -7,6 +7,7 @@ local cameraId, ignoreRestore, ignoreDestroy = 81, false, false
 local tick, hud, unload, restore
 local cx, cy, w, h, rows, outlines = nil, nil, 1920, 1080, {}, {}
 local inHud, calls, unexpected = false, 0, false
+local icons,bars={},{}
 -- TERRAIN MOCK
 -- UNIT MOCK
 local function mock(name, sig, ...)
@@ -71,8 +72,10 @@ local vise = {
         available=function() return overlay end,
         on_hud=function(fn) hud=fn end,
         viewport_size=function() if drawFault then error("HUD failure") end return w,h end,
-        draw_rect=function(x,y,width,height)
+        draw_rect=function(x,y,width,height,r,g,b)
             if width==4 and height==4 then world.marker={x=x+2,y=y+2} end
+            if width==10 and height==10 then table.insert(icons,{x=x+5,y=y+5,r=r,b=b}) end
+            if height==4 and width~=4 then table.insert(bars,width) end
         end,
         draw_text=function(_,_,str) table.insert(rows,str) end,
         draw_rect_outline=function(x,y,width,height) table.insert(outlines,{x,y,width,height}) end,
@@ -91,6 +94,7 @@ end
 
 local function frame(dt, skipDraw)
     world.marker=nil
+    icons,bars={},{}
     rows, outlines, blocked, cx, cy = {}, {}, {}, nil, nil
     tick(dt or 1/60)
     if not skipDraw then inHud = true hud() inHud = false end
@@ -103,7 +107,7 @@ end
 local F7, END, HOME, M = 0x76, 0x23, 0x24, 0x4D
 local U, N = "PAD::GET_CONTROL_UNBOUND_NORMAL", "PAD::GET_CONTROL_NORMAL"
 local function active()
-    assert(camera and rendering == cameraId and cx and #rows == 8, logs[#logs])
+    assert(camera and rendering == cameraId and cx and #rows == 11, logs[#logs])
     assert(blocked.INPUT_ATTACK and blocked.INPUT_AIM and not blocked.INPUT_LOOK_LR)
 end
 local function stopped()
@@ -270,6 +274,9 @@ do
 end
 do
 -- UNIT TESTS
+end
+do
+-- BATTLE TESTS
 end
 tap(F7) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

@@ -71,3 +71,15 @@ fake.ignoreDelete=true R.reset(r) step(18)
 assert(r.cleaning and r.attempts==5 and fake.deleted==n)
 fake.ignoreDelete=false R.reset(r) step(1) empty()
 print("PASS identity, seating, ownership and deletion failures block unsafe cleanup and allow retry")
+
+for _,case in {{"float",true},{"drift",15}} do
+    fake[case[1]]=case[2] add(1) step(8) empty() fake[case[1]]=nil
+end
+add(1) step(8)
+fake.pending=true add(2,21) step(4)
+fake.ignoreDelete=true R.reset(r) step(25)
+assert(r.attempts==5 and next(fake.requests))
+fake.pending=false step(9)
+assert(#r.units==2 and not next(fake.requests))
+fake.ignoreDelete=false step(9) empty()
+print("PASS refused grounding, displaced spawn and late result past a separate cleanup failure")

@@ -50,7 +50,7 @@ api("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",function(model,x,y,z)
     assert(fake.models[model] and not next(fake.requests) and not fake.loading)
     if fake.refuse then return 0 end
     fake.issued+=1
-    fake.requests[fake.issued]={model=model,x=x,y=y,z=z,hp=150,mission=false,owned=false}
+    fake.requests[fake.issued]={model=model,x=x+(fake.drift or 0),y=y,z=z,hp=150,mission=false,owned=false}
     return fake.issued
 end)
 api("VISE::_CREATE_RESULT","u32->i32,h",function(id)
@@ -102,9 +102,11 @@ api("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",function(level,g1,g2)
     fake.relations[g1*1000+g2]=level
 end)
 setter("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",function(a,g) a.group=g end)
+setter("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",function(a,g) a.default=g end)
+ped("PED::IS_PED_IN_COMBAT","h,h->b",function(a,h) return a.target==h and a.order=="attack" end)
 ped("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",function(a) return a.group end)
 setter("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->")
-setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return true end)
+setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return not fake.float end)
 setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->")
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->")
 setter("WEAPON::SET_ALLOW_ANY_WEAPON_DROP","h,b->")

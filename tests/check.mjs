@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 const { LuauState } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : 'luau-web')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const script = read('../scripts/rts_mouse.luau')
-const modules = ['rts_terrain', 'rts_infantry', 'rts_roster']
+const modules = ['rts_terrain', 'rts_infantry', 'rts_roster', 'rts_battle']
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)
@@ -17,10 +17,17 @@ try {
     .replace('-- LIBRARIES', () => loaders.join('\n'))
     .replace('-- UNIT MOCK', () => read('actors.luau'))
     .replace('-- UNIT TESTS', () => read('roster.luau'))
+    .replace('-- BATTLE TESTS', () => read('battle.luau'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- TERRAIN TESTS', () => read('terrain.luau'))
-  await vm.loadstring(harness, 'mouse_checks', true)()
+  try {
+    await vm.loadstring(harness, 'mouse_checks', true)()
+  } catch (error) {
+    const line = Number(error.message.match(/"mouse_checks"\]:(\d+):/)?.[1])
+    if (line) console.error(harness.split('\n').slice(line-2,line+1).join('\n'))
+    throw error
+  }
 } finally {
   vm.destroy()
 }

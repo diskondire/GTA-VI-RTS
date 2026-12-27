@@ -118,6 +118,7 @@ local function poll(t, dt)
     end
     t.point,t.status = validate(t,p)
     if t.point then
+        t.point.side,t.point.squad=p.side,p.squad
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
@@ -126,6 +127,7 @@ local function update(t, ped, click, dt)
     if click then
         Terrain.clear(t)
         t.queued = rayFor(t,click)
+        if t.queued then t.queued.side,t.queued.squad=click.side,click.squad end
         t.status = if t.queued then "Checking surface" else "Projection unavailable"
     end
     if t.probe then poll(t,dt) end
@@ -146,6 +148,7 @@ end
 
 function Terrain.tick(t, ped, click, dt)
     if not click and not t.probe and not t.queued then return end
+    local prior=t.point
     local ok, err = pcall(update,t,ped,click,dt)
     if not ok then
         Terrain.clear(t)
@@ -153,6 +156,11 @@ function Terrain.tick(t, ped, click, dt)
         t.status = "Terrain unavailable - see log"
         vise.log("[RTS Terrain] " .. tostring(err))
     end
+    if t.point~=prior then return t.point end
+end
+
+function Terrain.unit(t,p)
+    return project(t,p.x,p.y,p.z+0.8)
 end
 
 -- Reproject only after the camera has been moved. If a point temporarily

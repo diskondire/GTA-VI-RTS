@@ -87,7 +87,7 @@ local function advance(r,origin,j)
     elseif j.request then
         if collect(r,j) then
             if not j.unit then finish(r,j) return end
-            I.prepare(j.unit,r.groups[j.side])
+            I.prepare(j.unit,r.groups[j.side],j.point)
             j.start=r.now
             r.status="Equipping K17"
         elseif r.now-j.start>10 then
@@ -111,13 +111,14 @@ local function advance(r,origin,j)
             finish(r,j)
             return
         end
-        j.request,j.start=id,r.now
+        j.request,j.start,j.point=id,r.now,p
         r.status="Creating #"..(r.serial+1)
     end
 end
 
 function Roster.reset(r)
     table.clear(r.queue)
+    r.neutralize=r.neutralize or r.fighting
     r.fighting=false
     r.cleaning=true
     r.attempts,r.retry=0,0
@@ -131,19 +132,27 @@ end
 
 -- Errors for one unit must not prevent recovery of the others or the camera.
 function Roster.drain(r,dt)
-    if not r.cleaning or r.attempts>=5 then return end
+    local pending=r.job and r.job.request and not r.job.terminal
+    if not r.cleaning or (r.attempts>=5 and not pending) then return end
     r.retry-=dt
     if r.retry>0 then return end
+    if r.neutralize and pcall(I.relationships,r.groups,false) then r.neutralize=false end
     local ok,err=pcall(drainJob,r)
+    -- Never drop a late result because an unrelated deletion exhausted its
+    -- retries. Only a new terminal result or manual retry reopens that budget.
+    if pending and (not r.job or r.job.terminal) then r.attempts=0 end
+    if r.attempts>=5 then r.retry=0.5 return end
     local waiting=ok and r.job~=nil
     for i=#r.units,1,-1 do
-        local removed,gone=pcall(I.remove,r.units[i])
+        local u=r.units[i]
+        local removed,gone=pcall(I.remove,u)
         if removed and gone then table.remove(r.units,i)
         elseif not removed then err=gone end
     end
     if #r.units==0 and not r.job then
         ok,err=pcall(I.unregister,r.groups)
         if ok and not next(r.groups) then
+            r.neutralize=false
             r.cleaning=false
             Roster.note(r,"Field clear")
             return
@@ -163,7 +172,7 @@ end
 function Roster.tick(r,origin,dt)
     r.now+=dt
     if r.cleaning then Roster.drain(r,dt) return end
-    if not r.job then r.job=table.remove(r.queue,1) end
+    if not r.job and #r.queue>0 then r.job=table.remove(r.queue,1) end
     local j=r.job
     if not j or (j.poll and r.now<j.poll) then return end
     j.poll=r.now+0.04

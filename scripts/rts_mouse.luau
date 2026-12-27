@@ -1,7 +1,10 @@
--- GTA VI RTS | terrain experiment 02 | VISE 1.0.0, GTA VI 1.0.2.1
--- F7 toggles. End exits. Only frame-scoped gameplay controls and our own camera.
+-- GTA VI RTS | infantry experiment 03 | VISE 1.0.0, GTA VI 1.0.2.1
+-- F7 toggles. End exits. Game mutations stay on the script thread.
 local call = vise.native.call
 local Terrain = require("rts_terrain")
+local Roster = require("rts_roster")
+local Battle = require("rts_battle")
+local field = Roster.new()
 local ui = vise.ui
 local down = vise.input.is_key_down
 local hash = vise.joaat
@@ -14,6 +17,9 @@ local session = nil
 local pending = nil
 local pitch = math.rad(-72)
 local terrain = Terrain.new(pitch)
+local function projectUnit(p)
+    return Terrain.unit(terrain,p)
+end
 local MAX_ATTEMPTS = 4
 local restore, releaseGuard = false, false
 local previous = {}
@@ -95,12 +101,14 @@ local function stop(reason)
     pending = {cam = s.cam, reason = reason, attempts = 0}
     log(sources[mode] .. " last " .. s.source .. " | " .. summary(s))
     retryCleanup()
+    Roster.reset(field)
+    Roster.drain(field,0)
 end
 
 local function playable(ped)
     return vise.native.handle_valid(ped)
         and not call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
-        and not call("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, true)
+        and not call("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, true,false,false)
         and not call("CAMERA::IS_SCREEN_FADED_OUT", "->b")
 end
 
@@ -126,7 +134,7 @@ local function start()
         lefts = 0, rights = 0, drags = 0, ping = 0, source = "WAIT",
         ux = 0, uy = 0, nx = 0, ny = 0, px = 0, py = 0,
         upx = 0, upy = 0, npx = 0, npy = 0, ppx = 0, ppy = 0,
-        age = 0, hudGap = 0,
+        age = 0, hudGap = 0, screen = {},
     }
     local cx, cy, cz = cameraPosition(s)
     local cam = call("CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
@@ -167,6 +175,7 @@ local function pan(s, dt)
     end
     local x, y, z = cameraPosition(s)
     call("CAMERA::SET_CAM_COORD", "i32,v3,b->", s.cam, x, y, z, false)
+    return true
 end
 
 local function sample(value)
@@ -231,11 +240,18 @@ end
 local function clicks(s)
     local left, right = down(1), down(2)
     if left and not s.left then
-        s.dragU, s.dragV = s.u, s.v
+        s.dragU, s.dragV = s.displayU or s.u, s.displayV or s.v
+        s.dragSide = s.spawn
         s.lefts += 1
     elseif not left and s.dragU then
-        if math.max(math.abs(s.dragU - s.u) * s.aspect, math.abs(s.dragV - s.v)) > 0.006 then
+        local u,v=s.displayU or s.u,s.displayV or s.v
+        local drag=math.max(math.abs(s.dragU-u)*s.aspect,math.abs(s.dragV-v))>0.006
+        if drag then
             s.drags += 1
+        end
+        if s.displayU then
+            s.pickLeft={x0=s.dragU,y0=s.dragV,u=u,v=v,w=s.viewportWidth,h=s.viewportHeight,
+                screen=s.screen,drag=drag,side=s.dragSide}
         end
         s.dragU = nil
     end
@@ -243,11 +259,56 @@ local function clicks(s)
         s.rights += 1
         -- Snapshot the pointer the player saw, including HUD-only presses.
         if s.displayU then
-            s.click = {u=s.displayU, v=s.displayV, w=s.viewportWidth, h=s.viewportHeight}
+            s.click = {u=s.displayU, v=s.displayV, w=s.viewportWidth, h=s.viewportHeight,
+                screen=s.screen}
             s.ping, s.pingU, s.pingV = 0.25, s.displayU, s.displayV
         end
     end
     s.left, s.right = left, right
+end
+
+local function commands(s)
+    local reset=pressed(0x08) -- Backspace
+    local fight=pressed(0x20) -- Space
+    if reset or field.cleaning then
+        if reset then Roster.reset(field) end
+        s.spawn,s.pickLeft,s.click,s.dragU,s.ping=nil,nil,nil,nil,0
+        Terrain.clear(terrain)
+        return
+    end
+    if fight then
+        if not field.fighting and ((terrain.probe and terrain.probe.side and not terrain.probe.discard)
+            or (terrain.queued and terrain.queued.side) or (s.pickLeft and s.pickLeft.side)) then
+            field.status="Wait for spawn"
+            return
+        end
+        s.spawn,s.pickLeft,s.click,s.dragU=nil,nil,nil,nil
+        Terrain.clear(terrain)
+        Battle.toggle(field)
+        return
+    end
+    local left=s.pickLeft
+    s.pickLeft=nil
+    if left then
+        if left.side and not left.drag and not field.fighting then
+            if not s.click then s.click=left end
+        else
+            Battle.select(field,left)
+        end
+    end
+    local c=s.click
+    if c and not c.side then
+        c.squad=Battle.squad(field)
+        if #c.squad>0 then
+            local target=Battle.hit(c.screen,c.u,c.v,c.w,c.h)
+            if target then
+                Terrain.clear(terrain)
+                Battle.target(field,c.squad,target)
+                s.click=nil
+                if field.fighting then s.spawn=nil end
+            end
+        end
+    end
 end
 
 local function tick(dt)
@@ -266,6 +327,10 @@ local function tick(dt)
         suppress(mouseControls)
         if releaseGuard then releaseGuard = down(1) or down(2) end
     end
+    if not s and field.cleaning then
+        if exit or toggle then Roster.reset(field) end
+        Roster.drain(field,dt)
+    end
     if pending then
         if restore or exit or toggle then pending.attempts = 0 end
         restore = false
@@ -278,7 +343,7 @@ local function tick(dt)
         return
     end
     if not s then
-        if toggle and not releaseGuard then start() end
+        if toggle and not releaseGuard and not field.cleaning then start() end
         return
     end
     s.age += dt
@@ -307,8 +372,12 @@ local function tick(dt)
     if pressed(0xBB) then gain = math.min(32, gain * 2) end
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
     s.ping = math.max(0, s.ping - dt)
+    if pressed(0x31) and not field.fighting then s.spawn=1 end
+    if pressed(0x32) and not field.fighting then s.spawn=2 end
+    if pressed(0x33) then s.spawn=nil end
     pointer(s, dt)
     clicks(s)
+    commands(s)
     if pressed(0x2E) then -- Delete
         s.click, s.ping = nil, 0
         Terrain.clear(terrain)
@@ -319,10 +388,13 @@ local function tick(dt)
         Terrain.clear(terrain)
         terrain.status = "Waiting for camera"
     end
-    Terrain.tick(terrain, s.ped, s.click, dt)
+    local point=Terrain.tick(terrain, s.ped, s.click, dt)
     s.click = nil
-    pan(s, dt)
+    if point then Battle.point(field,s,point) end
+    Roster.tick(field,s,dt)
+    local moved=pan(s, dt)
     Terrain.reproject(terrain)
+    Battle.tick(field,projectUnit,moved)
 end
 
 local function drawDestination(t,w,h)
@@ -350,12 +422,12 @@ local function draw(s)
     s.displayU, s.displayV, s.viewportWidth, s.viewportHeight = s.u, s.v, w, h
     local x, y = s.u*w, s.v*h
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
-    ui.draw_rect(a, b, 382, 157, 0.023, 0.047, 0.058, 0.91, 5)
+    ui.draw_rect(a, b, 422, 211, 0.023, 0.047, 0.058, 0.91, 5)
     ui.draw_rect(a, b+7, 3, 22, 0.4, 1, 0.77, 1)
     local function row(i, label, highlight)
         ui.draw_text(a+14, b+9+i*18, label, if highlight then 0.48 else 0.88, 1, 0.88, 1)
     end
-    row(0, string.format("RTS / TERRAIN 02    %dm    F7 / END  Exit", math.floor(s.height)), true)
+    row(0, string.format("RTS / INFANTRY 03    %dm    F7 / END  Exit", math.floor(s.height)), true)
     row(1, string.format("M  %-7s   Last %-7s  %.3gx  Y %s", sources[mode], s.source, gain,
         if flip == 1 then "+" else "-"))
     row(2, string.format("U %+.4f %+.4f   N %+.4f %+.4f", s.ux, s.uy, s.nx, s.ny))
@@ -368,6 +440,7 @@ local function draw(s)
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
     drawDestination(terrain,w,h)
+    s.screen=Battle.draw(field,s.spawn,row,w,h)
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
@@ -391,6 +464,9 @@ local function draw(s)
 end
 
 ui.on_hud(function()
+    if not session and field.cleaning then
+        pcall(ui.draw_text,24,72,"RTS units - "..field.status,1,0.72,0.28,1)
+    end
     if pending and pending.attempts >= MAX_ATTEMPTS then
         pcall(ui.draw_text, 24, 48, "RTS camera cleanup pending. Tap End to retry.", 1, 0.72, 0.28, 1)
     end
@@ -406,6 +482,11 @@ vise.on_unload(function(reason)
     if reason == "shutdown" then return end
     if session or releaseGuard then pcall(suppress, mouseControls) end
     stop(reason)
+    if field.cleaning then
+        Roster.reset(field)
+        Roster.drain(field,0)
+        if field.cleaning then log("WARNING: outstanding units or spawn on "..reason) end
+    end
     -- No future tick on this instance after removal or hot reload.
     if pending then
         pending.attempts = 0
@@ -422,4 +503,4 @@ vise.on_tick(function(dt)
         if releaseGuard then pcall(suppress, mouseControls) end
     end
 end)
-log("02 ready | F7 on foot to start | End to exit")
+log("03 ready | F7 on foot to start | End to exit")

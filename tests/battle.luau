@@ -1,0 +1,175 @@
+-- Drive real F7, HUD-only clicks, virtual pointer, order and exit callbacks.
+local BLUE,RED,SELECT,FIGHT,RESET=0x31,0x32,0x33,0x20,0x08
+local function frames(n)
+    for _=1,n do frame(0.1) end
+end
+local function aim(x,y)
+    local steps=math.max(1,math.ceil(math.max(math.abs(cx-x),math.abs(cy-y))/140))
+    axes[U]={(x-cx)/(h*0.135*steps),(y-cy)/(h*0.135*steps)}
+    frames(steps)
+    axes[U]=nil
+    assert(math.abs(cx-x)<1.6 and math.abs(cy-y)<1.6)
+end
+local function point(i)
+    aim(icons[i].x,icons[i].y)
+end
+local function spawn(x,y)
+    aim(x,y)
+    keys[1]=true renderOnly() keys[1]=false renderOnly()
+    frames(8)
+end
+local function setup(n)
+    for side,key in {BLUE,RED} do
+        tap(key)
+        for i=1,n do
+            spawn(680+(side-1)*540+math.floor((i-1)/5)*74,365+((i-1)%5)*82)
+            assert(#icons==(side-1)*n+i,rows[11])
+        end
+    end
+    tap(SELECT)
+    assert(icons[1].b==1 and icons[n+1].r==1 and #bars==2*n and bars[1]==28)
+end
+local function empty()
+    assert(not next(fake.groups) and not next(fake.requests) and not next(fake.models))
+    assert(not next(fake.actors) and fake.issued==fake.releases and not unexpected)
+end
+local function selected(n)
+    assert(rows[10]:find("Selected "..n),rows[10])
+end
+local function box(x,y,tx,ty)
+    aim(x,y) keys[1]=true frame()
+    aim(tx,ty) keys[1]=false frame()
+end
+local function handle(i) return string.format("%016d",i) end
+
+tap(F7) active()
+local first=fake.issued+1
+local neighbor=string.rep("A",16)
+local civilian={x=10,y=28,z=5,model="0x0CF7D6E42B585A9F",ambient=true,hp=150}
+fake.actors[neighbor]=civilian
+setup(1)
+point(1) tap(1) selected(1)
+assert(#outlines==1 and outlines[1][3]==22)
+point(2) tap(2)
+assert(fake.attacks==2 and actor(handle(first)).target==handle(first+1))
+assert(fake.relations[301302]==5 and fake.relations[302301]==5)
+frames(15) assert(fake.attacks==2)
+tap(FIGHT)
+assert(fake.relations[301302]==3 and fake.relations[302301]==3)
+for _,a in fake.actors do
+    if a~=civilian then assert(a.order=="hold" and not a.target) end
+end
+tap(RESET)
+assert(fake.actors[neighbor]==civilian and not civilian.mission and not civilian.order)
+fake.actors[neighbor]=nil
+empty() active()
+print("PASS HUD-only placement, faction and health display, click selection, attack starts 1v1, ceasefire")
+
+first=fake.issued+1
+setup(3)
+box(780,605,600,305) selected(3)
+local moves=fake.moves
+aim(975,720) world.delay=4 tap(2)
+point(4) tap(1) selected(1)
+frames(6) world.delay=0
+assert(fake.moves==moves+3 and actor(handle(first+3)).order=="hold")
+local a,b,c=actor(handle(first)),actor(handle(first+1)),actor(handle(first+2))
+assert(a.goal.x~=b.goal.x and a.goal.y~=c.goal.y)
+a.x,a.y=a.goal.x,a.goal.y
+frames(4) assert(a.order=="hold" and b.order=="move")
+fake.route=2 frames(15) fake.route=nil
+assert(b.order=="hold" and c.order=="hold" and rows[11]:find("No route"))
+point(4) tap(2) assert(fake.attacks==2)
+aim(940,330) tap(2) frames(54)
+assert(rows[11]:find("Stalled"),rows[11])
+box(580,280,1360,800) selected(3)
+tap(FIGHT)
+for _,v in fake.actors do assert(v.order=="attack") end
+tap(RESET) active() empty()
+print("PASS 3v3 reverse and mixed boxes, movement snapshot, spacing, arrival, no route, stall and friendly guard")
+
+first=fake.issued+1
+setup(5)
+local before=fake.attacks
+tap(FIGHT)
+assert(fake.attacks==before+10 and rows[11]:find("5v5"))
+local cost=fake.unitsCalls
+for _=1,600 do frame() end
+print(string.format("INFO 5v5 steady actor calls %.2f/tick at 60 Hz, excluding camera and projection",
+    (fake.unitsCalls-cost)/600))
+assert((fake.unitsCalls-cost)/600<9 and fake.attacks==before+10)
+actor(handle(first)).order="interrupted"
+frames(34)
+assert(fake.attacks==before+11 and actor(handle(first)).order=="attack")
+box(600,300,750,750) selected(5)
+point(9) tap(2)
+local victim=handle(first+8)
+for i=0,4 do assert(actor(handle(first+i)).target==victim) end
+actor(victim).hp=75 frames(6) assert(bars[9]==14)
+actor(victim).hp=0 frames(6)
+assert(#icons==9 and rows[10]:find("Red 4"))
+for i=0,4 do assert(actor(handle(first+i)).target~=victim) end
+for _,v in fake.actors do if v.group==302 then v.hp=0 end end
+frames(6)
+assert(rows[11]:find("Blue wins") and #icons==5)
+local deleted=fake.deleted
+tap(RESET) empty() assert(fake.deleted==deleted+10)
+print("PASS 5v5 automatic orders, manual focus, supplied damage and deaths, retarget, victory and corpse reset")
+
+setup(1) tap(FIGHT)
+fake.ignoreDelete=true tap(RESET)
+assert(fake.relations[301302]==3 and fake.relations[302301]==3)
+for _,v in fake.actors do assert(v.order=="hold" and not v.target) end
+fake.ignoreDelete=false frames(4) empty()
+print("PASS interrupted native task recovery and ceasefire on delayed battlefield deletion")
+
+local issued=fake.issued
+tap(BLUE)
+world.delay=4 aim(700,500) tap(1) tap(RESET) frames(6)
+assert(fake.issued==issued) world.delay=0
+fake.pending=true tap(BLUE) spawn(680,540) tap(END)
+stopped() assert(next(fake.requests))
+tap(F7) stopped()
+fake.pending=false frames(4) empty()
+tap(F7) tap(RED) spawn(1270,540)
+fake.ignoreDelete=true tap(RESET) frames(16)
+assert(rows[11]:find("pending"))
+tap(END) stopped() frames(17)
+fake.ignoreDelete=false tap(END) empty()
+for _,reason in {"restore","native","reload","camera","player"} do
+    tap(F7) tap(BLUE) spawn(710,530)
+    assert(next(fake.actors))
+    if reason=="restore" then restore() frame()
+    elseif reason=="native" then ready=false frame() ready=true frame()
+    elseif reason=="reload" then unload("reload") frame()
+    elseif reason=="camera" then rendering=98 frames(2) assert(rendering==98) rendering=nil
+    else player+=1 frame() end
+    stopped() empty()
+end
+print("PASS stale spawn ray, pending exit, lockout and retry, restore, native outage, reload, takeover and player loss")
+
+tap(F7) tap(BLUE)
+world.delay=5 aim(680,540) tap(1) tap(FIGHT) frames(14)
+world.delay=0
+assert(#icons==1 and not rows[11]:find("LIVE"))
+local h1=handle(fake.issued)
+local original=actor(h1)
+keys[0x44]=true frame(0.1) keys[0x44]=false
+assert(icons[1].x<675)
+tap(HOME) tap(SELECT) point(1) tap(1) selected(1)
+fake.actors[h1]=nil frames(3)
+assert(#icons==0) selected(0)
+fake.actors[h1]={ambient=true,model=original.model}
+tap(RESET) assert(fake.actors[h1].ambient)
+fake.actors[h1]=nil empty()
+tap(END) stopped()
+print("PASS early start guard, pan alignment, disappearance and stale handle reuse without ambient writes")
+
+tap(F7) setup(10) tap(FIGHT)
+assert(rows[11]:find("10v10"))
+cost=fake.unitsCalls
+for _=1,120 do frame() end
+print(string.format("INFO exploratory 10v10 steady actor calls %.2f/tick at 60 Hz, excluding camera and projection",
+    (fake.unitsCalls-cost)/120))
+tap(END) stopped() empty()
+print("PASS exploratory 10v10 dispatch and exit cleanup (offline only)")

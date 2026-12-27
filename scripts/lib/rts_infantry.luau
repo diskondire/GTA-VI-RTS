@@ -2,7 +2,10 @@
 local Infantry = {}
 local call = vise.native.call
 local pistol = 0x5875B5DC -- K17
-Infantry.models = {"0x0CF7D6E42B585A9F", "0xAFC1AF61FA615800"} -- penthouse security 00/01
+Infantry.models = {
+    "0x0CF7D6E42B585A9F", -- vise-validate: model-hash (g_m_m_penthouse_security_00)
+    "0xAFC1AF61FA615800", -- vise-validate: model-hash (g_m_m_penthouse_security_01)
+}
 local names = {"VI_RTS_E03_BLUE", "VI_RTS_E03_RED"}
 
 function Infantry.relationships(groups, active)
@@ -68,7 +71,8 @@ end
 function Infantry.identity(u)
     local h = u.handle
     local exists = call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
-    if exists == false then return "gone" end
+    if exists == false then u.gone=true return "gone" end
+    if u.gone then return "unsafe" end
     if exists ~= true or call("ENTITY::IS_ENTITY_A_PED","h->b",h) ~= true
         or call("PED::IS_PED_A_PLAYER","h->b",h) ~= false
         or call("ENTITY::GET_ENTITY_MODEL","h->u64",h) ~= u.model
@@ -97,14 +101,6 @@ local function claim(u)
     return state
 end
 
-function Infantry.remove(u)
-    local state = claim(u)
-    if state == "gone" then return true end
-    if state ~= "owned" then return false end
-    call("ENTITY::DELETE_ENTITY","buf->",buffer.fromstring(u.handle))
-    return call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle) == false
-end
-
 function Infantry.live(u)
     return Infantry.identity(u) == "owned" and call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle) == false
 end
@@ -115,15 +111,33 @@ function Infantry.hold(u)
     u.move,u.target = nil,nil
 end
 
-function Infantry.prepare(u,group)
+function Infantry.remove(u)
+    if u.gone then return true end
+    local state = claim(u)
+    if state == "gone" then return true end
+    if state ~= "owned" then return false end
+    if (u.target or u.move) and not u.dead then
+        -- Share the ownership check. A task failure must not prevent deletion.
+        pcall(function()
+            if call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle)==false then Infantry.hold(u) end
+        end)
+    end
+    call("ENTITY::DELETE_ENTITY","buf->",buffer.fromstring(u.handle))
+    return call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle) == false
+end
+
+function Infantry.prepare(u,group,point)
     local h = u.handle
     assert(claim(u) == "owned", "Tracked identity or ownership refused")
     assert(call("ENTITY::IS_ENTITY_DEAD","h->b",h)==false, "Spawn not alive")
     call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",h,true)
+    call("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",h,group)
     call("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",h,group)
     assert(call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)==group,"Group assignment failed")
     u.group=group
-    call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false)
+    assert(call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false),"Grounding failed")
+    local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
+    assert((x-point.x)^2+(y-point.y)^2<=2^2 and math.abs(z-point.z)<=1.8,"Spawn drift")
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,6,true)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,7,true)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,8,false)
@@ -164,9 +178,10 @@ function Infantry.move(u,p,now)
     u.move={point=p,anchor=u.pos,start=now,changed=now}
 end
 
-function Infantry.attack(u,enemy)
+function Infantry.attack(u,enemy,now)
     call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,enemy.handle,0,16,-1,0)
     u.move,u.target=nil,enemy
+    u.checkCombat=now+3
 end
 
 return Infantry
