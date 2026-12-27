@@ -4,13 +4,19 @@ import { pathToFileURL } from 'node:url'
 const { LuauState } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : 'luau-web')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const script = read('../scripts/rts_mouse.luau')
-const terrain = read('../scripts/lib/rts_terrain.luau')
+const modules = ['rts_terrain', 'rts_infantry', 'rts_roster']
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)
-  vm.loadstring(terrain, 'rts_terrain', true)
+  const loaders = modules.map(name => {
+    const source = read('../scripts/lib/' + name + '.luau')
+    vm.loadstring(source, name, true)
+    return `modules.${name} = (function()\n${source}\nend)()`
+  })
   const harness = read('mock.luau')
-    .replace('-- TERRAIN LIBRARY', () => terrain)
+    .replace('-- LIBRARIES', () => loaders.join('\n'))
+    .replace('-- UNIT MOCK', () => read('actors.luau'))
+    .replace('-- UNIT TESTS', () => read('roster.luau'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- TERRAIN TESTS', () => read('terrain.luau'))

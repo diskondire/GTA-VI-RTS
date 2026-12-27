@@ -1,0 +1,138 @@
+-- Fake the bridge, not the RTS. Positions, casualties and asynchronous responses
+-- change only when a test supplies them. No route finding or damage simulation.
+local actorNatives={}
+local groupKeys={VI_RTS_E03_BLUE=301,VI_RTS_E03_RED=302}
+local fake={actors={},requests={},groups={},relations={},models={},issued=0,deleted=0,
+    attacks=0,moves=0,releases=0,sets=0,unitsCalls=0}
+local function api(name,expected,fn)
+    actorNatives[name]=function(sig,...)
+        signature(sig,expected)
+        fake.unitsCalls+=1
+        return fn(...)
+    end
+end
+local function actor(h)
+    if not fake.actors[h] or fake.actors[h].ambient then
+        unexpected=true
+        error("foreign or missing actor")
+    end
+    return fake.actors[h]
+end
+local function ped(name,expected,fn)
+    api(name,expected,function(h,...) return fn(actor(h),...) end)
+end
+local function setter(name,expected,fn)
+    ped(name,expected,function(a,...)
+        if a.player or not a.owned or not a.mission then unexpected=true error("foreign write") end
+        if fn then return fn(a,...) end
+    end)
+end
+api("STREAMING::IS_MODEL_A_PED","u64->b",function(m) return #m==18 end)
+api("STREAMING::REQUEST_MODEL","u64->",function(m) fake.models[m]=true end)
+api("STREAMING::HAS_MODEL_LOADED","u64->b",function(m) return fake.models[m] and not fake.loading end)
+api("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",function(m) fake.models[m]=nil end)
+api("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",function(x,y,z,on,b,flags)
+    assert(on and flags==12)
+    write3(b,x+(fake.snap or 0),y,z)
+    return not fake.noMesh
+end)
+api("ITEMSETS::CREATE_ITEMSET","b->i32",function() fake.sets+=1 return 71 end)
+api("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",function(x,y,z,r,set,kind)
+    assert(set==71)
+    if fake.occupied==kind then return 1 end
+    if kind==1 then
+        for _,a in fake.actors do if (a.x-x)^2+(a.y-y)^2<r*r then return 1 end end
+    end
+    return 0
+end)
+api("ITEMSETS::DESTROY_ITEMSET","i32->",function() fake.sets-=1 end)
+api("VISE::_CREATE_PED_TRACKED","u64,v3,f32->u32",function(model,x,y,z)
+    assert(fake.models[model] and not next(fake.requests) and not fake.loading)
+    if fake.refuse then return 0 end
+    fake.issued+=1
+    fake.requests[fake.issued]={model=model,x=x,y=y,z=z,hp=150,mission=false,owned=false}
+    return fake.issued
+end)
+api("VISE::_CREATE_RESULT","u32->i32,h",function(id)
+    local a=assert(fake.requests[id])
+    if fake.pending then return 1 end
+    if fake.failed then return 3 end
+    local h=string.format("%016d",id)
+    fake.actors[h]=a
+    return 2,h
+end)
+api("VISE::_CREATE_RELEASE","u32->b",function(id)
+    assert(fake.requests[id] and not fake.pending)
+    fake.requests[id]=nil
+    fake.releases+=1
+    return true
+end)
+api("ENTITY::DOES_ENTITY_EXIST","h->b",function(h) return fake.actors[h]~=nil end)
+ped("ENTITY::IS_ENTITY_A_PED","h->b",function() return true end)
+ped("PED::IS_PED_A_PLAYER","h->b",function(a) return a.player==true end)
+ped("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",function(a) return a.seated==true end)
+ped("ENTITY::IS_ENTITY_DEAD","h->b",function(a) return a.hp<=0 end)
+ped("ENTITY::GET_ENTITY_MODEL","h->u64",function(a) return a.model end)
+ped("ENTITY::GET_ENTITY_COORDS","h,b->v3",function(a) return a.x,a.y,a.z end)
+ped("ENTITY::GET_ENTITY_HEALTH","h->i32",function(a) return a.hp end)
+ped("ENTITY::GET_ENTITY_MAX_HEALTH","h,b->i32",function() return 150 end)
+ped("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",function(a) return a.mission end)
+ped("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",function(a) return a.owned end)
+ped("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",function(a,script,grab)
+    if a.mission or a.player or grab or not script then unexpected=true end
+    a.mission,a.owned=true,true
+end)
+api("ENTITY::DELETE_ENTITY","buf->",function(b)
+    local h=buffer.tostring(b)
+    local a=actor(h)
+    if a.player or a.seated or not a.owned or not a.mission then unexpected=true end
+    if not fake.ignoreDelete then fake.actors[h]=nil fake.deleted+=1 end
+    buffer.fill(b,0,0)
+end)
+api("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",function(k) return fake.groups[k]==true end)
+api("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",function(k,b)
+    if fake.groups[k] then unexpected=true end
+    fake.groups[k]=true
+    buffer.writeu32(b,0,k)
+    return true
+end)
+api("PED::REMOVE_RELATIONSHIP_GROUP","u32->",function(k) fake.groups[k]=nil end)
+api("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",function(level,g1,g2)
+    assert(fake.groups[g1] and fake.groups[g2])
+    fake.relations[g1*1000+g2]=level
+end)
+setter("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",function(a,g) a.group=g end)
+ped("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",function(a) return a.group end)
+setter("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->")
+setter("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",function() return true end)
+setter("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->")
+setter("PED::SET_PED_COMBAT_ABILITY","h,i32->")
+setter("WEAPON::SET_ALLOW_ANY_WEAPON_DROP","h,b->")
+setter("WEAPON::SET_PED_DROPS_WEAPONS_WHEN_DEAD","h,i32,b->")
+setter("VISE::_GIVE_ITEM_TO_PED","h,u32,i32->i32",function(a,key,count)
+    assert(key==0x5875B5DC and count==1)
+    a.gun=key
+    return 1
+end)
+ped("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",function(a,key) return a.gun==key and not fake.delayGun end)
+setter("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",function(a) a.equipped=true end)
+ped("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",function() return 42 end)
+setter("WEAPON::SET_PED_AMMO_BY_TYPE","h,u32,i32,u32->",function(a,key,n) assert(key==42) a.ammo=n end)
+ped("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",function(a) return a.ammo end)
+setter("WEAPON::_REFILL_AMMO_IN_CURRENT_PED_WEAPON","h->b",function() return true end)
+setter("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",function(a) a.target,a.order=nil,nil end)
+setter("TASK::TASK_STAND_STILL","h,i32->",function(a) a.order="hold" end)
+setter("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",function(a,b)
+    assert(buffer.len(b)==128 and buffer.readi32(b,32)==-1 and buffer.readf32(b,88)==40000)
+    a.order,a.target="move",nil
+    a.goal={x=buffer.readf32(b,8),y=buffer.readf32(b,12),z=buffer.readf32(b,16)}
+    fake.moves+=1
+end)
+ped("TASK::GET_NAVMESH_ROUTE_RESULT","h->u32",function() return fake.route or 1 end)
+setter("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",function(a,h)
+    local enemy=actor(h)
+    if a.hp<=0 or enemy.hp<=0 or not enemy.owned or a.group==enemy.group or not a.equipped
+        or fake.relations[a.group*1000+enemy.group]~=5 then unexpected=true end
+    a.target,a.order=h,"attack"
+    fake.attacks+=1
+end)

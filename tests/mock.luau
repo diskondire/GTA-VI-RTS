@@ -8,11 +8,16 @@ local tick, hud, unload, restore
 local cx, cy, w, h, rows, outlines = nil, nil, 1920, 1080, {}, {}
 local inHud, calls, unexpected = false, 0, false
 -- TERRAIN MOCK
+-- UNIT MOCK
 local function mock(name, sig, ...)
     calls += 1
     if inHud or not ready then unexpected = true error("wrong thread or offline") end
     if name == fault then error("simulated failure") end
     local a,b,c,d,e,f,g,i,j,k = ...
+    if actorNatives[name] and not (a==player and (name=="ENTITY::GET_ENTITY_COORDS"
+        or name=="ENTITY::IS_ENTITY_DEAD" or name=="PED::IS_PED_IN_ANY_VEHICLE")) then
+        return actorNatives[name](sig,...)
+    end
     if name == "PLAYER::PLAYER_PED_ID" then return player end
     if name == "ENTITY::IS_ENTITY_DEAD" then return dead end
     if name == "PED::IS_PED_IN_ANY_VEHICLE" then return vehicle end
@@ -59,7 +64,7 @@ local vise = {
         return p > 0
     end},
     input = {is_key_down=function(k) return keys[k] == true end, pad_axis=function(k) return axes[k] or 0 end},
-    joaat=function(s) return s end, log=function(s) table.insert(logs, s) end,
+    joaat=function(s) return groupKeys[s] or s end, log=function(s) table.insert(logs, s) end,
     on_tick=function(fn) tick=fn end, on_unload=function(fn) unload=fn end,
     events={on=function(name,fn) assert(name=="vise.mods.restore_all") restore=fn end},
     ui={
@@ -74,14 +79,12 @@ local vise = {
         draw_line=function(x,y,x1,y1) cx,cy = (x+x1)/2,(y+y1)/2 end,
     }
 }
-local function loadTerrain()
--- TERRAIN LIBRARY
-end
-local Terrain = loadTerrain()
+local modules={}
 local function require(name)
-    assert(name=="rts_terrain")
-    return Terrain
+    return assert(modules[name],name)
 end
+-- LIBRARIES
+local Terrain = require("rts_terrain")
 do
 -- SCRIPT UNDER TEST
 end
@@ -264,6 +267,9 @@ fault="" tap(END) stopped()
 print("PASS bounded camera cleanup, retry after native failure or no-op, lockout and manual recovery")
 do
 -- TERRAIN TESTS
+end
+do
+-- UNIT TESTS
 end
 tap(F7) local n=calls unload("shutdown") assert(n==calls)
 print("PASS shutdown without native calls")

@@ -1,0 +1,172 @@
+-- Build 1.0.2.1. Only the owner of a tracked result may pass a unit here.
+local Infantry = {}
+local call = vise.native.call
+local pistol = 0x5875B5DC -- K17
+Infantry.models = {"0x0CF7D6E42B585A9F", "0xAFC1AF61FA615800"} -- penthouse security 00/01
+local names = {"VI_RTS_E03_BLUE", "VI_RTS_E03_RED"}
+
+function Infantry.relationships(groups, active)
+    local relation = if active then 5 else 3 -- hate / ignore
+    for side=1,2 do
+        call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS", "i32,u32,u32->",
+            relation, groups[side], groups[3-side])
+    end
+end
+
+function Infantry.register(groups)
+    for side,name in names do
+        local key = vise.joaat(name)
+        assert(call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) == false, "Group already in use")
+        local out = buffer.create(8)
+        assert(call("PED::ADD_RELATIONSHIP_GROUP","u32,buf->b",key,out), "Group refused")
+        groups[side] = key
+        assert(buffer.readu32(out,0) == key and call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key),
+            "Group registration mismatch")
+        call("PED::SET_RELATIONSHIP_BETWEEN_GROUPS","i32,u32,u32->",1,key,key)
+    end
+    Infantry.relationships(groups,false)
+end
+
+function Infantry.unregister(groups)
+    for side,key in groups do
+        if call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) then
+            call("PED::REMOVE_RELATIONSHIP_GROUP","u32->",key)
+        end
+        if call("PED::_IS_RELATIONSHIP_GROUP_ADDED","u32->b",key) == false then groups[side]=nil end
+    end
+end
+
+local function near(p,kind,radius)
+    -- Count only. Never fetch an ambient handle, even for collision checks.
+    local set = call("ITEMSETS::CREATE_ITEMSET","b->i32",true)
+    if not set or set < 0 then return true end
+    local ok,count = pcall(call,"ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",
+        p.x,p.y,p.z,radius,set,kind)
+    call("ITEMSETS::DESTROY_ITEMSET","i32->",set)
+    return not ok or count ~= 0
+end
+
+function Infantry.distance2(a,b)
+    return (a.x-b.x)^2 + (a.y-b.y)^2
+end
+
+-- A valid terrain ray alone says nothing about the pedestrian navmesh.
+function Infantry.destination(origin,p,spawn)
+    if Infantry.distance2(origin,p)>45^2 or math.abs(p.z-origin.z)>6 then return nil end
+    local b = buffer.create(16)
+    buffer.fill(b,0,255)
+    if not call("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",p.x,p.y,p.z,true,b,12) then return nil end
+    local q = {x=buffer.readf32(b,0),y=buffer.readf32(b,4),z=buffer.readf32(b,8)}
+    if not (Infantry.distance2(p,q)<=1.5^2 and math.abs(q.z-p.z)<=0.8
+        and Infantry.distance2(origin,q)<=45^2 and math.abs(q.z-origin.z)<=6) then return nil end
+    if spawn and (Infantry.distance2(origin,q)<2^2 or near(q,1,1.4) or near(q,2,2.8)) then return nil end
+    return q
+end
+
+-- Fail closed on missing reads. A previously claimed entity must still belong
+-- to this script. Do not reclaim a lost mission entity, even for deletion.
+function Infantry.identity(u)
+    local h = u.handle
+    local exists = call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
+    if exists == false then return "gone" end
+    if exists ~= true or call("ENTITY::IS_ENTITY_A_PED","h->b",h) ~= true
+        or call("PED::IS_PED_A_PLAYER","h->b",h) ~= false
+        or call("ENTITY::GET_ENTITY_MODEL","h->u64",h) ~= u.model
+        or call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) ~= false then
+        return "unsafe"
+    end
+    local mission = call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+    if mission == false and not u.claimed then return "new" end
+    if mission ~= true or call("ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT","h->b",h) ~= true then
+        return "unsafe"
+    end
+    if u.group and call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h) ~= u.group then
+        return "unsafe"
+    end
+    return "owned"
+end
+
+-- Only an exact newly returned handle can cross this boundary.
+local function claim(u)
+    local state = Infantry.identity(u)
+    if state == "new" then
+        call("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",u.handle,true,false)
+        state = Infantry.identity(u)
+    end
+    if state == "owned" then u.claimed=true end
+    return state
+end
+
+function Infantry.remove(u)
+    local state = claim(u)
+    if state == "gone" then return true end
+    if state ~= "owned" then return false end
+    call("ENTITY::DELETE_ENTITY","buf->",buffer.fromstring(u.handle))
+    return call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle) == false
+end
+
+function Infantry.live(u)
+    return Infantry.identity(u) == "owned" and call("ENTITY::IS_ENTITY_DEAD","h->b",u.handle) == false
+end
+
+function Infantry.hold(u)
+    call("TASK::CLEAR_PED_TASKS_IMMEDIATELY","h,b,b->",u.handle,false,false)
+    call("TASK::TASK_STAND_STILL","h,i32->",u.handle,-1)
+    u.move,u.target = nil,nil
+end
+
+function Infantry.prepare(u,group)
+    local h = u.handle
+    assert(claim(u) == "owned", "Tracked identity or ownership refused")
+    assert(call("ENTITY::IS_ENTITY_DEAD","h->b",h)==false, "Spawn not alive")
+    call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",h,true)
+    call("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",h,group)
+    assert(call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)==group,"Group assignment failed")
+    u.group=group
+    call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,6,true)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,7,true)
+    call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,8,false)
+    call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
+    call("WEAPON::SET_ALLOW_ANY_WEAPON_DROP","h,b->",h,false)
+    call("WEAPON::SET_PED_DROPS_WEAPONS_WHEN_DEAD","h,i32,b->",h,1,true)
+    Infantry.hold(u)
+    u.maxHp = call("ENTITY::GET_ENTITY_MAX_HEALTH","h,b->i32",h,false)
+    assert(call("VISE::_GIVE_ITEM_TO_PED","h,u32,i32->i32",h,pistol,1)==1,"K17 request refused")
+end
+
+function Infantry.arm(u)
+    local h = u.handle
+    if not call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",h,pistol,0,false) then return false end
+    assert(Infantry.live(u),"Ownership lost during equipment")
+    call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,pistol,true,0,false,false,0)
+    local ammo = call("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",h,pistol)
+    if ammo == 0 then ammo = call("WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON","u32->u32",pistol) end
+    assert(ammo and ammo~=0,"Missing K17 ammo type")
+    call("WEAPON::SET_PED_AMMO_BY_TYPE","h,u32,i32,u32->",h,ammo,120,0xE5191663)
+    u.ammo=ammo
+    return true
+end
+
+function Infantry.move(u,p,now)
+    -- Inline 0x80-byte task struct. A positive engine timeout can warp a ped.
+    local b=buffer.create(0x80)
+    buffer.writef32(b,0x08,p.x)
+    buffer.writef32(b,0x0C,p.y)
+    buffer.writef32(b,0x10,p.z)
+    buffer.writef32(b,0x18,2)
+    buffer.writei32(b,0x20,-1)
+    buffer.writef32(b,0x24,0.65)
+    buffer.writef32(b,0x2C,40000)
+    buffer.writef32(b,0x58,40000)
+    call("TASK::TASK_FOLLOW_NAV_MESH_TO_COORD","h,sbuf->",u.handle,b)
+    u.target=nil
+    u.move={point=p,anchor=u.pos,start=now,changed=now}
+end
+
+function Infantry.attack(u,enemy)
+    call("TASK::TASK_COMBAT_PED","h,h,u32,i32,i32,i32->",u.handle,enemy.handle,0,16,-1,0)
+    u.move,u.target=nil,enemy
+end
+
+return Infantry
