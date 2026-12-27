@@ -1,14 +1,29 @@
-# GTA VI RTS — Experiment 02 · Terrain clicks and destination markers
+# GTA VI RTS — Experiment 03 · Infantry combat
 
 **[ChatGPT and Codex handoff](HANDOFF.md)** · [Offline checks](#offline-checks) · [Exit and recovery](#exit-and-recovery)
 
-This standalone single-player Luau prototype adds terrain picking to the overhead camera and virtual cursor from 01.1. Right-click a surface to place a green diamond at its world coordinates. Pan away and back to see whether the marker stays put. The prototype issues no unit orders.
+Build two squads on foot, direct either side and let Rockstar's AI fight from the overhead view. With no units selected, right-click still places the Experiment 02 diamond.
 
-**Offline tests passed. In-game testing is pending.** The target is VISE 1.0.0 with its HUD overlay on GTA VI 1.0.2.1. Keep the prototype separate from RydeME and leave the game installation untouched until the user requests live testing.
+**Offline tests passed. Live 5v5 is unverified.** The target is VISE 1.0.0 with its HUD overlay on GTA VI 1.0.2.1. Installation and game testing require explicit owner authorization.
 
-The runtime consists of [scripts/rts_mouse.luau](scripts/rts_mouse.luau) and [scripts/lib/rts_terrain.luau](scripts/lib/rts_terrain.luau). Preserve both paths. Node and the test files are only for offline checks.
+The standalone runtime is [scripts/rts_mouse.luau](scripts/rts_mouse.luau) and all four modules in [scripts/lib](scripts/lib). Preserve those paths. Only the offline harness needs Node.
+
+## Battle controls
+
+| Input | Action |
+|---|---|
+| 1 / 2 | Choose Blue / Red placement during setup. Left-click open ground for each unit |
+| 3 | Return to selection mode. Left-click a dot or drag a box. Click empty space to deselect |
+| Right-click ground | Send the selection to a small formation around the diamond |
+| Right-click enemy dot | Focus the selection on that unit and start both sides fighting |
+| Space | Start automatic combat or cease fire and hold position |
+| Backspace | Reset both armies, including casualties and queued spawns. Stay overhead |
+
+Use the top number row. Both sides are selectable. A mixed box chooses Blue. Wait for a surface result before clicking again because newer clicks replace unfinished rays. Count the colored dots and watch the ready totals before starting. Keep placements a few metres apart and away from the player. A yellow ring marks each selection. The bar above a dot shows health. Movement takes priority until arrival or failure, then automatic combat resumes if live.
 
 ## Later in-game checklist
+
+After authorization, run the camera checks first, then the [progressive infantry checks](HANDOFF.md#live-acceptance-after-authorization).
 
 1. Stand unarmed on foot in a quiet open area, outside missions, away from overhead structures. Close menus and turn off other camera mods. The world stays live. The player can still take damage.
 2. Tap **F7**. Expect a white crosshair at center, a diagnostic panel at upper left and a north-up view tilted 72 degrees down. **End** exits. F7 also toggles off.
@@ -20,13 +35,13 @@ The runtime consists of [scripts/rts_mouse.luau](scripts/rts_mouse.luau) and [sc
 
 The diamond is a HUD projection of a collision point. A roof or bridge can qualify. An obstacle can hide the ground while the diamond stays visible. Walkability, route availability and streaming outside the local area remain untested.
 
-## Controls
+## Camera and pointer controls
 
 | Input | Action |
 |---|---|
 | F7 / End | Toggle / exit |
-| Left drag | Draw a test rectangle |
-| Right click / Delete | Replace the destination / clear it and discard pending picks |
+| Left drag | Draw the selection rectangle |
+| Right click / Delete | Replace the marker / clear it and discard pending picks. Delete leaves issued tasks intact |
 | WASD | Pan within 45 m of the starting point |
 | Page Up / Page Down | Lower / raise the camera, 16–60 m above the starting elevation |
 | Home | Reset camera and recenter pointer while retaining the destination |
@@ -46,10 +61,12 @@ The diamond is a HUD projection of a collision point. A roof or bridge can quali
 
 ## Exit and recovery
 
+Backspace should show **Field clear** after deletion is confirmed. F7, End and camera loss also request unit cleanup. If cleanup remains pending, let the script keep ticking and tap End to retry. Never reload or remove the script or switch saves with a creation or deletion outstanding. A pending VISE spawn can outlive the script.
+
 If no HUD appears, use **End**. The script also requests exit after about two seconds of active ticks without a successful HUD draw. During normal operation it suppresses attack and aim on the exit tick and until both buttons are released. Exit and release the buttons before reloading scripts or changing saves.
 
 Camera cleanup checks which camera is rendering before switching back to gameplay. An unknown result defers cleanup. After four unsuccessful attempts, the script blocks new sessions and requests a manual retry. Release the mouse buttons and **tap End** again. The script cannot retry once unloaded or while native calls are unavailable. It never freezes or teleports the player or changes streaming focus.
 
 ## Offline checks
 
-With Node and `luau-web` 1.5.1 already available, run `node tests/check.mjs` from the repository root. An optional argument can point to an existing luau-web entry file. The harness compiles both Luau files and exercises their callbacks with simulated VISE calls. Expect 17 PASS lines, including 3,240 synthetic terrain picks. See the [handoff](HANDOFF.md) for the measured errors and remaining native checks.
+With Node and `luau-web` 1.5.1 available, run `node tests/check.mjs` from the repository root. An optional argument can point to an existing luau-web entry file. The harness compiles all five Luau files and exercises their callbacks with simulated VISE calls. Expect 29 PASS lines, including 3,240 synthetic terrain picks. See the [handoff](HANDOFF.md) for measurements and remaining native checks.
