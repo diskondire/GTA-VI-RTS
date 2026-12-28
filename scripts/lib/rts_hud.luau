@@ -360,6 +360,7 @@ local function toolbar(g,s,r,q,totals)
         g.icon(v[5],v[3]+21,30,17,tint)
         g.text(v[2],v[3]+38,22,12,tint,0,v[4]-43)
     end
+    g.btn(if r.cleaning or s.layout then 0 else "combat",389,12,102,36,"COMBAT",s.menu=="combat",nil,12)
     if s.menu or s.help then return end
     local active=q.side or s.commandSide
     local x,y=g.w-240,64
@@ -558,6 +559,46 @@ local function battles(g,s,r,which,canStage)
     end
 end
 
+local function combatPanel(g,s,r)
+    local x,y=dialog(g,"COMBAT TUNING",464,407)
+    local draft=s.tuneDraft or r.tuning or I.defaults
+    local active=r.tuning or I.defaults
+    g.text("All teams    /    On foot",x+16,y+49,11,dim,0)
+    g.btn("tuneLethal",x+274,y+42,174,24,if draft.lethal then "LETHAL DOWNS   ON" else "LETHAL DOWNS   OFF",draft.lethal)
+    for i,spec in I.knobs do
+        local k,title,lo,hi,_,unit=table.unpack(spec)
+        local top=y+71+(i-1)*39
+        local n=draft[k]
+        g.text(title,x+16,top+7,12,white,0)
+        g.btn(if n>lo then "tuneDown"..i else 0,x+278,top,34,29,"-")
+        g.text(tostring(n)..unit,x+362,top+7,12,if n==active[k] then white else C.accent)
+        g.btn(if n<hi then "tuneUp"..i else 0,x+414,top,34,29,"+")
+    end
+    local m=draft.extra
+    g.text(string.format("Attack Move     K17 %d m     PD-90 %d m     Rifles %d m",42+m,50+m,65+m),x+16,y+233,11,white,0)
+    g.text("Accuracy cap 60. Higher stock retained.",x+16,y+253,10,dim,0,433)
+    local report=s.tuneHint or r.tuneReport or "Orders stay active"
+    g.text(report,x+16,y+274,11,C.accent,0,430)
+    local sample
+    for _,u in r.units do
+        if not u.dead and not u.gone and u.accuracy and (not sample or u.selected) then
+            sample=u
+            if u.selected then break end
+        end
+    end
+    local example=if sample then string.format("Accuracy #%d     Stock %d     Target %d     Read %d",
+        sample.id,sample.accuracyBase,sample.accuracyGoal,sample.accuracy) else "Session presets A and B"
+    g.text(example,x+16,y+293,10,dim,0,430)
+    for i,id in {"A","B"} do
+        local left=x+16+(i-1)*219
+        g.btn("tuneSave"..id,left,y+317,104,30,"SAVE "..id)
+        g.btn(if r.tuneSlots and r.tuneSlots[id] then "tuneLoad"..id else 0,left+109,y+317,104,30,"LOAD "..id)
+    end
+    g.btn("tuneReset",x+16,y+360,125,32,"DEFAULTS")
+    g.btn("closeMenu",x+147,y+360,126,32,"CLOSE")
+    g.btn(if r.cleaning or r.tuneJob then 0 else "tuneApply",x+279,y+360,169,32,"APPLY",true)
+end
+
 local function menus(g,s,r,canStage,q)
     local which=if s.help then "help" else s.menu
     if which=="help" then
@@ -568,6 +609,7 @@ local function menus(g,s,r,canStage,q)
             "Shift + click    Queue","Ctrl / Shift + 1-9    Set / recall","Ctrl + Shift + 1-9    Clear","X    Stop      Z    Patrol"}
         local x,y=dialog(g,"CONTROLS",304,507)
         for i,v in lines do g.text(v,x+15,y+49+21*(i-1),12,white,0,274) end
+    elseif which=="combat" then combatPanel(g,s,r)
     elseif which=="teams" then roster(g,s,r)
     elseif which=="menu" then
         local x,y=dialog(g,"MENU",353,217)
@@ -805,13 +847,15 @@ local function notices(g,s,r,t,q)
         line+=32
     end
     local state=if r.cleaning then "RESETTING" elseif r.rampage then "RAMPAGE" elseif r.result then r.result
-        elseif r.fighting then "LIVE" elseif s.layout then "DEPLOYING" else "SETUP"
-    local cx=g.w/2
+        elseif s.layout then "DEPLOYING" else nil
     local label=if s.spawn then "Click ground to place" elseif s.pointOrder then s.pointOrder else state
-    local width=math.max(65,C.measure(label,10)+20)
-    g.hit(cx-width/2,69,width,25)
-    g.box(cx-width/2,69,width,25,C.panel)
-    g.text(label,cx,75,10,white)
+    if label then
+        local cx=g.w/2
+        local width=math.max(65,C.measure(label,10)+20)
+        g.hit(cx-width/2,69,width,25)
+        g.box(cx-width/2,69,width,25,C.panel)
+        g.text(label,cx,75,10,white)
+    end
     if not tool then
         if crewHint and crewHint~=message then
             local span=C.measure(crewHint,10)+22

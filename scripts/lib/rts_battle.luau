@@ -1160,7 +1160,8 @@ local function response(r,u)
     -- A lost first contact needs the same response as a dropped explicit
     -- Attack. Never interrupt an active turn or a burst to meet a timer.
     local opening=seen and not f.activity and not f.last
-    local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt or opening then 1.1 else 2.35)
+    local delay=if opening and u.advance and r.tuning then r.tuning.retry/1000 else 1.1
+    local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt then 1.1 elseif opening then delay else 2.35)
     local silent=active and stalled and now-p.start>=(if hurt then 1.55 else 4.5)
         and (hurt or manual or (f.activity and not u.order)) and elapsed>=(if hurt then 2 else 5)
     local recover=seen and distance<=range^2 and (dropped or silent)
@@ -1285,6 +1286,32 @@ local function reviewFire(r,u)
 end
 
 
+-- A knockdown alone is not a lethal injury. Require recent combat HP
+-- loss and two corroborated samples on the same tracked actor.
+local emptyInstigator=string.rep("\0",16)
+local function lethalDown(r,u,dying)
+    if not (r.tuning or I.defaults).lethal or not r.fighting or r.cleaning or u.responder
+        or u.ride or u.vehicleWait or u.street or u.equipping or u.hp<=0 or not u.claimed
+        or not u.combatLoss or r.now-u.combatLoss>5 or u.finishedDown then return end
+    local h=u.handle
+    local fatal=dying==true and call("PED::IS_PED_FATALLY_INJURED","h->b",h)==true
+    if not fatal and not (u.hp<=100 and call("PED::IS_PED_INCAPACITATED","h->b",h)==true
+        and call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)==true) then return end
+    if call("PED::IS_PED_SHOOTING","h->b",h)~=false or call("ENTITY::IS_ENTITY_UPRIGHT","h,f32->b",h,30)~=false
+        or not u.group or u.group~=r.groups[Factions.groupIndex(u)] or not table.find(r.units,u)
+        or not I.live(u) or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false
+        or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=emptyInstigator then return end
+    local prev=u.downCheck
+    if not prev or r.now-prev.at>1.3 or prev.handle~=h or prev.id~=u.id or prev.model~=u.model then
+        return {at=r.now,id=u.id,model=u.model,handle=h}
+    end
+    -- No player credit, no invincibility bypass, no repeated damage.
+    -- Only a subsequent engine death read can retire this record.
+    u.finishedDown=true
+    call("ENTITY::SET_ENTITY_HEALTH","h,i32,h,b,b->",h,0,emptyInstigator,true,false)
+    vise.log(string.format("[RTS AI] Lethal down requested #%d hp=%d",u.id,u.hp))
+end
+
 local function observe(r,u)
     local h=u.handle
     local exists=call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
@@ -1297,6 +1324,7 @@ local function observe(r,u)
     local before=u.hp
     u.hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
     if before and u.hp<before then
+        if r.fighting then u.combatLoss=r.now end
         if u.fire and u.target and u.fire.handle==u.target.handle then u.fire.hurt=r.now end
         if not u.damaged or (u.fire and not u.fire.hitLogged) then
             if u.fire then u.fire.hitLogged=true end
@@ -1319,7 +1347,7 @@ local function observe(r,u)
         return
     end
     -- Wounded peds can stop fighting long before the engine reports death.
-    -- Use the game's state. Keep the handle for reset and never apply damage.
+    -- Keep the handle until the engine confirms death and cleanup runs.
     if (u.hp<u.maxHp or u.outSince) and r.now>=(u.checkInjury or 0) then
         u.checkInjury=r.now+0.5
         if r.automatic then
@@ -1327,6 +1355,14 @@ local function observe(r,u)
             -- 100 HP. Keep the unit on the field and targetable until the
             -- engine confirms death. Suppress retasking only while dying.
             local dying=call("PED::_IS_PED_DYING","h->b",h)
+            if u.combatLoss then
+                local ok,pending=pcall(lethalDown,r,u,dying)
+                u.downCheck=if ok then pending else nil
+                if not ok and not u.downError then
+                    u.downError=true
+                    vise.log("[RTS AI] Down check unavailable #"..u.id)
+                end
+            end
             if dying==true then u.outSince=u.outSince or r.now
             elseif dying==false then u.outSince=nil end
         else
@@ -1497,7 +1533,10 @@ end
 local function advance(r,u)
     local a=u.advance
     if not a or not alive(u) or u.ride or u.vehicleWait or u.street or u.outSince or u.equipping or r.now<a.next then return end
-    a.next=r.now+0.32+0.025*(u.id%5)
+    local scouting=u.order and u.order.kind=="Attack Move" and not u.order.seek
+        and not u.inside and not u.discipline and not u.responder and not u.rampage
+    local settings=r.tuning or I.defaults
+    a.next=r.now+(if scouting then settings.scan/1000 else 0.32)+0.025*(u.id%5)
     if (r.fighting or (u.rampage and #r.responders>0)) and not u.holstered and u.discipline~="holdfire" then
         local function nearby(v,range)
             return enemyOf(r,u,v) and not v.outSince and math.abs(u.pos.z-v.pos.z)<=8
@@ -1521,9 +1560,7 @@ local function advance(r,u)
         end
         -- Look ahead inside the existing 10 m retention band. Keep the
         -- normal thresholds for pursuit, guard, area and restrictive orders.
-        local scouting=u.order and u.order.kind=="Attack Move" and not u.order.seek
-            and not u.inside and not u.discipline and not u.responder and not u.rampage
-        local target=contact(r,u,if scouting then range+8 else range)
+        local target=contact(r,u,if scouting then range+settings.extra else range)
         if target and I.live(u) then
             a.seen,u.retries,u.manual=r.now,0,nil
             attack(r,u,target,true)

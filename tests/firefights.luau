@@ -19,10 +19,7 @@ fake.baseAccuracy,fake.accuracyFault,fake.ignoreAccuracy=nil,nil,nil
 print("PASS accuracy boost is bounded, preserves higher defaults and requires readback on both sides")
 
 for _,range in {42,50,65} do
-    fake.noSightRange=range==42
-    fake.ignoreSight=range==50
     local u,v,a,b=field(2,1)
-    check("verified seeing range",u.seeing,if range==65 then 60 else nil)
     u.contact=range
     place(u,0) place(v,range+9)
     O.replace(v,"Stop")
@@ -40,8 +37,73 @@ for _,range in {42,50,65} do
     assert(not u.target and not u.advance)
     clear()
 end
-fake.noSightRange,fake.ignoreSight=nil,nil
-print("PASS Attack Move looks eight metres farther with LOS, Stop and independent seeing range checks")
+print("PASS Attack Move looks eight metres farther with LOS and Stop checks")
+
+do
+    local I=require("rts_infantry")
+    local u,v,a,b=field(6,3)
+    place(u,0) place(v,48)
+    for i=2,6 do
+        if i>2 then place(r.units[i],95+i) end
+        O.replace(r.units[i],"Stop")
+    end
+    local cfg=table.clone(I.defaults)
+    cfg.bonus=100 assert(not I.apply(r,cfg))
+    cfg.bonus=15 cfg.extra=0 cfg.scan=200
+    assert(I.apply(r,cfg) and not I.apply(r,cfg))
+    cfg.extra=10
+    local foreign=r.units[3]
+    local saved=foreign.id
+    foreign.id=1000
+    I.tuneTick(r)
+    assert(u.accuracy==45 and v.accuracy==45 and r.tuneJob and r.tuning.extra==0)
+    I.tuneTick(r) I.tuneTick(r) I.tuneTick(r)
+    foreign.id=saved
+    assert(foreign.accuracy==35 and not r.tuneJob and r.tuneReport:find("5/6",1,true))
+    issue(u,80,"Attack Move")
+    step(9) assert(not u.target and u.move)
+    local savedOrder=u.order
+    local writes=a.accuracyWrites
+    assert(I.apply(r,cfg))
+    step(10)
+    assert(u.order==savedOrder and u.target==v and a.accuracyWrites==writes)
+    assert(I.apply(r,I.defaults))
+    step(6)
+    assert(u.accuracy==35 and u.target==v and u.order==savedOrder)
+    assert(I.apply(r,cfg))
+    clear()
+    assert(not r.tuneJob and not I.apply({cleaning=true},cfg))
+end
+print("PASS live tuning is bounded, rejects stale identities and preserves Attack Move through changes and reset")
+
+for _,case in {"injury","dying","stumble","transient","immune","standing","fire","disabled","full","high","entering","nohit"} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,32)
+    O.replace(v,"Stop")
+    B.target(r,{u},v)
+    step(5)
+    if case=="disabled" then
+        r.tuning=table.clone(require("rts_infantry").defaults)
+        r.tuning.lethal=false
+    end
+    a.hp=if case=="full" then 150 elseif case=="high" then 120 else 67
+    if case=="nohit" then u.hp=a.hp end
+    a.wounded=case~="stumble" and case~="dying"
+    a.down=case~="dying"
+    a.fatal,a.dying=case=="dying",case=="dying"
+    a.upright,a.firing,a.immune=case=="standing",case=="fire",case=="immune"
+    a.entering=case=="entering"
+    step(3)
+    assert(not a.lethalCalls)
+    if case=="transient" then a.wounded,a.down=false,false end
+    step(24)
+    local finish=case=="dying" or case=="injury"
+    check("lethal down "..case,a.lethalCalls or 0,if finish or case=="immune" then 1 else 0)
+    assert((u.dead==true)==finish)
+    a.entering=false
+    clear()
+end
+print("PASS lethal downs require corroboration, damage and on-foot control, never infer death from a rejected request")
 
 -- The last two Red survivors had already fired in another wave. Move
 -- through the real order path before the explicit long-range assignment.

@@ -278,42 +278,90 @@ function Infantry.remove(u)
     return call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle) == false
 end
 
--- Small spawn-only adjustment. Preserve stronger defaults and never
--- compound it when changing guns, retrying combat or leaving cover.
-local function tuneAccuracy(u)
+-- These values belong to the current RTS runtime, never the squad library.
+Infantry.defaults=table.freeze({bonus=5,extra=8,scan=320,retry=1100,lethal=true})
+Infantry.knobs={
+    {"bonus","Accuracy bonus",0,25,5," pts"},
+    {"extra","Spotting bonus",0,10,2," m"},
+    {"scan","Scan interval",200,600,40," ms"},
+    {"retry","Dropped task retry",900,2300,200," ms"},
+}
+
+local function tuneAccuracy(u,settings)
     local h=u.handle
-    local base=call("PED::GET_PED_ACCURACY","h->i32",h)
-    if type(base)~="number" or not (base>=0 and base<=100) or base%1~=0 then return "stock="..tostring(base) end
-    local goal=if base<60 then math.min(base+5,60) else base
-    if goal>base then
+    local current=call("PED::GET_PED_ACCURACY","h->i32",h)
+    if type(current)~="number" or not (current>=0 and current<=100) or current%1~=0 then return "invalid read" end
+    -- Reapply from the original model value, never from a previous boost.
+    if u.accuracyBase and current~=u.accuracy and current~=u.accuracyBase then return "external change" end
+    local base=u.accuracyBase or current
+    u.accuracyBase=base
+    local goal=if base<60 then math.min(base+settings.bonus,60) else base
+    if goal~=current and not (u.accuracyGoal==goal and u.accuracy==current) then
         call("PED::SET_PED_ACCURACY","h,i32->",h,goal)
     end
-    local actual=if goal==base then base else call("PED::GET_PED_ACCURACY","h->i32",h)
+    local actual=if goal==current then current else call("PED::GET_PED_ACCURACY","h->i32",h)
     -- In game 35 -> 40 reads back 39 while 45 -> 50 reads back 50.
     -- Keep the observed improvement. Do not chase rounding with more writes.
     if actual~=goal and not (actual==goal-1 and actual>base) then
         return string.format("stock=%d requested=%d readback=%s",base,goal,tostring(actual))
     end
-    u.accuracy=actual
+    u.accuracy,u.accuracyGoal=actual,goal
     if u.id<=10 then
         vise.log(string.format("[RTS AI] Accuracy #%d stock=%d requested=%d readback=%d",u.id,base,goal,actual))
     end
     return true
 end
 
--- Newly claimed infantry only. The multiplier is a senses setting, not
--- proof of visual contact. Check the independent seeing-range readback.
-local function tuneSight(u)
-    local h=u.handle
-    local base=call("PED::_GET_PED_SEEING_RANGE","h->f32",h)
-    if type(base)~="number" or not (base>0 and base<=500) then return "stock="..tostring(base) end
-    call("PED::_SET_SENSES_RANGE_MULTIPLIER","h,f32->b",h,1.2)
-    local actual=call("PED::_GET_PED_SEEING_RANGE","h->f32",h)
-    if type(actual)=="number" and actual>base and actual<=base*1.21 then u.seeing=actual end
-    return "stock="..tostring(base).." readback="..tostring(actual)
+local function applyOne(r,ref)
+    local u=ref.unit
+    if u.id~=ref.id or u.model~=ref.model or u.handle~=ref.handle or not table.find(r.units,u)
+        or u.dead or u.gone or u.responder or u.ride or u.street or u.outSince or not u.ready or u.equipping
+        or not u.claimed or not u.group or u.group~=r.groups[Factions.groupIndex(u)] or not Infantry.live(u)
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)~=false
+        or call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",u.handle,false)~=emptyVehicle then return false end
+    return tuneAccuracy(u,r.tuning)==true
 end
 
-function Infantry.prepare(u,group,point)
+function Infantry.apply(r,draft)
+    if r.cleaning or r.tuneJob or r.placement or r.equip or #r.jobs>0 or #r.queue>0 then return false end
+    if type(draft.lethal)~="boolean" then return false end
+    local settings={lethal=draft.lethal}
+    for _,spec in Infantry.knobs do
+        local v=draft[spec[1]]
+        if type(v)~="number" or v<spec[3] or v>spec[4] or (v-spec[3])%spec[5]~=0 then return false end
+        settings[spec[1]]=v
+    end
+    local refs={}
+    for _,u in r.units do
+        if not u.dead and not u.gone and not u.responder then
+            table.insert(refs,{unit=u,id=u.id,model=u.model,handle=u.handle})
+        end
+    end
+    r.tuning=settings
+    r.tuneJob={refs=refs,index=1,confirmed=0}
+    r.tuneReport="Applying"
+    return true
+end
+
+function Infantry.tuneTick(r)
+    local j=r.tuneJob
+    if not j or r.cleaning then return end
+    for _=1,2 do
+        local ref=j.refs[j.index]
+        if not ref then break end
+        local ok,confirmed=pcall(applyOne,r,ref)
+        if ok and confirmed then j.confirmed+=1 end
+        j.index+=1
+    end
+    if j.index>#j.refs then
+        r.tuneJob=nil
+        r.tuneReport=if #j.refs==0 then "Applied to future deployments" else
+            string.format("Accuracy verified %d/%d   Unconfirmed %d",j.confirmed,#j.refs,#j.refs-j.confirmed)
+        vise.log("[RTS AI] "..r.tuneReport)
+    end
+end
+
+function Infantry.prepare(u,group,point,tuning)
     local h = u.handle
     local state,why=claim(u)
     assert(state == "owned","Tracked identity refused: "..tostring(why or state))
@@ -329,8 +377,8 @@ function Infantry.prepare(u,group,point)
     assert(call("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY","h,b->b",h,false),"Grounding failed")
     local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
     assert((x-point.x)^2+(y-point.y)^2<=2^2 and math.abs(z-point.z)<=1.8,"Spawn drift")
-    -- Lethal infantry combat. Let Rockstar resolve the weapon hit and the
-    -- death state. No scripted damage or changes to unrelated bystanders.
+    -- Let the engine resolve hits. A confirmed combat down can be
+    -- finalized by the roster observer if Lethal downs is enabled.
     call("PED::SET_PED_CAN_BE_INCAPACITATED","h,b->",h,false)
     call("PED::SET_PED_DIES_WHEN_INJURED","h,b->",h,true)
     call("PED::SET_PED_CAN_BE_TARGETED_WHEN_INJURED","h,b->",h,true)
@@ -356,9 +404,7 @@ function Infantry.prepare(u,group,point)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,19,false) -- CanCommandeerVehicles
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,28,false) -- CanShootWithoutLos
     if not u.responder then
-        local _,sight=pcall(tuneSight,u)
-        if u.id<=10 then vise.log("[RTS AI] Sight #"..u.id.." "..tostring(sight)) end
-        local ok,verified=pcall(tuneAccuracy,u)
+        local ok,verified=pcall(tuneAccuracy,u,tuning or Infantry.defaults)
         if (not ok or verified~=true) and u.id<=10 then
             vise.log("[RTS AI] Accuracy unconfirmed #"..u.id.." "..tostring(verified))
         end

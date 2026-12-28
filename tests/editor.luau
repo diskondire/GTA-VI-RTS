@@ -49,13 +49,23 @@ do
         local tab=if index==2 or index==3 or index>10 then 2 elseif index>=5 then 3 else 1
         if c.tab~=tab then use("tab"..tab) end
         if tab==1 and c.vehicles~=(index==4) then use(if index==4 then "vehicles" else "personnel") end
-        local row=role or (if index>10 then index-8 else 1)
+        local row=1
+        if tab~=3 then
+            local items=modules.rts_catalogue.rows(c,session.kits[c.side])
+            for i,item in items do
+                if item.index==index and (not role or item.role==role) then row=i break end
+            end
+        end
         if tab==3 then use("module1") use("configure") end
         while tab~=3 and row>c.offset+4 do use("down") end
         while row<=c.offset do use("up") end
         use(if role and role>1 then "role"..role else "pick"..index)
-        assert(not session.spawn and c.index==index and (not role or role==c.role))
-        if tab~=3 then use("placeChoice") end
+        assert(c.index==index and (not role or role==c.role))
+        if tab==2 then assert(session.spawn and session.placeIndex==index)
+        else
+            assert(not session.spawn)
+            if tab==1 then use("placeChoice") end
+        end
     end
     local function click(u,v,right) move(u,v) tap(if right then 2 else 1) end
     local function reset()
@@ -76,6 +86,17 @@ do
             tap(F2) frames(2)
             assert(has("MENU") and has("MAP") and has("TEAMS") and not has("BATTLES") and not has("LOCATIONS") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
             use("menu") assert(has("EXIT RTS")) use("menu") assert(not session.menu and not has("EXIT RTS"))
+            assert(not has("SETUP") and not has("LIVE"))
+            use("combat") assert(has("COMBAT TUNING"))
+            use("tuneLethal") use("tuneUp1") use("tuneSaveA") use("tuneReset")
+            assert(session.tuneDraft.bonus==5)
+            use("tuneLoadA") assert(session.tuneDraft.bonus==10)
+            use("tuneApply") frames(3)
+            assert(r.tuning.bonus==10 and not r.tuning.lethal and not r.tuneJob)
+            use("tuneLethal")
+            use("tuneDown1") assert(r.tuning.bonus==10)
+            use("tuneApply") frames(3) use("combat")
+            assert(r.tuning.bonus==5 and not session.menu)
             local bounds=session.drawnDrawer
             assert(math.abs((bounds[3]-bounds[1])*w/h*416/0.396-310)<0.001)
             assert(not Hud.hit(session,0.5,0.5))
@@ -108,9 +129,9 @@ do
     assert(has("CATALOGUE") and has("PERSONNEL") and has("VEHICLES"))
     use("collection2")
     assert(has("Police") and has("SWAT") and not available("pick1") and available("role2") and not session.spawn)
-    use("tab2") assert(has("Raid team (5)") and not has("Street crew (5)"))
+    use("tab2") assert(has("SWAT raid (5)") and not has("Mixed gang (5)"))
     use("collection3")
-    assert(not has("Raid team (5)") and has("Street crew (5)") and c.side==1)
+    assert(not has("SWAT raid (5)") and has("Mixed gang (5)") and c.side==1)
     use("tab3") assert(has("Quick Battle") and has("Custom Battle") and not has("All factions") and not session.layout)
     use("tab1") use("collection1")
     assert(not session.spawn and c.side==1 and not next(fake.actors))
@@ -1125,7 +1146,7 @@ do
         assert(not r.units[1].manual and not session.pointOrder and not t.probe)
         print("PASS contextual ground Move, Shift+LMB queue, hostile RMB Attack and exact selection")
     end
-    assert(fake.attacks>count and unit.manual and unit.target==hostile and r.fighting and has("LIVE") and not has("HOLD BATTLE"))
+    assert(fake.attacks>count and unit.manual and unit.target==hostile and r.fighting and not has("LIVE") and not has("HOLD BATTLE"))
     tap(0x20) frames(2) assert(r.fighting and not has("RESUME BATTLE"))
     choose(1) click(0.58,0.61) frames(16) assert(not session.spawn)
     assert(#r.units==7 and r.units[7].target and r.fighting,"live reinforcements")
@@ -1206,7 +1227,7 @@ do
         vise.native.resolve=function() return nil end
         local original=session.kits[1]
         fake.loaded=true
-        use("tab1") assert(not has("Raid team (5)"))
+        use("tab1") assert(not has("SWAT raid (5)"))
         use("tab2")
         for i,team in L.compositions do
             table.clear(requests)
@@ -1235,7 +1256,10 @@ do
         use("build") use("draftSize5") use("draftMember5") use("draftSize2")
         assert(session.edit.draft.at==2)
         tap(27) assert(not session.edit and not next(session.catalog.saved))
-        use("presets") use("pick11") use("placeChoice") use("build")
+        use("presets") use("pick11") assert(session.spawn)
+        use("destination") assert(session.spawn==2 and session.placeIndex==11)
+        use("destination") assert(session.spawn==1)
+        use("build")
         assert(not session.spawn and has("SQUAD BUILDER"))
         local before=fake.issued
         use("draftSize4") use("draftRole8") use("draftGun4") use("draftArmor1")
@@ -1279,7 +1303,8 @@ do
         end
         use("pick"..(#modules.rts_catalogue.templates+1))
         table.clear(requests)
-        use("placeChoice") move(0.38,0.41) frames(3)
+        assert(session.spawn and session.placeIndex==#modules.rts_catalogue.templates+1)
+        move(0.38,0.41) frames(3)
         assert(#session.preview==4 and session.preview[1].v>session.preview[2].v)
         click(0.38,0.41) frames(105)
         assert(#r.units==4 and #requests==4)
@@ -1313,7 +1338,7 @@ do
         assert(not session.popup and not session.layout and not t.probe and camera.z==z)
         use("army1") use("lineup1_"..(#C.templates+2))
         use("army2") use("lineup2_21")
-        assert(has("Bravo") and has("Trail patrol (4)") and has("Kits repeat to fill each team"))
+        assert(has("Bravo") and has("Ranger patrol (4)") and has("Kits repeat to fill each team"))
         assert(not next(fake.actors) and not session.layout and session.commandSide==selectedSide)
         local sequence=C.battleKits(session.catalog,1,session.kits[1])
         local enemy=C.battleKits(session.catalog,2,session.kits[2])
@@ -1383,7 +1408,7 @@ do
     assert(#r.units==12 and totals[3]==3 and totals[4]==3,r.status)
     use("side4") assert(#Hud.selection(r).troops==3)
     frames(3)
-    assert(r.fighting and has("LIVE"))
+    assert(r.fighting and not has("LIVE"))
     reset()
     use("teams") use("factions") use("count2") use("apply") use("side1")
     assert(r.sides==2)
@@ -1459,13 +1484,17 @@ do
     assert(camera.x==held,"pan must cancel tracking")
     tap(HOME) frames(2)
     print("PASS cinematic orbit, clean view mouse suppression, selected follow, WASD and Home release")
-    assert(r.fighting and has("LIVE"))
-    tap(0x20) frames(18) assert(r.fighting and has("LIVE"))
+    assert(r.fighting and not has("LIVE"))
+    tap(0x20) frames(18) assert(r.fighting and not has("LIVE"))
     use("menu") use(8) frames(8)
     for _,n in {20,40} do
         kit.peak=0
         use("menu") use("developer") use(if n==20 then 12 else 18) frames(n*23)
         assert(#r.units==2*n and has(tostring(n)),r.status)
+        use("combat") frames(2)
+        print("INFO combat panel "..kit.n)
+        assert(kit.n<=360,kit.n)
+        use("combat")
         use("teams") assert(has("1/"..n/5))
         use(13) assert(has("2/"..n/5)) use("closeMenu",true)
         use("side1") frames(20)
@@ -1497,7 +1526,7 @@ do
         use("closeEdit",true) use("tab3")
         use("module2") use("configure") use("army2") frames(2)
         print("INFO "..n.."v"..n.." module menu "..kit.n)
-        assert(has("River patrol (3)") and kit.n<=360)
+        assert(has("Kingfishers (3)") and kit.n<=360)
         tap(27) use("closeMenu",true) use("tab1")
         if n==40 then
             local C=modules.rts_catalogue
@@ -1568,7 +1597,7 @@ do
         use(9) assert(has("MENU"))
         frames(16)
         noClock()
-        assert(r.fighting and has("LIVE"))
+        assert(r.fighting and not has("LIVE"))
         print("INFO "..n.."v"..n.." sprite peak "..kit.peak)
         assert(kit.peak<=360,kit.peak)
         reset()

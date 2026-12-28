@@ -5,7 +5,7 @@ local L=require("rts_loadout")
 local Templates=require("rts_templates")
 local Catalogue={}
 Catalogue.collections={
-    {name="All factions",roles={1,2,3,4,5,6,7,8,9,10,11,12}},
+    {name="All factions",roles={1,9,10,2,3,7,8,4,6,5,11,12}},
     {name="Police",roles={2,3}},
     {name="Mafia",roles={4}},
     {name="Security",roles={1,9,10}},
@@ -30,6 +30,8 @@ for i,team in L.compositions do
     table.insert(templates,{"mixed"..i,team.name,"group",#team.members,composition=team})
 end
 Catalogue.templates=templates
+-- Presentation order only. Keep template IDs and saved slots stable.
+local presetOrder={11,12,14,15,16,20,21,17,18,19,13,23,22}
 
 Catalogue.open=Templates.open
 Catalogue.slots=Templates.slots
@@ -51,6 +53,12 @@ end
 
 function Catalogue.template(c,index)
     return templates[index] or c.saved[index-#templates]
+end
+
+function Catalogue.groupName(c,index)
+    local item=Catalogue.template(c,index)
+    if index==2 or index==3 then return I.roles[c.role].name.." ("..item[4]..")" end
+    return item[2]
 end
 
 function Catalogue.browse(c,tab,collection,vehicles,library)
@@ -81,13 +89,14 @@ function Catalogue.rows(c,kit)
     local function row(index,role)
         local item=Catalogue.template(c,index)
         local mixed=item.composition
-        local name=if role then I.roles[role].name else item[2]
+        local name=if role then I.roles[role].name else Catalogue.groupName(c,index)
         local gun=if index<=3 then L.guns[kit.gun].name else nil
         local detail=if mixed then mixed.detail elseif item[5] then "Blue and Red"
             elseif index==4 then "Up to 6 seats" else gun
         local tags=name.." "..detail
         if index>#templates then tags..=" "..Catalogue.slots[index-#templates] end
         if mixed then
+            if mixed.alias then tags..=" "..mixed.alias end
             local match=false
             for _,m in mixed.members do
                 if supports(c,m.role) then match=true end
@@ -95,7 +104,7 @@ function Catalogue.rows(c,kit)
             end
             if not match then return end
         elseif index==2 or index==3 then
-            tags..=" "..I.roles[c.role].name
+            tags..=" "..I.roles[c.role].name.." "..item[2]
         end
         if query~="" and not string.find(searchKey(tags),query,1,true) then return end
         local entry={index=index,role=role,name=name,gun=gun,detail=detail,icon=item[3],
@@ -112,7 +121,7 @@ function Catalogue.rows(c,kit)
         end
     elseif c.tab==2 then
         row(2) row(3)
-        for i=11,#templates do row(i) end
+        for _,i in presetOrder do row(i) end
     elseif c.vehicles then
         row(4)
     else
@@ -143,7 +152,8 @@ end
 -- loadout remains the default and shortcuts always use that loadout.
 function Catalogue.lineups(c,side)
     local choices={{"lineup"..side.."_1","LOADOUT",c.matchup[side]==1}}
-    for i=11,#templates+#Catalogue.slots do
+    for j=1,#presetOrder+#Catalogue.slots do
+        local i=presetOrder[j] or (#templates+j-#presetOrder)
         local item=Catalogue.template(c,i)
         if item and item.composition then
             table.insert(choices,{"lineup"..side.."_"..i,item[2],c.matchup[side]==i})

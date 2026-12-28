@@ -17,23 +17,23 @@ Loadout.guns={
 -- Presets use stock appearances and the same verified equipment queue as
 -- the inspector. They never rewrite a faction's custom infantry template.
 Loadout.compositions={
-    {name="Patrol detail (3)",detail="2 Police + 1 SWAT",members={
+    {name="Police patrol (3)",alias="Patrol detail",detail="2 Police + 1 SWAT",members={
         {role=2,gun=1},{role=3,gun=2,armor=25},{role=2,gun=1},
     }},
-    {name="Raid team (5)",detail="3 SWAT + 2 Police",members={
+    {name="SWAT raid (5)",alias="Raid team",detail="3 SWAT + 2 Police",members={
         {role=3,gun=3,armor=50},{role=3,gun=4,armor=50},{role=3,gun=2,armor=50},
         {role=2,gun=1},{role=2,gun=2},
     }},
-    {name="Street crew (5)",detail="2 Mafia + 2 Cartel + 1 Dealer",members={
+    {name="Mixed gang (5)",alias="Street crew",detail="2 Mafia + 2 Cartel + 1 Dealer",members={
         {role=4,gun=2},{role=4,gun=1},{role=6,gun=3},{role=6,gun=1},{role=5,gun=1},
     }},
     {name="SWAT pair (2)",detail="2 SWAT",members={
         {role=3,gun=3,armor=50},{role=3,gun=4,armor=50},
     }},
-    {name="VIP escort (3)",detail="2 Bodyguards + 1 Security",members={
+    {name="Security escort (3)",alias="VIP escort",detail="2 Bodyguards + 1 Security",members={
         {role=9,gun=2},{role=1,gun=1},{role=9,gun=2},
     }},
-    {name="Bank detail (4)",detail="2 Bank guards + 2 Security",members={
+    {name="Bank security (4)",alias="Bank detail",detail="2 Bank guards + 2 Security",members={
         {role=10,gun=1},{role=10,gun=1},{role=1,gun=2},{role=1,gun=3},
     }},
     {name="Mafia escort (3)",detail="2 Mafia + 1 Bodyguard",members={
@@ -42,19 +42,19 @@ Loadout.compositions={
     {name="Cartel squad (4)",detail="4 Cartel",members={
         {role=6,gun=3},{role=6,gun=2},{role=6,gun=1},{role=6,gun=5},
     }},
-    {name="Lookouts (2)",detail="2 Dealers",members={
+    {name="Dealer pair (2)",alias="Lookouts",detail="2 Dealers",members={
         {role=5,gun=1},{role=5,gun=2},
     }},
-    {name="Ranger pair (2)",detail="2 Park rangers",members={
+    {name="Park rangers (2)",alias="Ranger pair",detail="2 Park rangers",members={
         {role=7,gun=1},{role=7,gun=3},
     }},
-    {name="Trail patrol (4)",detail="2 Park + 2 Trail rangers",members={
+    {name="Ranger patrol (4)",alias="Trail patrol",detail="2 Park + 2 Trail rangers",members={
         {role=8,gun=4},{role=7,gun=1},{role=7,gun=2},{role=8,gun=6},
     }},
-    {name="River crew (4)",detail="2 Kingfishers + 2 Guards",members={
+    {name="Kingfishers (4)",alias="River crew",detail="2 Kingfishers + 2 Guards",members={
         {role=11,gun=2},{role=11,gun=1},{role=12,gun=4},{role=12,gun=3},
     }},
-    {name="River patrol (3)",detail="2 Kingfishers + 1 Guard",members={
+    {name="Kingfishers (3)",alias="River patrol",detail="2 Kingfishers + 1 Guard",members={
         {role=11,gun=2},{role=12,gun=6},{role=11,gun=1},
     }},
 }

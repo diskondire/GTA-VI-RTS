@@ -15,12 +15,15 @@ do
     c.index=12
     c.query="DUKE556"
     matches,chosen=C.rows(c,kit)
-    assert(#matches==2 and chosen==matches[1] and chosen.name=="Raid team (5)" and matches[2].index==14)
+    assert(#matches==2 and chosen==matches[1] and chosen.name=="SWAT raid (5)" and matches[2].index==14)
     C.browse(c,2,3) -- The escort has a Duke. The street crew has a PD-90.
     c.query="DUKE 556"
     assert(#C.rows(c,kit)==1 and C.rows(c,kit)[1].index==17)
     c.query="PD90"
-    assert(C.rows(c,kit)[1].index==13)
+    matches=C.rows(c,kit)
+    assert(#matches==2 and matches[1].index==17 and matches[2].index==13)
+    c.query="STREET CREW"
+    assert(#C.rows(c,kit)==1 and C.rows(c,kit)[1].index==13)
     C.browse(c,3)
     c.query="5V5"
     assert(#C.rows(c,kit)==1 and C.rows(c,kit)[1].index==6)

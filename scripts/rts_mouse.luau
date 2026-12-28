@@ -3,6 +3,7 @@
 local call = vise.native.call
 local Terrain = require("rts_terrain")
 local Roster = require("rts_roster")
+local Infantry=require("rts_infantry")
 local Motor=require("rts_transport")
 local Entry = require("rts_entry")
 local Battle = require("rts_battle")
@@ -1088,11 +1089,51 @@ local function configureBattle(s,a)
     if s.battleSides and s.battleSides>2 and c.index>7 then c.index=5 end
 end
 
+local function tuning(s,a)
+    if field.cleaning or s.layout then return end
+    if a=="combat" then
+        if s.menu=="combat" then s.menu=nil return end
+        s.menu,s.help,s.tuneHint="combat",false,nil
+        s.tuneDraft=table.clone(field.tuning or Infantry.defaults)
+        return
+    end
+    if s.menu~="combat" or not s.tuneDraft then return end
+    local draft=s.tuneDraft
+    local slot=a:sub(-1)
+    s.tuneHint=nil
+    if a=="tuneApply" then
+        if not Infantry.apply(field,draft) then s.tuneHint="Finish deployment or equipment changes before applying" end
+    elseif a=="tuneLethal" then
+        draft.lethal=not draft.lethal
+        s.tuneHint="Press Apply to confirm"
+    elseif a=="tuneReset" then
+        s.tuneDraft=table.clone(Infantry.defaults)
+        s.tuneHint="Defaults selected. Press Apply to use them."
+    elseif a=="tuneSaveA" or a=="tuneSaveB" then
+        field.tuneSlots=field.tuneSlots or {}
+        field.tuneSlots[slot]=table.clone(draft)
+        s.tuneHint="Saved "..slot.." for this script session"
+    elseif a=="tuneLoadA" or a=="tuneLoadB" then
+        if field.tuneSlots and field.tuneSlots[slot] then
+            s.tuneDraft=table.clone(field.tuneSlots[slot])
+            s.tuneHint="Loaded "..slot..". Press Apply to use it."
+        end
+    else
+        local i=tonumber(slot)
+        local spec=i and Infantry.knobs[i]
+        if not spec then return end
+        local delta=if a=="tuneUp"..i then spec[5] elseif a=="tuneDown"..i then -spec[5] else 0
+        draft[spec[1]]=math.clamp(draft[spec[1]]+delta,spec[3],spec[4])
+        s.tuneHint="Pending changes. Press Apply to use them."
+    end
+end
+
 local function uiAction(s,a)
     local c=s.catalog
     s.popup=nil
     if a~="search" then s.typing=nil end
-    if a=="units" then
+    if a=="combat" or (type(a)=="string" and a:sub(1,4)=="tune") then tuning(s,a)
+    elseif a=="units" then
         s.drawer=not s.drawer
         s.menu,s.help=nil,false
     elseif a=="dismiss" then releasePress(s)
@@ -1156,8 +1197,13 @@ local function uiAction(s,a)
         switchTeam(s,if a=="cycle" then current%field.sides+1 else tonumber(a:sub(5)))
     elseif a=="destination" then
         if s.layout then return end
+        local armed=s.spawn and s.fromDrawer and c.tab==2 and s.placeIndex
         modeChange(s)
         c.side=c.side%field.sides+1
+        if armed then
+            if armed<=3 then s.kits[c.side].role=c.role end
+            place(s,armed,c.side,true)
+        end
     elseif type(a)=="string" and (a:match("^tab[123]$") or a:match("^collection%d+$")
         or a=="personnel" or a=="vehicles") then
         if s.layout then return end
@@ -1181,6 +1227,10 @@ local function uiAction(s,a)
             if item.action==a then
                 modeChange(s)
                 c.index,c.role=item.index,item.role or c.role
+                if c.tab==2 and not field.cleaning and not Factions.locked(field) then
+                    if c.index<=3 then s.kits[c.side].role=c.role end
+                    place(s,c.index,c.side,true)
+                end
                 break
             end
         end
@@ -1341,6 +1391,7 @@ local function commands(s,dt)
     end
     local preserve=action=="units" or (action=="deselect" and s.spawn)
         or action=="assignGroup" or action=="splitGroup" or action=="menu" or action=="closeMenu"
+        or action=="combat" or (type(action)=="string" and action:sub(1,4)=="tune")
     if not s.layout and (s.awaitGround or (probe and (probe.side or (probe.squad and #probe.squad>0))))
         and ((event and not extending) or (action~=nil and not preserve) or down(0x24)) then
         s.awaitGround=nil
@@ -1806,7 +1857,7 @@ local function tick(dt)
             Terrain.clear(terrain)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
-                s.layout={group=true,name=item[2],clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
+                s.layout={group=true,name=Catalogue.groupName(s.catalog,s.placeIndex),clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
                     formation=item.composition and item.composition.formation,
                     n=item[4],base=#field.units,x=point.x,y=point.y,
                     z=point.z+0.8,yaw=s.yaw,index=1,tries=0,settle=s.age,repeatPlace=point.add}
@@ -1931,7 +1982,8 @@ local function draw(s)
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
     end
-    local clean=s.map or (s.tracking and s.hide and not s.debug)
+    local modal=s.menu=="combat" or (s.menu and s.popup~=nil)
+    local clean=s.map or modal or (s.tracking and s.hide and not s.debug)
     if not clean and (s.debug or not terrain.point or not terrain.point.side) then drawDestination(terrain,w,h) end
     local blues,reds,selected,totals
     if ui==sprites then
@@ -1941,7 +1993,7 @@ local function draw(s)
     s.screen,blues,reds,selected,totals,s.vehicleScreen=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean,s.height)
     s.vehicleScreen=s.vehicleScreen or {}
     if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected,totals) end
-    if clean and not s.map then s.hudGap=0 return end
+    if clean and not s.map and not modal then s.hudGap=0 return end
     local aim=s.areaAim
     if aim and aim.ring and not (clean or s.menu or s.help or s.hide) then
         local c=if aim.radius>=10 and aim.radius<=25 then Carbon.health else Carbon.warning

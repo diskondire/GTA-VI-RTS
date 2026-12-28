@@ -327,7 +327,7 @@ local function advance(r,origin,j)
                 finish(r,j)
                 return
             end
-            I.prepare(j.unit,r.groups[j.side],j.point)
+            I.prepare(j.unit,r.groups[j.side],j.point,r.tuning)
             if j.slot and j.slot.plan.formation then j.unit.formation=j.slot.plan.formation end
             j.start=r.now
             r.status="Equipping K17"
@@ -395,6 +395,7 @@ end
 function Roster.reset(r,manualRetry)
     if r.trace then Trace.stop(r,"reset") end
     r.controlGroups=nil
+    r.tuneJob,r.tuneReport=nil,nil
     r.areas,r.areaProbe,r.areaCursor=nil,nil,nil
     for _,u in r.units do Orders.clear(u) end
     local retryExits=manualRetry==true and r.cleaning and r.attempts>=5
@@ -493,6 +494,7 @@ function Roster.tick(r,origin,dt)
     if r.fighting then r.duration=(r.duration or 0)+dt end
     if r.cleaning then Roster.drain(r,dt) return end
     if r.placement and origin.layout~=r.placement then r.placement=nil end
+    I.tuneTick(r)
     Loadout.tick(r,Roster.note)
     if not r.placement and #r.jobs==0 and #r.queue>0 then start(r,table.remove(r.queue,1)) end
     if #r.jobs==0 then
