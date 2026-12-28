@@ -6,6 +6,7 @@ local T=require("rts_tactics")
 local R=require("rts_roster")
 local E=require("rts_entry")
 local P=require("rts_posts")
+local Trace=require("rts_telemetry")
 local A={}
 local distance=I.distance2
 local function point(p)
@@ -74,12 +75,16 @@ end
 
 -- Validate the snapped point too. Terrain height alone does not prove a route.
 local function checked(r,plan,p,u)
-    if not within(plan,p) then return end
-    local q=I.destination(r.center,p,false)
-    if not q or distance(q,p)>1.5^2 then return end
-    q=I.ground(q)
-    if not within(plan,q) or not I.loaded(r.center,q) or I.near(q,2,1.3)
-        or (distance(u.pos,q)>1.25^2 and I.near(q,1,0.95)) then return end
+    if not within(plan,p) then return nil,"outside" end
+    local q,why=I.destination(r.center,p,false)
+    if not q then return nil,why or "destination" end
+    if distance(q,p)>1.5^2 then return nil,"snap" end
+    q,why=I.ground(q)
+    if not q then return nil,why or "ground" end
+    if not within(plan,q) then return nil,"outside after snap" end
+    if not I.loaded(r.center,q) then return nil,"collision" end
+    if I.near(q,2,1.3) then return nil,"vehicle clearance" end
+    if distance(u.pos,q)>1.25^2 and I.near(q,1,0.95) then return nil,"ped clearance" end
     return q
 end
 
@@ -234,8 +239,11 @@ end
 
 local function march(r,m,q,leg)
     local u=m.unit
-    local dest=checked(r,m.plan,q,u)
+    local dest,why=checked(r,m.plan,q,u)
     if not dest or reserved(r,m.plan,dest,m) then
+        if r.trace then
+            Trace.area(r,u.id,if leg then "wave "..leg.wave else "post",why or "reserved")
+        end
         if leg then stop(r,m,"Search blocked") else A.progress(r,m,false) end
         return
     end

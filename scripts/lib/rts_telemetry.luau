@@ -13,6 +13,15 @@ local function emit(message)
     return pcall(vise.log,line)
 end
 
+-- User-armed, bounded post diagnostics. Keep these separate from the
+-- combat sample stream and report only decisions already made by the order.
+function Trace.area(r,id,event,result)
+    local t=r.trace
+    if not t or r.cleaning or (t.areaEvents or 0)>=128 then return end
+    t.areaEvents=(t.areaEvents or 0)+1
+    pcall(vise.log,string.format("[RTS Area] t=%.2f #%d %s %s",r.now,id,event,result))
+end
+
 function Trace.stop(r,reason)
     local t=r.trace
     if not t then return end

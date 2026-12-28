@@ -113,6 +113,51 @@ local function prepare(p)
     assert(not t.probe and p.scanAt)
     step(81)
 end
+do
+    local trace=require("rts_telemetry")
+    local function saw(first,fragment)
+        for i=first,#logs do
+            if logs[i]:find("[RTS Area]",1,true) and logs[i]:find(fragment,1,true) then return true end
+        end
+        return false
+    end
+    for _,enabled in {false,true} do
+        local first=#logs+1
+        local p,m=doorField()
+        if enabled then trace.toggle(r) end
+        p.fixed=true
+        prepare(p)
+        fake.locked=true
+        local moves=fake.moves
+        A.probe(r,t,player,Terrain.cover)
+        assert(p.scanned and not r.areaProbe and not t.probe and fake.moves==moves and fake.sets==0)
+        assert(saw(first,"locked 1")==enabled and saw(first,"mode 0 confirmed")==enabled)
+        if enabled then trace.toggle(r) end
+        reset()
+    end
+    local u=field(2,0)
+    local p=order({u},{},0,true)
+    trace.toggle(r)
+    local first=#logs+1
+    for _=1,10 do
+        if p.phase=="Sweep" then break end
+        arrive(p)
+        step(1)
+    end
+    assert(p.phase=="Sweep")
+    local z=fake.ground
+    fake.ground=z+2
+    for _=1,20 do arrive(p) step(1) end
+    fake.ground=z
+    assert(saw(first,"Ground height mismatch") and not p.completed and u.order.kind=="Stop")
+    local count=#logs
+    for _=1,160 do trace.area(r,1,"post","test") end
+    assert(r.trace.areaEvents==128 and #logs-count<128)
+    trace.toggle(r)
+    reset()
+    print("PASS P4 opt-in area telemetry reports sampled posture, locked scan and rejected sweep without new movement")
+end
+
 local function lane(p,m)
     A.probe(r,t,player,Terrain.cover)
     local ray=assert(t.probe,"lane missing "..tostring(p.scanned).." "..m.phase)

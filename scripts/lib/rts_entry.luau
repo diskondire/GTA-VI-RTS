@@ -359,6 +359,11 @@ function Entry.postDoor(p,now)
     release(scan)
     local d=scan.best
     if ok and d and d.handle and d.propId==d.id and not d.both and matchesRoom(d) then return d end
+    if p.field and p.field.trace then
+        if not ok then return nil,"scan fault" end
+        return nil,string.format("no verified door, checked %d/%d objects, doors %d locked %d ambiguous %d",
+            scan.i or 0,scan.n or 0,scan.doors or 0,scan.locked or 0,scan.ambiguous or 0)
+    end
 end
 
 function Entry.sameDoor(d)

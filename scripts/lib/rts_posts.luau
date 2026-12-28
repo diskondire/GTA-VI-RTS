@@ -4,6 +4,7 @@ local I=require("rts_infantry")
 local E=require("rts_entry")
 local T=require("rts_tactics")
 local O=require("rts_orders")
+local Trace=require("rts_telemetry")
 local call=vise.native.call
 local P={}
 
@@ -70,7 +71,10 @@ function P.settle(r,m)
     if s.done or r.now<s.due then return end
     s.done=true
     local ok,idle=pcall(still,u)
-    if not ok or not idle then return end
+    if not ok or not idle then
+        Trace.area(r,u.id,"settle",if ok then "not idle outdoors" else "read fault")
+        return
+    end
     if s.readAt then
         if r.now-s.readAt>0.8 then return end
         local read,errorDeg=pcall(facing,u.handle,m.angle)
@@ -83,7 +87,8 @@ function P.settle(r,m)
     if p.fixed then
         local read,fixed=pcall(I.posted,u)
         s.fixed=read and fixed==true
-        if not s.fixed then vise.log("[RTS Posts] Fixed posture unconfirmed #"..u.id) end
+        if s.fixed then Trace.area(r,u.id,"fixed","mode 0 confirmed")
+        else vise.log("[RTS Posts] Fixed posture unconfirmed #"..u.id) end
     end
     if p.face and not s.attempted then
         s.attempted=true
@@ -116,18 +121,20 @@ local function free(r,d)
 end
 
 local function candidate(r,p,within,reserved)
-    local d=E.postDoor(p,r.now)
-    if not d or not within(p,d) or not free(r,d) then return end
+    local d,why=E.postDoor(p,r.now)
+    if not d then return nil,why or "no verified door" end
+    if not within(p,d) or not free(r,d) then return nil,"outside or room reserved" end
     local best
     for _,m in p.members do
         local u=m.unit
         if (u.pos.x-d.x)*d.nx+(u.pos.y-d.y)*d.ny<=-1 and
             (not best or I.distance2(u.pos,d)<I.distance2(best.unit.pos,d)) then best=m end
     end
-    if not best or not still(best.unit) then return end
+    if not best or not still(best.unit) then return nil,"no idle street candidate" end
     local route=E.postRoute(best.unit,d)
-    if not route or not within(p,route.slot) or not within(p,route.exit)
-        or reserved(r,p,route.slot,best) or reserved(r,p,route.exit,best) then return end
+    if not route then return nil,"route unverified" end
+    if not within(p,route.slot) or not within(p,route.exit)
+        or reserved(r,p,route.slot,best) or reserved(r,p,route.exit,best) then return nil,"outside or slot reserved" end
     return best,route
 end
 
@@ -136,10 +143,15 @@ end
 function P.probe(r,p,attached,within,reserved)
     if not p.garrison or p.scanned or #p.members<2 then return end
     if not p.scanAt then p.scanAt=r.now+8 end
-    if r.now>p.scanAt+8 then p.scanned=true return end
+    if r.now>p.scanAt+8 then
+        p.scanned=true
+        Trace.area(r,p.members[1].unit.id,"garrison","scan window expired")
+        return
+    end
     if r.now<p.scanAt or not ready(r,p,attached) then return end
     p.scanned=true
     local ok,m,e=pcall(candidate,r,p,within,reserved)
+    Trace.area(r,p.members[1].unit.id,"garrison",if not ok then "candidate fault" elseif m then "checking lane" else e)
     if ok and m then
         local q,x=e.slot,e.exit
         local request={member=m,route=e,anchor=m.post,expires=r.now+1,
@@ -153,6 +165,7 @@ function P.result(r,request,attached)
     local m=request.member
     if m.lane~=request.route then return end
     m.lane=nil
+    Trace.area(r,m.unit.id,"lane",request.result or "discarded")
     if attached(m) and request.result=="open" and r.now<=request.expires then m.entryRequest=request end
 end
 
