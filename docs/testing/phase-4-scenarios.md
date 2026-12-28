@@ -1,10 +1,10 @@
 # Phase 4 · Offline scenarios
 
-**Branch** `develop/phase-4-scenarios` starts at the published P2B checkpoint `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. These [experimental modules](../../experiments/) are loaded solely by [the offline harness](../../tests/check.mjs). The runtime, Carbon controls and saved squads are unchanged. No scenario menu, game-side storage access or native trial is active. The last verified installed runtime remains `e25def5`.
+**Branch** `develop/phase-4-scenarios` starts at the published P2B checkpoint `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. These [experimental modules](../../experiments/) are loaded solely by [the offline harness](../../tests/check.mjs). The scenario experiments at `4851b61` do not change runtime scripts, Carbon controls or saved squads. No scenario menu, game-side storage access or native trial is active. The last verified installed runtime remains `e25def5`.
 
-## Related research
+## Separate tactical commands
 
-[Establish Defence and Secure Area](../research/automatic-area-defence.md) are proposed player commands awaiting approval. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
+[Establish Defence and Secure Area](area-orders.md) are implemented in this branch for offline testing. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
 
 ## Working rules
 
@@ -47,6 +47,6 @@ These are synthetic positions. The draft excludes entities, handles, objectives 
 
 ## Verification
 
-Run `node tests/check.mjs` from this branch with luau-web 1.5.1 or pass its existing module entry path. **294 groups passed**, including the 281 P2B groups and 13 scenario groups. [Area checks](../../tests/area_objective.luau) cover all four teams, exact deadlines at 10, 30 and 60 Hz, control changes, timeout and loss. [Integration checks](../../tests/scenario.luau) cover persistence guards, all five trigger types, concurrent objectives, unsafe placement, partial waves, capacity, stale input, simultaneous victory and late tracked-result cleanup. Strict VISE validation passed on 24 runtime and three experimental Luau files with zero errors and warnings. All eight Python combat trace tests passed. All observations were synthetic.
+Run `node tests/check.mjs` from this branch with luau-web 1.5.1 or pass its existing module entry path. **294 groups passed at the original scenario checkpoint**, including the 281 P2B groups and 13 scenario groups. [Area checks](../../tests/area_objective.luau) cover all four teams, exact deadlines at 10, 30 and 60 Hz, control changes, timeout and loss. [Integration checks](../../tests/scenario.luau) cover persistence guards, all five trigger types, concurrent objectives, unsafe placement, partial waves, capacity, stale input, simultaneous victory and late tracked-result cleanup. Strict VISE validation passed on 24 runtime and three experimental Luau files with zero errors and warnings. All eight Python combat trace tests passed. All observations were synthetic.
 
 **Pending native work after explicit authorization** includes wiring one controller into the editor lifecycle, verifying real staging and placement ownership, testing actual position freshness, checking streamed and obstructed zones, verifying team and equipment readbacks, measuring frame time, and confirming scenario cancellation, normal Field clear and storage recovery across a restart. No installed testing or P2B live verification is authorized by this branch.

@@ -1,14 +1,13 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Phase 4 · Isolated offline branch
+## Phase 4 · Area orders A–C · Offline checkpoint
 
-The owner authorized offline scenario work on `develop/phase-4-scenarios` from `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. The [scenario test record](docs/testing/phase-4-scenarios.md) covers the area rules, conditional reinforcements, deployment, completion and versioned draft codec. The offline harness passed 294 groups. The experimental modules are outside the installed script set. The P2B runtime tree is unchanged. Keep the installed reference at `e25def5`. Live verification, installation and integration into the main development branch remain on hold.
+On `develop/phase-4-scenarios` the owner authorized Stages A–C offline. The tested script and regression commit is [`d6eb6995328efa048e16a5a80169f3c702e28cd9`](https://github.com/diskondire/GTA-VI-RTS/commit/d6eb6995328efa048e16a5a80169f3c702e28cd9). Its parent `f8fc69a46983861f0b43a72cbe2abc3d48642fd1` is the research checkpoint before runtime changes. The [area test record](docs/testing/area-orders.md) covers controls, limitations, observed offline cost and native acceptance. The 25-script candidate adds `rts_area.luau` to this branch only. No asset or save format changes.
 
-### Area tactics research · Awaiting owner decision
-
-[Automatic area defence and securing](docs/research/automatic-area-defence.md) reviews the isolated scenario checkpoint `4851b61d9dc7600fafc05f7c246515b98950af50`. Establish Defence and Secure Area are unapproved tactical orders. The proposed first experiment is outdoor post assignment and return for one squad. Two native cover indicators are recorded as constant-zero stubs in the 1.0.2.1 audit. Keep Garrison explicit and verify real movement and sightlines before judging cover.
-
-This update changes documentation only. The 294 groups above cover the existing scenario prototype. No tactical prototype, game access or live verification took place. Wait for explicit approval before proceeding.
+* **Implemented offline.** Squad Info → Area issues Establish Defence or Secure Area for one to five eligible soldiers. Two ground clicks set the centre and 10–25 m radius. Search uses alternating checkpoints and observed arrivals. It transitions to defence after a quiet watch. Cover ranking is a geometry heuristic. Garrison remains explicit.
+* **Tested.** 315 Luau groups, eight Python tests, strict VISE on 25 runtime scripts and three experimental modules with zero errors or warnings. In the matched 40v40 fixture, area defence averaged 66.89 mocked actor calls/tick versus 51.57 for Hold. The popup and preview used 293 and 311 HUD pieces. These figures do not measure in-game performance.
+* **Still isolated.** The [scenario prototype](docs/testing/phase-4-scenarios.md) at `4851b61d9dc7600fafc05f7c246515b98950af50` remains test-only. No objective control over tactical orders. No Phase 3 integration. P2B stays at `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`.
+* **Hold.** Last verified installation `e25def53a70fe42a0ac7eb6b295418726ebe9382` was left untouched and uninspected. No live acceptance, install, merge or Stage D authorization. Preserve RydeME priority. No installed rollback is needed. For an offline comparison use a separate worktree at `f8fc69a`. Before any future authorized install verify the actual installation, backups, idle state and Field clear. Never reload during an encounter or pending cleanup.
 
 The following P2B handoff records the original baseline.
 

@@ -2,6 +2,8 @@
 
 A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly across the map, deploy infantry, send squads into buildings or shuttles and watch Rockstar AI fight. [Evidence, issues and rollback](HANDOFF.md). The [Carbon Compact Orders guide](docs/ui-preview/phase-5-bottom-left/README.md) links the approved design and [focused native test results](docs/testing/phase-5-carbon.md).
 
+**Phase 4 branch, offline only.** [Area orders](docs/testing/area-orders.md) are implemented here. The installed build remains `e25def5`. The [scenario prototype](docs/testing/phase-4-scenarios.md) is still separate and runs only in tests. No installation or live verification is authorized.
+
 ## First battle
 
 Start on foot away from traffic. Press **F2**, open **Map** with **T** and choose **Meadow**. On an empty field press **5** for 5v5. To use the mouse, open **Modules → Quick Battle → Configure**, choose **5v5** and click **Stage Battle**. Combat starts automatically when deployment finishes. **Shift+C** orbits the fight, **Shift+H** toggles the panels, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
@@ -136,9 +138,9 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 
 ## Installation
 
-**Offline P2B candidate.** The installed Carbon build is `e25def5`. Installation and live testing of this candidate remain on hold. See the [combat diagnostics and test record](docs/testing/combat-telemetry.md) for the new opt-in recorder, incident reader and firefight behaviour.
+**Offline Phase 4 candidate based on P2B.** The installed Carbon build is `e25def5`. Installation and live testing of this candidate remain on hold. See the [combat diagnostics and test record](docs/testing/combat-telemetry.md) for the new opt-in recorder, incident reader and firefight behaviour.
 
-After separate live authorization, with RTS off and cleanup complete, copy the [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The development set contains **24 Luau files and 428 PNGs**. Install `rts_mouse.luau`, its 23 libraries including `lib/rts_tactics.luau` and `lib/rts_telemetry.luau`, `lib/rts_symbols.png`, `lib/rts_panels.png`, `lib/rts_chart.png` and all 425 files in `lib/rts_icons/` together. Preserve the squad data, other scripts and the bundled VISE UI kit and atlas. There is no RydeME runtime dependency.
+After separate live authorization, with RTS off and cleanup complete, copy the [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The development set contains **25 Luau files and 428 PNGs**. Install `rts_mouse.luau`, its 24 libraries including `lib/rts_area.luau`, `lib/rts_tactics.luau` and `lib/rts_telemetry.luau`, `lib/rts_symbols.png`, `lib/rts_panels.png`, `lib/rts_chart.png` and all 425 files in `lib/rts_icons/` together. Preserve the squad data, other scripts and the bundled VISE UI kit and atlas. There is no RydeME runtime dependency.
 
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel zoom and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 
@@ -157,6 +159,12 @@ Wait for **Field clear**. If cleanup remains pending, let the script keep tickin
 If no HUD appears, use **End**. The script also requests exit after about two seconds of active ticks without a successful HUD draw. During normal operation it suppresses attack and aim on the exit tick and until both buttons are released. Exit and release the buttons before reloading scripts or changing saves.
 
 Camera cleanup checks which camera is rendering before switching back to gameplay. An unknown result defers cleanup. After four unsuccessful attempts, the script blocks new sessions and requests a manual retry. Release the mouse buttons and **tap End** again. The script cannot retry once unloaded or while native calls are unavailable. The editor never hides, freezes or teleports the player. Streaming focus follows the camera during travel. Home on an empty field and RTS exit clear the editor's focus.
+
+## Area orders on this branch
+
+Select one to five ready outdoor infantry on one command team and choose **Area** next to **Edit** in Squad Info. Choose **Establish Defence** or **Secure Area**, then click the centre and a second ground point 10–25 m away. The dotted preview estimates the radius on level terrain. Right-click or Escape cancels aiming. **X** stops an active order. Replace an area order before queuing waypoints.
+
+Defence assigns posts and returns soldiers after contact. Secure requires Fire at will and hands off to defence after the checked sweep and quiet period. A sweep can finish while hidden opposition still contests a scenario. Garrison remains a separate command.
 
 ## Offline checks
 
