@@ -81,6 +81,44 @@ for _,case in {"expiry","cancel","replace","neutral","death","fault","unknown","
 end
 print("PASS the opening turn expires and yields to evidence changes, replacements, other contacts and safety gates")
 
+do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,4)
+    assert(F.set(r,1,2,3)) r.policyChanged=true
+    issue(u,30,"Attack Move") issue(v,-18,"Attack Move")
+    step(7)
+    assert(not r.fighting and u.move and v.move and not u.target and not v.target)
+    u.advance.next,v.advance.next=r.now+0.4,r.now+0.4
+    assert(F.set(r,1,2,5)) r.policyChanged=true
+    step(1,0.02)
+    assert(r.fighting and u.advance.next<=r.now and v.advance.next<=r.now,"new hostility scan")
+    step(7,0.02)
+    assert(u.target==v and v.target==u)
+    clear()
+    print("PASS late hostility discards stale travel scan timers without bypassing the observation budget")
+end
+
+do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,4)
+    issue(u,30,"Attack Move")
+    for _=1,12 do step(1) if u.target==v then break end end
+    assert(u.target==v)
+    a.observed,a.fx,a.fy,b.hidden=v.handle,-1,0,true
+    local f,attacks=u.fire,fake.attacks
+    step(22)
+    assert(u.target==v and not u.move)
+    -- A positive facing dot can lead the actual sightline by one scan.
+    a.fx,a.fy=0.36,0.93
+    step(6)
+    assert(u.target==v and not u.move and u.fire==f and fake.attacks==attacks,"mid-turn sight lag")
+    a.observed=nil
+    step(6)
+    assert(u.move and not u.target)
+    clear()
+    print("PASS the original close combat task survives a mid-turn sight lag but yields on losing its verified peer")
+end
+
 -- Three occluded contacts on each side outrank the front soldier.
 -- Only supply forward progress while the real controller requests a walk.
 for _,hz in {10,30,60} do

@@ -120,7 +120,7 @@ print("PASS six candidate incidents from timed real sampler inputs, with duplica
 restart()
 -- Recreate the close contact with real snapshot reads. Transient sight
 -- loss and stale or contradictory observations must not assert a pass.
-for _,case in {"lost","no sight","short","restored","weapon","no match","shot","unknown","gap","ammo","moved","hold","patrol","first","drop"} do
+for _,case in {"lost","no sight","short","restored","weapon","no match","shot","unknown","gap","ammo","moved","hold","patrol","first","drop","late","prior fault"} do
     restart()
     O.replace(u,if case=="patrol" then "Patrol" else "Attack Move")
     u.advance,u.target,a.target,a.order={},v,v.handle,"attack"
@@ -129,6 +129,13 @@ for _,case in {"lost","no sight","short","restored","weapon","no match","shot","
     b.hidden=case=="no sight"
     if case=="first" then a.fx=-1 end
     sample(0.22)
+    if case=="late" or case=="prior fault" then
+        a.fx=-1
+        if case=="prior fault" then fault="PED::GET_CURRENT_TARGET_FOR_PED" end
+        sample(0.22)
+        fault=""
+        sample(0.22)
+    end
     a.fx,b.hidden=-1,true
     for i=1,(if case=="short" then 5 else 7) do
         if case=="restored" and i==4 then b.hidden=false end
@@ -143,7 +150,7 @@ for _,case in {"lost","no sight","short","restored","weapon","no match","shot","
         fault=""
         a.order,a.firing="attack",nil
     end
-    if case=="lost" then
+    if case=="lost" or case=="late" then
         assert(r.trace.incidents==1 and r.trace.tracks[u].cooldown.turnaway,case)
     else
         assert(r.trace.incidents==0,case)

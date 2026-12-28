@@ -180,15 +180,23 @@ local function turnedAway(a)
 end
 local function facingLoss(history,s)
     if not s.advance or s.kind~="AttackMove" or s.mode~="W" or s.d>10 or not turnedAway(s) then return end
-    local start=s.t
+    local start,newer,opening=s.t,s.t,false
     for i=#history,1,-1 do
         local a=history[i]
         if not quiet(a) or a.peer~=s.peer or not a.advance or a.d>10 or a.ammo~=s.ammo
-            or start-a.t>0.55 or s.t-a.t>3.5 then return end
-        if a.los==true and a.face and a.face>=0 and s.t-start>=1
-            and (a.target==s.peer or (a.moving and a.target==0)) then return start end
-        if not turnedAway(a) then return end
-        start=a.t
+            or newer-a.t>0.55 or s.t-a.t>3.5 or a.los==nil or not a.face then return end
+        newer=a.t
+        if not opening and turnedAway(a) then
+            start=a.t
+            continue
+        end
+        -- The body can turn away while LOS still reports true. Require
+        -- a full second of uninterrupted loss, then find the earlier
+        -- forward sight without bridging an unknown read or task change.
+        if s.t-start<1 then return end
+        if a.los and a.face>=0 and (a.target==s.peer or (a.moving and a.target==0)) then return start end
+        if a.target~=s.peer or a.native~=s.peer or a.combat~=true or a.moving then return end
+        opening=true
     end
 end
 

@@ -270,6 +270,15 @@ local function begin(r)
     local sizes={}
     for i,n in totals do if participants[i] then table.insert(sizes,tostring(n)) end end
     r.fighting,r.contenders,r.result=true,participants,nil
+    -- While neutral, walking units still update their staggered travel
+    -- timers. A fresh battle must not inherit that delay on a live leg.
+    -- The next ordinary actor observation still owns all target checks.
+    if r.automatic then
+        for _,u in r.units do
+            if participants[u.side] and u.advance and u.move and Orders.valid(u)
+                and u.order.kind=="Attack Move" then u.advance.next=r.now end
+        end
+    end
     I.relationships(r.groups,true,r)
     R.note(r,"Battle "..table.concat(sizes,"v"))
     return true
@@ -1223,13 +1232,14 @@ end
 
 -- A late Attack Move can coast past a visible peer while both native
 -- combat tasks are still active. Wait only on the original task and leg
--- while actually facing away. No turn, shot, pursuit or retry is issued.
-local function turning(u,v)
+-- after observing a turn away. Facing can recover ahead of sight.
+-- No turn, shot, pursuit or retry is issued.
+local function turning(u,v,started)
     if call("PED::GET_CURRENT_TARGET_FOR_PED","h->h",u.handle)~=v.handle
         or call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,v.handle)~=true or not I.drawn(u) then return false end
     local x,y=call("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",u.handle)
     local n=x*x+y*y
-    return n>=0.64 and n<=1.11 and x*(v.pos.x-u.pos.x)+y*(v.pos.y-u.pos.y)<0
+    return n>=0.64 and n<=1.11 and (started or x*(v.pos.x-u.pos.x)+y*(v.pos.y-u.pos.y)<0)
 end
 
 local function allowTurn(r,u,v,a,f)
@@ -1239,8 +1249,8 @@ local function allowTurn(r,u,v,a,f)
         or deferred(r,u,v) or not table.find(r.units,v) or math.abs(u.pos.z-v.pos.z)>2.5 then return false end
     local d=I.distance2(u.pos,v.pos)
     if d<1 or d>10^2 then return false end
-    local ok,away=pcall(turning,u,v)
-    return ok and away
+    local ok,waiting=pcall(turning,u,v,f.turning)
+    return ok and waiting
 end
 
 -- Attack move owns a formation slot even when Rockstar replaces the
@@ -1280,10 +1290,8 @@ local function advance(r,u)
         end
         -- A visible replacement still takes priority over a lost contact.
         if opening and allowTurn(r,u,u.target,a,opening) then
-            if r.trace and opening.gun and not opening.turnLogged then
-                opening.turnLogged=true
-                trace(r,u,"turn-wait")
-            end
+            if r.trace and opening.gun and not opening.turning then trace(r,u,"turn-wait") end
+            opening.turning=true
             return
         end
     end
