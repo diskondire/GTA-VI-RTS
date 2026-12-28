@@ -1,6 +1,8 @@
 # Stage D · Optional defensive posts
 
-**Offline only.** Tested [`38d2068ee6023761de67fc859a7ad1fc48ca3e79`](https://github.com/diskondire/GTA-VI-RTS/commit/38d2068ee6023761de67fc859a7ad1fc48ca3e79) on `develop/phase-4-scenarios`. The comparison and rollback point is [`630d494`](https://github.com/diskondire/GTA-VI-RTS/commit/630d4944db5c9cacc5a2dc38a56ad71726bb0383), containing the [A–C implementation](area-orders.md). No game access, installation, VISE reload, live telemetry or changes to RydeME, saved squads, settings or mods. The last verified installation is `e25def5`.
+[Live verification and open limitations](area-live.md) cover the later runtime checks. The following offline results describe the original candidate.
+
+**Offline checkpoint.** Tested [`38d2068ee6023761de67fc859a7ad1fc48ca3e79`](https://github.com/diskondire/GTA-VI-RTS/commit/38d2068ee6023761de67fc859a7ad1fc48ca3e79) on `develop/phase-4-scenarios`. The comparison and rollback point is [`630d494`](https://github.com/diskondire/GTA-VI-RTS/commit/630d4944db5c9cacc5a2dc38a56ad71726bb0383), containing the [A–C implementation](area-orders.md). No game access, installation, VISE reload, live telemetry or changes to RydeME, saved squads, settings or mods. The installation at that checkpoint was `e25def5`.
 
 ## Controls and limits
 
@@ -16,7 +18,7 @@ Open **Squad Info → Area** with one to five eligible soldiers on one team. Ena
 
 ## Entrance and combat checks
 
-1. After the defence probe window starts, allow eight seconds for outdoor ranking, then up to eight more to obtain a quiet opportunity. Manual picks and door searches take priority. Read one batch of at most eight objects within the smaller of 16 m and the radius. Release its item set on a miss or read failure. No pins, synthetic entrances, unlocking, prop writes or new streaming requests.
+1. After the defence probe window starts, allow eight seconds for outdoor ranking, then up to eight more to obtain a quiet opportunity. Manual picks and door searches take priority. In `0eb2e80` independently reread one marked physical door within the smaller of 16 m and the radius. A stale or invalid marked candidate ends this attempt. If there is no qualifying marker, check one batch of at most eight objects and release its item set even on failure. Neither path accepts a walking hint or an alias. No pins, synthetic entrances, unlocking, prop writes or new streaming requests.
 2. Require a ready one-sided street entrance, native door identity, interior navmesh snap, clear slot and exterior landing, loaded collision, compatible heights, in-zone geometry and available reservations. Keep the original outdoor post. Require an open eye-height lane through the entrance using the existing shared shape test. A blocked, discarded, missing or expired result cannot authorize entry.
 3. On a fresh observation within one second of the request, recheck membership, orders, field, quiet state, ownership, occupancy, door, lock and destinations. The [entry path](../../scripts/lib/rts_entry.luau) uses ordinary navigation, at most one same-route retry and the original 24 s limit. A route request never proves arrival. Require the matching interior, nonzero room, depth and lateral alignment. A failed walk may resume the outdoor post only on a confirmed street-side reading. An uncertain threshold or lost room stops the order.
 4. The [area guard](../../scripts/lib/rts_area.luau) suppresses attacks during entry. A confirmed occupant keeps the area bounds and normal Garrison range of 45 m, visibility, Fire Cycle, team and Police/SWAT checks. No automatic pursuit, exit, room clearing, floor selection, replacement occupant or guarantee of window fire. An explicit replacement attack follows ordinary player targeting rules.
@@ -41,7 +43,9 @@ The separate quiet trial used eight simultaneous five-person orders, 720 ticks a
 | Off | 29.98 | 202 | 0 | 0 |
 | All on | 32.62 | 202 | 8 | 32 |
 
-## Live acceptance pending explicit authorization
+## Original native acceptance checklist
+
+See [field results](area-live.md) for the checks completed and remaining limits.
 
 * Verify installed hashes, rollback and Field clear first. Compare one option at a time with matched ordinary orders. Record heading error before, after and during first contact, visible rotation, drift, shot and ammo evidence, and movement after replacement. Check disabled options and the original manual Garrison.
 * Use one known accessible doorway, then a locked, crowded, obstructed and disappearing entrance. Observe actual paths, interior and room, street return, manual Exit and Stop mid-crossing. Verify mixed selections, restrictions, missed shots through glass and loss of sight. Check outdoor objective counts independently.

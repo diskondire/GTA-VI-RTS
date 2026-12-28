@@ -1,6 +1,8 @@
 # Area orders · Stages A–C
 
-**Offline candidate, 28 December 2026.** Tested [`d6eb6995328efa048e16a5a80169f3c702e28cd9`](https://github.com/diskondire/GTA-VI-RTS/commit/d6eb6995328efa048e16a5a80169f3c702e28cd9) on `develop/phase-4-scenarios`. The pre-change checkpoint is [`f8fc69a`](https://github.com/diskondire/GTA-VI-RTS/commit/f8fc69a46983861f0b43a72cbe2abc3d48642fd1). No installation, game input, VISE reload, live observation or changes to saved data. The last verified installation remains `e25def5`.
+See [live verification](area-live.md) for search, interruption, uneven ground and return to defence on later builds.
+
+**Original offline candidate, 28 December 2026.** Tested [`d6eb6995328efa048e16a5a80169f3c702e28cd9`](https://github.com/diskondire/GTA-VI-RTS/commit/d6eb6995328efa048e16a5a80169f3c702e28cd9) on `develop/phase-4-scenarios`. The pre-change checkpoint is [`f8fc69a`](https://github.com/diskondire/GTA-VI-RTS/commit/f8fc69a46983861f0b43a72cbe2abc3d48642fd1). No installation, game input, VISE reload, live observation or changes to saved data. The last verified installation remains `e25def5`.
 
 The [Stage D follow-up](area-posts.md) adds three optional controls. The results below refer to the original A–C checkpoint with manual Garrison.
 
@@ -46,6 +48,6 @@ Eight five-member Blue squads faced 40 opponents. The Hold control replayed the 
 
 Area defence cost about **30% more actor calls per tick** and about three times the initial setup work. Continued sight checks run at contact cadence. Order and diplomacy checks still run on each actor observation. The quiet eight-squad test scheduled 240 synthetic probe starts over 300 ticks, served all squads in the first eight starts and added no task writes. These measurements leave a possible frame-time spike on large deployments open for live testing.
 
-## Pending native acceptance
+## Original native acceptance checklist
 
 Only after authorization, verify the actual installed files, rollback and Field clear. Preserve the separate P2B acceptance plan. Use the [research acceptance matrix](../research/automatic-area-defence.md) with matched Hold controls. Prioritize observed arrivals and post return, exposure during ingress, interruption and Stop, urban obstructions, actual shots and cover use, casualty shifts, HUD scaling and frame-time percentiles during simultaneous orders. Confirm cleanup, camera recovery and released focus. Keep traces private and never reload during an encounter or pending cleanup. Stage D live acceptance still requires separate approval.

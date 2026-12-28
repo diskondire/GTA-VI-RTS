@@ -4,7 +4,7 @@ The verified stability baseline is `04e53fd`. `112e73c` supplies the original ma
 Read [HANDOFF.md](../../HANDOFF.md) for current evidence and rollback, [README](../../README.md) for controls, and [issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) for city recovery.
 
 ## Priority and scope
-Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 baseline `b6deb32`. The [Phase 5 results](../testing/phase-5-carbon.md) cover the installed build. [P2B](../testing/p2b-orders.md) is published for offline review. Development and live verification are paused pending owner authorization. Carbon owner acceptance is pending. Keep the original icons and the stability, input and persistence safeguards.
+Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 baseline `b6deb32`. The [Phase 5 results](../testing/phase-5-carbon.md) cover `e25def5`. [Focused live checks](../testing/area-live.md) cover P2B and the separate Phase 4 worktree. Carbon owner acceptance remains pending. Preserve the original artwork and the stability, input and persistence safeguards.
 
 ## Phase 1 — Stability and reliability (critical)
 **Revised priorities, 28 December.** The [essential checks](../testing/phase-1.md) passed on `04e53fd`. [Integrated runtime `b6deb32`](../testing/integrated-milestone.md) combines that baseline with the immediate Phase 2 work. Retain the Police/SWAT conflict guard and the existing camera focus, collision and ray recovery. The isolated player experiment is complete.
@@ -23,12 +23,13 @@ Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 base
 
 - [x] Integrate Fire at will, Hold fire and Return fire with the local combat improvements, diplomacy, incident detection and the existing Carbon controls. Verify the controller offline.
 - [x] Exercise a bounded Seek sweep with visible targets, terrain checks, cancellation, deadlines and final Stop. See [offline results](../testing/p2b-orders.md).
-- [ ] Establish native firing and withholding, target readback, actual sweep movement, cleanup and owner acceptance after authorization. Stay Mounted remains separate.
+- [x] Observe firing, withholding, target readback, interrupted sweeps, resume, Stop and cleanup on `d0af7ad`. A Return fire window also expired without a shot.
+- [ ] Address the close Attack Move walk-past reproduced on `0eb2e80` and its missing alert. Verify movement and ammunition in both directions. Owner acceptance remains open. Stay Mounted remains separate.
 - Keep contextual controls compact and reuse the existing artwork. Verify the documented shortcuts when changing input handling.
 
 ## Phase 3 — Vehicle expansion
 
-Crew planning stays in an isolated local prototype, excluded from P2B.
+Crew planning remains isolated on `develop/phase-3-vehicles` at `b29c548`. It is excluded from P2B and the Phase 4 tests.
 Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; SWAT tactical vans/armoured transport; Mafia sedans/SUVs; Cartel pickups/off-road; Security SUVs/vans; Rangers utility/off-road; Kingfishers pickups and eventually boats. These are candidate categories, not verified models. Current catalogue has a shared Vapid Shuttle.
 [Automatic passenger fire](../research/automatic-passenger-fire.md) has candidate names in the local VISE profile. Typed calls, seat compatibility, driver continuity and cancellation remain unverified. Keep mounted weapons, convoys, crew assignment and vehicle formations separate. Gate on native feasibility, verified seat/ownership behaviour and regression tests.
 
@@ -36,9 +37,9 @@ Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; 
 
 The [isolated offline scenario prototype](../testing/phase-4-scenarios.md) at `4851b61` covers Capture Area, Defend Area, conditional reinforcements, deployment zones, completion and a versioned draft format with mocked storage. Integration, native acceptance and persistent storage remain pending. Patrol Route and Convoy remain proposals. Keep all modules bounded, compatible with battle staging and cleanup, and expose only functional controls.
 
-**Area orders, Stages A–C.** The owner authorized offline implementation on `develop/phase-4-scenarios`. The [test record](../testing/area-orders.md) covers Establish Defence, Secure Area, casualty recovery and cover ranking. These player commands remain independent of objective scoring. The [research](../research/automatic-area-defence.md) records the native limitations. Installation, live verification and merging require separate authorization.
+**Area orders, Stages A–C.** [Establish Defence and Secure Area](../testing/area-orders.md) remain independent of scenario scoring. [Live checks](../testing/area-live.md) verified movement, replacement, combat interruption and return. Three incomplete searches on sloping ground completed after `ca3fa41`. Broader cover and casualty recovery remain open. See [technical research](../research/automatic-area-defence.md).
 
-**Stage D, implemented offline.** [Optional defensive posts](../testing/area-posts.md) at `38d2068` add a single outward turn, stationary movement and a guarded one-member Garrison attempt. Each option starts off. The 330-group offline suite passed. Actual heading, doorway navigation and exit, stationary engagement, cleanup and frame-time comparisons remain pending live authorization. Keep unverified guard tasks and persistent defensive areas deferred.
+**Stage D, partial native verification.** [Optional defensive posts](../testing/area-posts.md) start off. Heading correction and stationary mode readback were observed. A drift advantage remains unproven. On `0eb2e80` the motel and gas station allowed manual entry and exit. Both refused automatic entry at the interior navigation check. Keep the safety checks, the branch isolation and the deferral of native guard tasks and persistent defensive areas.
 
 ## Phase 5 — UI refinement and persistence
 **Carbon Compact Orders, 28 December 2026.** The [unchanged approved design](../ui-preview/phase-5-bottom-left/GTA_RTS_Carbon_Compact_Orders.html) was verified on GitHub at `b3813ac` before integration. [Implementation and test evidence](../testing/phase-5-carbon.md) covers `1000242` and installed build `e25def5`. Owner acceptance remains pending.
@@ -59,7 +60,7 @@ The [isolated offline scenario prototype](../testing/phase-4-scenarios.md) at `4
 - Carbon graphite panels use Inter and original GTA-RTS icons. World markers show team, count, selection and conditional health, with a distinct transport symbol. A bounded layout separates nearby markers and prioritises the selection when the sprite allowance is exhausted. Underlying hits remain available.
 
 ### Final command and control-group specification
-- The 416px dock uses a 4 × 3 grid with 36px buttons and 2px gaps. Context clicks retain Move, hostile Attack and Shift queues. Fire Cycle and Seek & Destroy stay disabled on installed `e25def5`. Their local implementation awaits native verification. Hold Position keeps its existing behaviour.
+- The 416px dock uses a 4 × 3 grid with 36px buttons and 2px gaps. Context clicks retain Move, hostile Attack and Shift queues. Fire Cycle and Seek & Destroy are disabled in `e25def5` and were exercised on `d0af7ad`. Hold Position keeps its existing behaviour.
 - Use red combat, green hold/garrison, blue movement, amber stop, cyan camera/vehicle, violet organisation; white labels and tinted icons/accents, grey disabled. Fire cycle uses red/green/amber. Separate command colours from ownership.
 - Active-team shields show assignments, type, number, count, health and selection. Group assigns to the next available slot. Split removes selected members from assignments. Neither changes physical squads. Click recalls, double-click centres and Ctrl+click replaces. See [the control guide](../../README.md#command-selected-troops).
 
@@ -103,4 +104,4 @@ Unconfirmed / very high: naval and aerial units.
 The core acceptance checklist refers to the Phase 2 baseline. The UI pass reuses the earlier endurance and combat evidence. Known limitations retain their last measured status.
 
 ## Development constraints
-Work on develop/experiment-03 only. Preserve local changes, saves, settings and unrelated mods; no main/release changes. Use existing dependencies and development install workflow; no unnecessary rebuilds or release packages. Never hot-reload during active encounters or pending cleanup. Keep raw logs and gameplay captures private. Publish coherent checkpoints and update handoff and issue evidence; distinguish implemented, offline tested, live tested, owner accepted, and blocked. The [handoff](../../HANDOFF.md) identifies the installed runtime separately from documentation commits.
+Keep `develop/experiment-03`, `develop/phase-3-vehicles` and `develop/phase-4-scenarios` independent. No merges without approval. Preserve local changes, saves, settings and unrelated mods. Leave main and releases untouched. Use existing dependencies and development installs. Never reload during active encounters or pending cleanup. Keep raw logs and gameplay captures private. Publish coherent checkpoints. Distinguish implementation, offline tests, live results, owner acceptance and blockers. The [handoff](../../HANDOFF.md) records the installed revision separately from documentation commits.

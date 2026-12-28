@@ -1,10 +1,10 @@
 # Phase 4 · Offline scenarios
 
-**Branch** `develop/phase-4-scenarios` starts at the published P2B checkpoint `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. These [experimental modules](../../experiments/) are loaded solely by [the offline harness](../../tests/check.mjs). The scenario experiments at `4851b61` do not change runtime scripts, Carbon controls or saved squads. No scenario menu, game-side storage access or native trial is active. The last verified installed runtime remains `e25def5`.
+**Branch** `develop/phase-4-scenarios` starts at the published P2B checkpoint `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. These [experimental modules](../../experiments/) are loaded solely by [the offline harness](../../tests/check.mjs). The scenario experiments at `4851b61` do not change runtime scripts, Carbon controls or saved squads. No scenario menu, game-side storage access or native trial is active. See the [field record](area-live.md) for the separate player-order tests.
 
 ## Separate tactical commands
 
-[Establish Defence and Secure Area](area-orders.md) are implemented in this branch for offline testing. The [Stage D options](area-posts.md) remain part of player orders only. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
+[Establish Defence and Secure Area](area-orders.md) were tested separately in game on this branch. The [Stage D options](area-posts.md) remain part of player orders only. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
 
 ## Working rules
 

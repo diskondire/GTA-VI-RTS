@@ -2,9 +2,13 @@
 
 ## Scope
 
-Offline development only. The reference runtime is `e25def5`. The published candidate has not been installed or reloaded into the game. All scenarios below drive real Luau callbacks with synthetic native observations. Task counts, bridge reads and simulated positions cannot establish native shooting, damage, frame time or pathfinding.
+[Field verification](area-live.md) includes the matched P2B trial and the later walk-past on `0eb2e80`. The two inactivity alerts in the latter capture occurred after both actors had already fired. Neither alerted on the crossing. With a target still active in native combat and the line-of-sight read turning false, neither the sustained clear-sight nor the dry-fire rule matched.
+
+The original offline work used `e25def5` as a reference. All scenarios below drive real Luau callbacks with synthetic native observations. Task counts, bridge reads and simulated positions cannot establish native shooting, damage, frame time or pathfinding.
 
 ## Private combat capture
+
+Since `8b3a2eb` an armed capture also records up to 128 Area decision summaries independently of the combat sample budget. These cover observed post checks and reasons for route refusal. A noncombat defence can produce these events with zero combat samples.
 
 The offline build adds an optional **Ctrl+Shift+B** chord in the normal F2 field. It leaves B diagnostics, search and the squad editor alone. Capture starts off. Pressing the chord again stops it. Reset, exit and the 4,800-probe limit stop it automatically. No HUD panel, persistence or separate game-side file is added. The recorder sends short `[RTS Trace]` records to the existing local VISE log. Keep the log and reconstructed positions private. Do not deploy or run this build during the development hold.
 
@@ -76,4 +80,4 @@ These times end when Luau reissues the task. The mock recorded **zero shots** in
 * A separate close 40v40 fixture included initial dispatch, dropped tasks, firing and ammo changes. Across 600 ticks, the previous controller averaged 48.98 calls per tick with tracing off. The candidate averaged 50.02 off and 60.35 on, with respective peaks of 240 and 255. Both candidate runs recorded 88 combat tasks and matched on final targets, retries, shot flags and gameplay write counts.
 * The recorder alone added zero reads while disabled. With tracing enabled, separate selected and unselected fixtures each sampled all 80 actors in 200 probes over ten seconds. An unselected silent contact was detected. With multiple simultaneous incidents, some can still go unobserved. The busiest offline game HUD fixture used 316 of 360 pieces.
 * A synthetic overrun was passed through the reader. Four samples showed an actor approaching from 6 m, reaching 1 m and ending 2 m beyond the peer without firing. The reader recovered the event with no assigned or observed native target.
-* **Pending after explicit authorization** — compare the same two opposing routes in the game, with clear and obstructed sightlines. Check first actual shot or reserve loss, position and facing at contact, resumed waypoint arrivals, false alarms, frame times and final Field clear separately. The earlier owner-reported walk-past remains unreconstructed. No changes were made to engine damage, ammunition grants, the player, streaming, entity ownership or cleanup checks.
+* **Original field checklist** — compare the same two opposing routes in the game, with clear and obstructed sightlines. Check first actual shot or reserve loss, position and facing at contact, resumed waypoint arrivals, false alarms, frame times and final Field clear separately. The earlier owner-reported walk-past remains unreconstructed. No changes were made to engine damage, ammunition grants, the player, streaming, entity ownership or cleanup checks.

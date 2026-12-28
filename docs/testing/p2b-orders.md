@@ -2,7 +2,9 @@
 
 28 December 2026 · `develop/experiment-03`
 
-**Implemented and tested offline.** The P2B runtime tree is `c99695ae6f78f1c17f6551d263651af3cc04058c`. It includes [combat recovery and private telemetry](combat-telemetry.md) from `3877027`. Later experiments leave that runtime tree unchanged. Installed reference `e25def5` still has both buttons disabled. No new installation, native trial, endurance test or log capture took place.
+[Focused live checks on `d0af7ad` and follow-up crossings](area-live.md) supplement the original offline report. The late-contact failure reproduced on the isolated Phase 4 branch. The incident and a successful P2B engagement are distinct results.
+
+**Original offline checkpoint.** The P2B runtime tree is `c99695ae6f78f1c17f6551d263651af3cc04058c`. It includes [combat recovery and private telemetry](combat-telemetry.md) from `3877027`. Later experiments leave that runtime tree unchanged. Reference `e25def5` has both buttons disabled. This original checkpoint included no live trial.
 
 ## Fire Cycle
 
@@ -50,6 +52,6 @@ These are mocked actor bridge calls, not frame time. Traced paired runs took 200
 
 [Fire and search cases](../../tests/tactics.luau) include false and missing targets, law conflict, one-way Free fire, mixed modes, stale identities, arrival, orientation, cancellation, a blocked detour, unstreamed ground, drift and expiry. [Firefight regressions](../../tests/firefights.luau) retain the opposing Attack Move crossing at 10, 30 and 60 Hz. The recorder excludes deliberate silence from its six existing incident checks. A mock crossing cannot reconstruct the owner's incident.
 
-## What still needs the game
+## Original live checklist
 
-After separate authorization and confirmed cleanup, compare the installed reference with the candidate on the same scene. Observe actual shot flags and ammunition use, the chosen shooter, target readback, contact distance, sweep movement, stopping and frame time. Include an unrelated shooter, cover, a mixed group, queued orders, a new command during combat, boarding and unloading. Verify no native autonomous firing defeats Hold fire. Confirm Field clear, camera restoration, focus release and RTS off. Keep raw logs and imagery private. The [handoff](../../HANDOFF.md) records the live hold and rollback.
+After separate authorization and confirmed cleanup, compare the installed reference with the candidate on the same scene. Observe actual shot flags and ammunition use, the chosen shooter, target readback, contact distance, sweep movement, stopping and frame time. Include an unrelated shooter, cover, a mixed group, queued orders, a new command during combat, boarding and unloading. Verify no native autonomous firing defeats Hold fire. Confirm Field clear, camera restoration, focus release and RTS off. Keep raw logs and imagery private. The [handoff](../../HANDOFF.md) records current field results and rollback.
