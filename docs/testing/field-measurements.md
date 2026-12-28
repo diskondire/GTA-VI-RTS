@@ -147,3 +147,15 @@ Meadow, identical initial 90.7 m separation, one Blue and one Red, automatic eng
 | `03a0c48` | 13.44 / 13.48 | 21.24 A / 21.70 S | 56.4 | 38.70 / none sampled |
 
 Both actors in both trials retried once before first fire. Both closed the distance. These runs establish fire from about 55 m. They do not establish a statistically significant speedup or a shot from 90 m. The later build gave native aiming more time before reissuing a quiet combat task and reduced switching between similarly distant contacts. See the [city recovery tests](city-recovery.md) for a separate encounter and measurements of movement after victory.
+
+### Combined rifle and cover checks · `e1d0dea`
+
+At the same 90.7 m separation, first approach was 13.12 / 13.13 s. Both soldiers spent ammunition at 43.5 m after 36.23 / 36.27 s and two retries. Blue lost health after 38.83 s. The final one-sided recovery operated, but this pair closed 47.2 m and fired later than the baseline. With the empty tracked shuttle across the same line, both started walking at 13.25 / 13.26 s. Only Red confirmed fire, spending ammunition after 27.51 s at 36.7 m with one retry. Blue fell from 150 to 48 HP at 27.64 s. Red won both. The shuttle could be flanked. These tests do not show reliable fire from 90 m.
+
+### Police and SWAT against each other
+
+On `e1d0dea`, two Patrol details 22–31 m apart at Meadow made no confirmed shots or ammunition decreases in more than a minute, despite up to nine retries on one contact. The same positions with Patrol versus Security FRA produced fire from all six in 4.75 s. A read-only comparison found all six law actors fleeing in the Patrol mirror. Native relationships between sides were hostile (5) yet the separate friendliness query was true. The query was false across sides in the Security control. Relationship levels, task assignments and maximum range therefore cannot establish actual combat.
+
+Five private tests of flee settings, registering the intended target, clearing a model faction and briefly changing the attack permission failed. Each started from the combined code and passed 197 offline groups and strict checks. None of those changes shipped. The new pair check only reads native state. It changes no police, faction or friendly-fire settings.
+
+`04e53fd` defers confirmed conflicting pairs for eight seconds, allows other targets and rechecks a manual order immediately. It preserves an existing Move on refusal. A pure Police/SWAT mirror can stay alive without a winner. At Meadow all six reached new orders, including a replacement for an obstructed click. With a three-person Security team added to each side, all 12 soldiers fired or spent ammunition and both teams lost health. At the same city junction as the earlier quiet test, one Blue officer fell before orders. The cause was not established. Red reached 3/3 and Blue 2/2. Reset cleared each field without another request. All 65 installed files matched the tested index, 201 regression groups passed and all 17 scripts passed strict validation.

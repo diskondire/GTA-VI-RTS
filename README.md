@@ -46,6 +46,8 @@ Hostile teams engage automatically. Use **Edit → Engagement** to change the ru
 | Free fire | All other RTS teams, including allies |
 | Rampage | Other teams and eligible civilian and police NPCs within 45 m. This can cause collateral damage. It excludes teammates, the player and protected actors |
 
+**Police and SWAT.** If the game treats opposing officers as friendly, the editor shows **Police clash** and checks other enemies. Mix in a non-police role such as Security. Both sides can still move. A Police/SWAT-only battle can remain undecided. [Test results](docs/testing/phase-1.md).
+
 Rampage is opt-in per selection. Attack Move may stop for a visible street target under this policy. A normal Move takes priority over street targeting. Only owned RTS actors receive orders. After observed gunfire, the editor checks for nearby police before trying to send up to two tracked officers. It never sets the player's wanted level or takes control of bystanders. The game's own response may vary.
 
 ## Quick controls

@@ -2,13 +2,15 @@
 
 ## RTS Core & Stability · 28 December 2026, Singapore
 
-At 08:53 SGT the installed combined stability build was restored to `e1d0dea`. All 65 files matched. Strict VISE validation passed on the 17 scripts and 197 regression groups passed. The pre-existing game stayed open, Field clear, player back at the original position, focus released and RTS off.
+**[Phase 1 checkpoint](docs/testing/phase-1.md) · runtime `04e53fd`** installed on 28 December. The tested Git index matched all 65 installed files. All 201 regression groups and strict validation of 17 scripts passed. At 09:27 SGT the original game remained open and responsive, with Field clear, player at home, focus released and RTS off. The original session-only Alpha recipe was restored and checked. No temporary probes remain installed.
+
+**Handling the Police/SWAT combat conflict.** The game can classify two opposing officers as friendly despite hostile RTS relationships. The editor flags this case and checks other contacts. At Meadow Red and Blue each reached 3/3 fresh Move destinations. Adding Security produced confirmed fire or ammunition use from all 12 soldiers. A pure Police/SWAT matchup can still remain undecided. [Field evidence](docs/testing/field-measurements.md) covers both the failed trials and the handling change.
 
 **Keep the actual player at home.** [The focused comparison](docs/research/player-streaming.md) found no extra successful placements from moving the player. Both variants failed player safety checks with the distant camera. The local experimental branch `experiment/issue-1-player-streaming` ends at `d45f25b` (202 groups, 18 strict). Its module and the independent observer were removed. Any integration requires owner approval.
 
 [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. The original camera path is unknown. On `e1d0dea` the two overhead and two distant survivors all reached fresh street orders. Individuals and groups deployed after both battles. See [city recovery](docs/testing/city-recovery.md).
 
-The owner prioritized Phase 1. Preserve the uncommitted Phase 2 work separately and leave it out of builds. Outstanding Phase 1 checks include matched rifle range and cover, the quiet Police/SWAT trial, Parked Car and shuttle acceptance, and the uninterrupted mixed run against the `112e73c` baseline.
+The owner paused further order work. The local Phase 2 files remain uncommitted and backed up separately. Keep them out of Phase 1 builds. Next, verify a suitable Parked Car, blocked passengers, overflow and movement after unloading. Recheck long-range reliability and the city route, then run the uninterrupted 30-minute mixed session and matched 40v40 comparison against `112e73c`. See the [status and remaining actions](docs/testing/phase-1.md).
 
 Use the private `rollback-112e73c` with its SHA-256 manifest for this session. It includes the 65 original files and the unchanged pointer. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
 
