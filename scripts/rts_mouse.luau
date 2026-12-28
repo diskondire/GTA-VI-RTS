@@ -423,7 +423,7 @@ local function pan(s, dt)
     if s.map then s.ramp=0 return false end
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
     local zoom = axis(0x22, 0x21) -- PgDn/PgUp
-    local elevation=axis(0x45,0x51) -- E / Q
+    local elevation=axis(0x51,0x45) -- Q / E
     local yaw=-s.orbitX*0.0035
     local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
     s.orbitX,s.orbitY=0,0
@@ -769,13 +769,15 @@ local function placeNext(s)
         s.layout=nil
         local tag=if #made>=2 then Battle.group(field,false,made) else made[1]
         if tag and tag.isTeam then tag.name=plan.name end
+        local assigned,reason=Groups.deployed(field,made)
         if not plan.repeatPlace then
             Battle.roster(field,tag)
             s.spawn,s.placeIndex,s.menu,s.fromDrawer=nil,nil,nil,nil
             s.teamPage=nil
             Terrain.clear(terrain)
         end
-        Roster.note(field,if #made==plan.n and plan.verifiedKits<plan.n then
+        Roster.note(field,if not assigned and reason then "Deployed - "..reason
+            elseif #made==plan.n and plan.verifiedKits<plan.n then
             string.format("Deployed %d - kits verified %d/%d",plan.n,plan.verifiedKits,plan.n)
             elseif #made==plan.n then "Group deployed" elseif plan.skipped then
             string.format("Blocked slots - deployed %d/%d",#made,plan.n)
@@ -1016,7 +1018,12 @@ local function shortcut(s,a)
     if a=="assignGroup" or a=="splitGroup" then
         if not q.side or #q.troops==0 then return end
         local _,message
-        if a=="splitGroup" then _,message=Groups.split(field,side)
+        if a=="splitGroup" then
+            _,message=Groups.split(field,side)
+            if q.grouped then
+                Battle.group(field,true,q.troops)
+                return
+            end
         else
             local slot=Groups.free(field,side)
             if not slot then Roster.note(field,"No free control groups") return end

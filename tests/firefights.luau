@@ -173,6 +173,23 @@ for _,hz in {10,30,60} do
 end
 print("PASS response probe recovers clear-sight loss after earlier shooting and HP loss without interrupting renewed fire")
 
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,29)
+    a.upright,a.observed=true,v.handle
+    O.replace(v,"Stop")
+    issue(u,65,"Attack Move")
+    for _=1,hz do step(1,1/hz) if u.fire then break end end
+    local f=assert(u.fire)
+    a.order="dropped"
+    local start=r.now
+    step(2*hz,1/hz)
+    assert(f.recovered and f.recovered-start<=2 and u.advance and a.order=="attack")
+    assert(not f.fired and not f.spent)
+    clear()
+end
+print("PASS visible dropped initial Attack Move task recovers within 2 s at 10/30/60 Hz without assuming a shot")
+
 -- Casualties are still tracked until Field clear. The last two must
 -- get the same response checks as a small battle, including after a burst.
 for _,hz in {10,30,60} do

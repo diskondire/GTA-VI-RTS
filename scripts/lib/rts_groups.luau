@@ -97,12 +97,14 @@ local function resolve(r,side,refs)
     return chosen,count
 end
 
-function Groups.assign(r,side,index)
+function Groups.assign(r,side,index,deployed)
     local name=label(r,side,index)
     if not name then return false,"Group unavailable" end
     local refs={}
-    for _,u in r.units do
-        if not u.selected then continue end
+    -- Repeat placement must not change the current selection or save it by mistake.
+    for _,u in deployed or r.units do
+        if not deployed and not u.selected then continue end
+        if deployed and u.ride then return false,"Check crew" end
         if u.side~=side then return false,"Select one team" end
         local ref={unit=u,id=u.id,handle=u.handle,model=u.model}
         if u.ride then
@@ -117,7 +119,7 @@ function Groups.assign(r,side,index)
     local chosen,count=resolve(r,side,refs)
     if count~=#refs then return false,"Check units and crew" end
     for _,v in r.vehicles do
-        if v.selected and not chosen[v.seats[-1]] then return false,"Check crew" end
+        if not deployed and v.selected and not chosen[v.seats[-1]] then return false,"Check crew" end
     end
     -- Commit only after the whole selection passes. A failed assignment
     -- leaves the previous shortcut and every selection flag alone.
@@ -125,6 +127,14 @@ function Groups.assign(r,side,index)
     r.controlGroups[side]=r.controlGroups[side] or {}
     r.controlGroups[side][index]=refs
     return true,name.." saved "..count
+end
+
+function Groups.deployed(r,units)
+    if not units[1] then return false end
+    local side=units[1].side
+    local index=Groups.free(r,side)
+    if not index then return false,"No free control groups" end
+    return Groups.assign(r,side,index,units)
 end
 
 function Groups.recall(r,side,index)

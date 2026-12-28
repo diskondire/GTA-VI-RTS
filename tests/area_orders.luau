@@ -24,7 +24,7 @@ local function reset()
 end
 
 do
-    local u,v=field(6,0)
+    local u,v=field(A.limit+1,0)
     local b={u,v}
     selectOnly(b)
     local a=assert(A.aim(r,b,false))
@@ -126,7 +126,7 @@ end
 
 do
     for _,hz in {10,30,60} do
-        for n=1,5 do
+        for n=1,A.limit do
             field(math.max(2,n),0)
             local units={}
             for i=1,n do table.insert(units,r.units[i]) end
@@ -149,7 +149,7 @@ do
             reset()
         end
     end
-    print("PASS P4 coordinated sweeps across 1-5 members at 10/30/60 Hz require observed checkpoints and five quiet seconds before defence")
+    print("PASS P4 coordinated sweeps across 1-10 members at 10/30/60 Hz require observed checkpoints and five quiet seconds before defence")
 end
 
 do

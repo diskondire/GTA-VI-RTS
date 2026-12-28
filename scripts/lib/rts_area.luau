@@ -7,7 +7,7 @@ local R=require("rts_roster")
 local E=require("rts_entry")
 local P=require("rts_posts")
 local Trace=require("rts_telemetry")
-local A={}
+local A={limit=10}
 local distance=I.distance2
 local function point(p)
     return type(p)=="table" and type(p.x)=="number" and math.abs(p.x)<100000
@@ -32,7 +32,7 @@ end
 -- Freeze intent before the first ray. Later callbacks must still own exactly
 -- this selection and must not supersede a new order on the same actors.
 function A.aim(r,units,secure,options)
-    if #units<1 or #units>5 or not O.oneSide(units) then return end
+    if #units<1 or #units>A.limit or not O.oneSide(units) then return end
     local refs=O.capture(units)
     local seen={}
     for _,u in units do

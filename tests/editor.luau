@@ -77,7 +77,7 @@ do
             assert(has("MENU") and has("MAP") and has("TEAMS") and not has("BATTLES") and not has("LOCATIONS") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
             use("menu") assert(has("EXIT RTS")) use("menu") assert(not session.menu and not has("EXIT RTS"))
             local bounds=session.drawnDrawer
-            assert(math.abs((bounds[3]-bounds[1])*w/h*720-310)<0.001)
+            assert(math.abs((bounds[3]-bounds[1])*w/h*416/0.30-310)<0.001)
             assert(not Hud.hit(session,0.5,0.5))
             for _,a in session.regions do
                 assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
@@ -229,13 +229,13 @@ do
     assert(session.pitch>0 and math.abs(camera.x-x0)<0.001 and math.abs(camera.y-y0)<0.001 and math.abs(camera.z-old)<0.001)
     fake.ground=74
     local yaw0,pitch0=session.yaw,session.pitch
-    keys[0x51]=true frames(5) keys[0x51]=nil frames(5)
+    keys[0x45]=true frames(5) keys[0x45]=nil frames(5)
     assert(camera.z<old-5 and math.abs(camera.x-x0)<0.001)
     local lowered=camera.z
     keys[0x57]=true frames(8) keys[0x57]=nil frames(4)
     assert(camera.z==lowered and session.surfaceZ>74)
     local x1,y1=camera.x,camera.y
-    keys[0x45]=true frames(5) keys[0x45]=nil frames(6)
+    keys[0x51]=true frames(5) keys[0x51]=nil frames(6)
     assert(camera.x==x1 and camera.y==y1 and session.yaw==yaw0 and session.pitch==pitch0)
     assert(math.abs(camera.z-old)<0.001)
     tap(HOME) frames(2)
@@ -284,9 +284,9 @@ do
     local start=fake.issued
     local d=session.drawnDrawer
     local edge=d[1]+0.002
-    assert(Hud.hit(session,edge,0.6)==0)
+    assert(Hud.hit(session,edge,0.80)==0)
     tap(0x31)
-    move(edge,0.6) keys[1]=true frame() move(0.36,0.45) keys[1]=false frames(8)
+    move(edge,0.80) keys[1]=true frame() move(0.36,0.45) keys[1]=false frames(8)
     assert(not t.point and fake.issued==start and session.spawn==1 and not session.dragU)
     at("side2") keys[1]=true frame() move(0.41,0.42) keys[1]=false frames(5)
     assert(c.side==1 and not t.point)
@@ -816,9 +816,7 @@ do
     assert(fake.focus and fake.focus.x==-2000 and not session.map)
     tap(HOME) frames(2)
     print("PASS live map waypoint refresh, invalid coordinate, label, button and O from the travel view")
-    assert(session.gps and has("WAYPOINT") and region(21))
-    use(21) frames(9) assert(fake.focus and fake.focus.x==-2000 and fake.focus.y==800)
-    tap(HOME) frames(2)
+    assert(session.gps and not has("WAYPOINT") and not available(21) and not has("RECENTER"))
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
     frames(10)
     assert(not session.gps and not has("TELEPORT TO WAYPOINT"))
@@ -846,6 +844,9 @@ do
     click(0.38,0.41) frames(95)
     assert(#r.units==5 and not session.layout and not session.spawn,r.status)
     local team=assert(r.units[1].team)
+    assert(r.controlGroups and #r.controlGroups[1][1]==5 and available(r.controlGroups[1][1]))
+    assert(available("area") and not available("home"))
+    assert(math.abs(session.drawnDrawer[4]-session.drawnDrawer[2]-0.30)<0.001)
     for _,u in r.units do assert(u.side==1 and u.ready and u.selected and u.team==team) end
     local member=r.units[1]
     local rx,ry,rz=camera.x,camera.y,camera.z
@@ -865,7 +866,8 @@ do
     assert(groupCount==1 and not has("mark1_1_10"))
     tap(27) assert(not Hud.selection(r).side)
     click(member.x,member.y) assert(Hud.selection(r).team==team)
-    both(0x47)
+    use("splitGroup")
+    assert(not r.controlGroups and not available("splitGroup") and available("area"))
     for _,u in r.units do assert(not u.team and u.selected) end
     click(member.x,member.y) assert(#Hud.selection(r).troops==1)
     keys[16]=true click(r.units[2].x,r.units[2].y) keys[16]=nil frame()
@@ -933,11 +935,14 @@ do
             assert(#r.controlGroups[1][2]==1 and #refs==2 and member.team==pair)
             use("splitGroup")
             assert(not r.controlGroups[1][2] and #r.controlGroups[1][1]==1 and not available(refs))
-            assert(r.controlGroups[1][1][1].unit==r.units[2] and member.team==pair and member.selected)
+            assert(r.controlGroups[1][1][1].unit==r.units[2] and not member.team and member.selected)
             assert(not available("splitGroup") and member.order==saved)
             use(r.controlGroups[1][1])
-            assert(not member.selected and r.units[2].selected and member.team==pair)
+            assert(not member.selected and r.units[2].selected and not r.units[2].team)
             use("splitGroup") assert(not r.controlGroups and r.units[2].selected)
+            member.selected=true
+            frames(2) tap(0x47)
+            pair=assert(member.team)
             use("teams") use(pair) use("assignGroup")
             local prior=r.controlGroups[1][1]
             use("side2") assert(not available(prior) and not available("deselect"))

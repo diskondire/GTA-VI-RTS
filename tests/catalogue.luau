@@ -145,17 +145,18 @@ do
         end
         first.discipline,r.units[2]=nil,nil
         Hud.draw(ui,s,r,{},w,h,1,0,1)
+        k=h*0.30/416
         assert(math.abs((s.drawnDrawer[3]-s.drawnDrawer[1])*w/k-310)<0.001)
         assert(math.abs(s.drawnDrawer[1]*w/k-12)<0.001 and math.abs((1-s.drawnDrawer[4])*h/k-12)<0.001)
         local left=labels[0]
         assert(left["Duke 556"].right<left["100%"].left)
         hit(left.VIOLET,"destination")
         hit(left.MENU,"menu") hit(left.MAP,"map") hit(left.TEAMS,"teams")
-        s.displayU,s.displayV=242*k/w,30*k/h
+        s.displayU,s.displayV=242*h/720/w,30/720
         assert(Hud.wheel(s,1))
         s.gps=true
         Hud.draw(ui,s,r,{},w,h,1,0,1)
-        hit(labels[1].WAYPOINT,21)
+        assert(not labels[1].WAYPOINT and not labels[1].RECENTER)
         modules.rts_catalogue.browse(s.catalog,2)
         Hud.draw(ui,s,r,{},w,h,1,0,1)
         hit(labels[1].PRESETS,"presets") hit(labels[1].BUILD,"build")

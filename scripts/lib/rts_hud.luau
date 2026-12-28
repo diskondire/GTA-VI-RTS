@@ -337,7 +337,7 @@ function Hud.selection(r)
     if q.invalid or r.cleaning then q.side=nil end
     q.canFire=q.side and q.foot>0 and not q.seated and q.vans==0
     q.canSeek=q.canFire
-    q.canArea=q.canFire and #q.troops<=5
+    q.canArea=q.canFire and #q.troops<=Area.limit
     for _,u in q.troops do
         if not T.ready(r,u) then q.canFire=false end
         if not T.canSeek(r,u) then q.canSeek=false end
@@ -364,10 +364,10 @@ local function toolbar(g,s,r,q,totals)
     local active=q.side or s.commandSide
     local x,y=g.w-240,64
     local extra=if r.sides>2 then 27 else 0
-    local plate=g.plate("teams"..r.sides,x,y,228,103+extra)
-    if plate then g.hit(x,y,228,103+extra)
+    local plate=g.plate("teams"..r.sides,x,y,228,72+extra)
+    if plate then g.hit(x,y,228,72+extra)
     else
-        g.card(x,y,228,103+extra)
+        g.card(x,y,228,72+extra)
         g.text("COMMAND TEAMS",x+8,y+9,11,white,0)
         g.frame(x+174,y+8,46,16,C.surface)
         g.text(r.sides.." SIDES",x+197,y+10,9,dim,1,43,true)
@@ -397,11 +397,7 @@ local function toolbar(g,s,r,q,totals)
             g.text(key,left+7.5,hint-1,11,white)
         end
     end
-    local dest=if r.cleaning or s.layout then 0 elseif s.gps then 21 else "map"
-    if plate and not g.over(x+8,hint+19,104,23) then g.hit(x+8,hint+19,104,23,"home")
-    else g.btn("home",x+8,hint+19,104,23,"RECENTER") end
-    if plate and not s.gps and dest~=0 and not g.over(x+116,hint+19,104,23) then g.hit(x+116,hint+19,104,23,dest)
-    else g.btn(dest,x+116,hint+19,104,23,"WAYPOINT",s.gps~=nil) end
+    g.box(x+1,hint+19,226,1,C.border)
 end
 
 local function shields(g,s,side,cards)
@@ -565,7 +561,7 @@ end
 local function menus(g,s,r,canStage,q)
     local which=if s.help then "help" else s.menu
     if which=="help" then
-        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Down / up",
+        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Up / down",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command",
             "Drag    Select     RMB    Order","RMB / Esc    Cancel placing","U    Unload     T    Map","G    Form squad     Shift G    Disband",
             "Ctrl G    Scan or enter","4 - 9    Battle presets","Backspace    Reset field","Shift H    Hide interface","F2 / End    Exit RTS",
@@ -762,7 +758,7 @@ local function orders(g,s,r,q,cards)
     local mode=if enabled and q.canFire then T.selection(q.troops) else "fire"
     cmd(10,mode,"fire",q.canFire,false,if q.canFire then T.names[mode] else "Select ready infantry")
     cmd(11,"group","assignGroup",n>0 and Groups.free(r,q.side)~=nil,false,"Assign next free control group")
-    cmd(12,"split","splitGroup",assigned,false,"Remove control group assignments")
+    cmd(12,"split","splitGroup",assigned or q.grouped,false,"Split into individual soldiers")
     route(g,q,left,y+140)
     popup(g,s,"cars",left,y-4,157,cars)
     if s.popup=="area" then
@@ -894,7 +890,11 @@ function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
             if s.spawn then Preview.draw(C.canvas(ui,s,w,h,true),s,marks[s.side]) end
             world(g,r)
             toolbar(g,s,r,q,totals)
-            catalogue(g,s,canPlace)
+            -- Keep the drawer and its input rectangles at the same independent scale.
+            local drawer=C.canvas(ui,s,w,h,false,true)
+            drawer.areas=g.areas
+            catalogue(drawer,s,canPlace)
+            if drawer.tip then g.tip=drawer.tip end
             local side=q.side or s.commandSide
             local cards=Groups.cards(r,side)
             shields(g,s,side,cards)

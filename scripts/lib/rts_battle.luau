@@ -205,15 +205,18 @@ function Battle.group(r,split,units)
         if u.side~=first.side or not alive(u) or not table.find(r.units,u) then R.note(r,"Selection changed") return end
         if u.team then existing[u.team]=true end
     end
-    if split then
+    if split and not units then
         for _,u in r.units do
             if u.team and existing[u.team] then u.team=nil end
         end
         R.note(r,if next(existing) then "Squad disbanded" else "No squad selected")
         return
     end
-    r.teamSerial=(r.teamSerial or 0)+1
-    local team={isTeam=true,id=r.teamSerial,side=first.side}
+    local team
+    if not split then
+        r.teamSerial=(r.teamSerial or 0)+1
+        team={isTeam=true,id=r.teamSerial,side=first.side}
+    end
     for _,u in squad do u.team=team end
     -- Regrouping a subset may leave a singleton in the old team.
     for old in existing do
@@ -221,6 +224,7 @@ function Battle.group(r,split,units)
         for _,u in r.units do if u.team==old and alive(u) then remaining=u count+=1 end end
         if count==1 then remaining.team=nil end
     end
+    if split then R.note(r,"Split selection") return end
     R.note(r,string.format("Squad %02d formed - %d units",team.id,#squad))
     return team
 end
@@ -1153,7 +1157,10 @@ local function response(r,u)
     local blind=not seen and manual and (stalled or hurt)
         and now-p.start>=(if hurt then 0.5 else 1.05) and elapsed>=(if hurt then 1.1 else 2)
         and now>=(f.nextAlternative or 0)
-    local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt then 1.1 else 2.35)
+    -- A lost first contact needs the same response as a dropped explicit
+    -- Attack. Never interrupt an active turn or a burst to meet a timer.
+    local opening=seen and not f.activity and not f.last
+    local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt or opening then 1.1 else 2.35)
     local silent=active and stalled and now-p.start>=(if hurt then 1.55 else 4.5)
         and (hurt or manual or (f.activity and not u.order)) and elapsed>=(if hurt then 2 else 5)
     local recover=seen and distance<=range^2 and (dropped or silent)
