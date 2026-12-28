@@ -71,6 +71,35 @@ function Terrain.zoomOffset(t,click,dx,dy,dz)
     return dz*ray.dx/ray.dz-dx,dz*ray.dy/ray.dz-dy
 end
 
+-- A level-plane preview only. Both actual clicks still require terrain rays.
+function Terrain.ring(t,click,center)
+    local r=rayFor(t,click)
+    if not r or r.z<=center.z then return end
+    local length=(center.z-r.z)/r.dz
+    local x,y=r.x+length*r.dx-center.x,r.y+length*r.dy-center.y
+    local radius=math.sqrt(x*x+y*y)
+    local ring={}
+    for i=1,12 do
+        local angle=i*math.pi/6
+        local u,v=project(t,center.x+math.cos(angle)*radius,center.y+math.sin(angle)*radius,center.z)
+        if u and u>=0 and u<=1 and v>=0 and v<=1 then table.insert(ring,{u,v}) end
+    end
+    return radius,ring
+end
+
+-- Share the picker's single handle. A new click marks the background read
+-- for discard and is serviced first, without changing the last marked point.
+function Terrain.cover(t,ped,request)
+    if t.probe or t.queued or t.follow then return false end
+    local p=request.ray
+    local ok,id=pcall(call,"SHAPETEST::START_SHAPE_TEST_LOS_PROBE","v3,v3,i32,h,i32->i32",
+        p.x,p.y,p.z,p.ex,p.ey,p.z,-1,ped,4)
+    if not ok or not finite(id) or id<=0 then return false end
+    p.id,p.age,p.cover=id,0,request
+    t.probe=p
+    return true
+end
+
 local function read3(b)
     return buffer.readf32(b,0), buffer.readf32(b,4), buffer.readf32(b,8)
 end
@@ -142,6 +171,23 @@ local function poll(t, dt, s)
     if status == 1 and p.age < TIMEOUT then return end
     t.probe = nil
     if p.discard then return end
+    if p.cover then
+        if status==2 and p.age<TIMEOUT then
+            if buffer.readi32(t.hit,0)==0 then p.cover.result="open"
+            elseif buffer.tostring(t.entity)==string.rep("\0",16) then
+                local x,y,z=read3(t.position)
+                local nx,ny,nz=read3(t.normal)
+                local dx,dy=p.ex-p.x,p.ey-p.y
+                local k=((x-p.x)*dx+(y-p.y)*dy)/(dx*dx+dy*dy)
+                local miss=(x-p.x-k*dx)^2+(y-p.y-k*dy)^2
+                local d=(x-p.x)^2+(y-p.y)^2
+                local length=nx*nx+ny*ny+nz*nz
+                if length>0.9 and length<1.1 and math.abs(nz)<0.5 and math.abs(z-p.z)<0.15
+                    and k>=0 and k<=1 and miss<=0.1^2 and d>=0.5^2 and d<=9 then p.cover.result="wall" end
+            end
+        end
+        return
+    end
     if p.age >= TIMEOUT or status ~= 2 then
         t.status = if p.age >= TIMEOUT then "Probe timeout" else "Probe expired"
         return
@@ -156,7 +202,7 @@ local function poll(t, dt, s)
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
         t.point.attackMove,t.point.hijack=p.attackMove,p.hijack
         t.point.patrol,t.point.append,t.point.seek=p.patrol,p.append,p.seek
-        t.point.refs,t.point.yaw=p.refs,p.yaw
+        t.point.refs,t.point.yaw,t.point.areaAim=p.refs,p.yaw,p.areaAim
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
@@ -177,9 +223,10 @@ local function capture(t,click)
     ray.attackMove=click.explicit=="ATTACK MOVE"
     ray.patrol=click.explicit=="PATROL"
     ray.seek=click.explicit=="SEEK"
+    ray.areaAim=click.areaAim
     if click.squad and #click.squad>0 then
         ray.refs,ray.yaw=Orders.capture(click.squad),t.yaw
-        ray.append=click.add==true and not (ray.parked or ray.patrol or ray.seek)
+        ray.append=click.add==true and not (ray.parked or ray.patrol or ray.seek or ray.areaAim)
     end
     return ray
 end

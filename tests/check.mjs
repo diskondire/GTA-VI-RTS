@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 const { LuauState } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : 'luau-web')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const script = read('../scripts/rts_mouse.luau')
-const modules = ['rts_orders', 'rts_terrain', 'rts_factions', 'rts_infantry', 'rts_tactics', 'rts_loadout', 'rts_entry', 'rts_symbols', 'rts_carbon', 'rts_markers', 'rts_transport', 'rts_scout', 'rts_telemetry', 'rts_roster', 'rts_response', 'rts_battle', 'rts_groups', 'rts_map', 'rts_preview', 'rts_templates', 'rts_catalogue', 'rts_editor', 'rts_hud']
+const modules = ['rts_orders', 'rts_terrain', 'rts_factions', 'rts_infantry', 'rts_tactics', 'rts_loadout', 'rts_entry', 'rts_symbols', 'rts_carbon', 'rts_markers', 'rts_transport', 'rts_scout', 'rts_telemetry', 'rts_roster', 'rts_response', 'rts_area', 'rts_battle', 'rts_groups', 'rts_map', 'rts_preview', 'rts_templates', 'rts_catalogue', 'rts_editor', 'rts_hud']
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)
@@ -20,8 +20,8 @@ try {
     .replace('-- UNIT MOCK', () => read('actors.luau') + '\n' + read('mock_transport.luau'))
     .replace('-- UNIT TESTS', () => read('roster.luau'))
     .replace('-- BATTLE TESTS', () =>
-      ['battle', 'transport', 'groups', 'orders', 'telemetry', 'firefights', 'tactics', 'area_objective', 'scenario']
-        .map(name => (['firefights', 'tactics', 'area_objective', 'scenario'].includes(name) ? read('combat_field.luau') + '\n' : '') + read(name + '.luau')).join('\nend\ndo\n'))
+      ['battle', 'transport', 'groups', 'orders', 'telemetry', 'firefights', 'tactics', 'area_objective', 'scenario', 'area_orders']
+        .map(name => (['firefights', 'tactics', 'area_objective', 'scenario', 'area_orders'].includes(name) ? read('combat_field.luau') + '\n' : '') + read(name + '.luau')).join('\nend\ndo\n'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- EDITOR TESTS', () => read('loadout.luau') + '\n' + read('response.luau') + '\n' + read('preview.luau') + '\n' + read('catalogue.luau') + '\n' + read('templates.luau') + '\n' + read('carbon.luau') + '\n' + read('editor.luau'))

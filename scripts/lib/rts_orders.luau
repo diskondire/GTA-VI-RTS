@@ -63,6 +63,7 @@ end
 -- Appending to an idle soldier starts a route immediately.
 function Orders.route(u,leg,append,home)
     local o=u.order
+    if append and o and o.area then return false,"Replace area order first" end
     if append and not home and o and o.legs then
         if not Orders.valid(u) then return false,"Unit changed" end
         if o.seek then return false,"Finish or replace Seek" end

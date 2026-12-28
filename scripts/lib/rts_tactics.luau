@@ -39,7 +39,7 @@ function T.cycle(r,squad)
         if u.discipline==mode then continue end
         -- Interrupt a live attack, never cancel a walk or consume a waypoint.
         -- A sweep is explicitly aggressive, so ending it leaves a local Stop.
-        local sweep=u.order and u.order.seek
+        local sweep=u.order and (u.order.seek or (u.order.area and u.order.area.plan.secure))
         if sweep or u.target or u.street or u.fire then I.hold(u) end
         if sweep then Orders.replace(u,"Stop")
         elseif u.order and u.order.kind=="Attack" then Orders.clear(u) end

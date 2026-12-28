@@ -395,6 +395,7 @@ end
 function Roster.reset(r,manualRetry)
     if r.trace then Trace.stop(r,"reset") end
     r.controlGroups=nil
+    r.areas,r.areaProbe,r.areaCursor=nil,nil,nil
     for _,u in r.units do Orders.clear(u) end
     local retryExits=manualRetry==true and r.cleaning and r.attempts>=5
     table.clear(r.queue)

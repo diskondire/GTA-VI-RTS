@@ -12,6 +12,7 @@ local Loadout=require("rts_loadout")
 local Markers=require("rts_markers")
 local Trace=require("rts_telemetry")
 local T=require("rts_tactics")
+local Area=require("rts_area")
 local Battle={}
 local call=vise.native.call
 
@@ -19,6 +20,7 @@ local alive=Factions.alive
 
 local function enemyOf(r,u,v,replacing)
     if not v or v.ride or u.ride or u.vehicleWait or v.vehicleWait or not alive(v) then return false end
+    if not replacing and u.order and u.order.area and not Area.permits(r,u,v) then return false end
     if (u.discipline or (not replacing and u.order and u.order.seek)) and not T.allowed(r,u,v) then return false end
     if u.responder then return v.rampage and v.reported end
     if v.responder then return u.rampage end
@@ -735,8 +737,11 @@ local function progress(r,u)
             return
         end
         u.advance=nil
-        if I.live(u) then I.hold(u) end
-        if why=="Arrived" then
+        if I.live(u) then I.hold(u)
+        elseif u.order and u.order.area then return end
+        if u.order and u.order.area then
+            Area.progress(r,u.order.area,why=="Arrived")
+        elseif why=="Arrived" then
             Orders.arrive(u,r.now)
         elseif why~="Entered" then
             Orders.finish(u)
@@ -802,10 +807,16 @@ local function contact(r,u,range,avoid,pressure,verify)
     local after=u.scanAfter
     local first,second,third,d1,d2,d3=nil,nil,nil,math.huge,math.huge,math.huge
     local function rank(v)
-        if v==avoid or not enemyOf(r,u,v) or deferred(r,u,v) or v.outSince or math.abs(u.pos.z-v.pos.z)>8 then return end
+        if v==avoid or not enemyOf(r,u,v) or v.outSince or math.abs(u.pos.z-v.pos.z)>8 then return end
+        if deferred(r,u,v) then
+            -- Never equate a deferred Police/SWAT contact with cleared ground.
+            if u.order and u.order.area and u.order.area.plan.secure then Area.sighting(r,u) end
+            return
+        end
         local d=I.distance2(u.pos,v.pos)
         if d>range^2 then return end
         local cost=math.sqrt(d)+(pressure[v] or 0)*5.5
+        if u.order and u.order.area and d>contactRange(u)^2 then cost+=1000 end
         if cost<d1 then first,d1,v,cost=v,cost,first,d1 end
         if not v then return end
         if cost<d2 then second,d2,v,cost=v,cost,second,d2 end
@@ -822,7 +833,10 @@ local function contact(r,u,range,avoid,pressure,verify)
     local live=verify or I.live
     if not live(u) then return end
     for _,v in {first,second,third} do
-        if v and live(v) and visible(u,v) and not policeConflict(r,u,v) then return v,true end
+        if v and live(v) and visible(u,v) then
+            if u.order and u.order.area then Area.sighting(r,u) end
+            if not policeConflict(r,u,v) then return v,true end
+        end
     end
     if third then u.scanAfter=third.id end
 end
@@ -1110,6 +1124,7 @@ local function observe(r,u)
         end
         u.audit=r.now+1
     end
+    if u.order and u.order.area and not Area.guard(r,u.order.area,enemyOf,visible) then return end
     -- Stop at the boundary before any retry, detour or queued leg can
     -- issue a fresh task. Never interrupt an unknown seat or a casualty.
     if not (u.ride or u.vehicleWait or u.equipping or u.outSince) then
@@ -1191,6 +1206,7 @@ local function observe(r,u)
         end
     end
     progress(r,u)
+    if u.order and u.order.area then Area.step(r,u.order.area,contact,attack) end
 end
 
 -- Attack move owns a formation slot even when Rockstar replaces the
@@ -1259,7 +1275,7 @@ local function auto(r)
         return checked[u]
     end
     for _,u in r.units do
-        if u.discipline=="holdfire" or (u.order and u.order.seek) or not r.contenders[u.side] or not alive(u) or Orders.paused(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
+        if u.discipline=="holdfire" or (u.order and (u.order.seek or u.order.area)) or not r.contenders[u.side] or not alive(u) or Orders.paused(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
             or (enemyOf(r,u,u.target) and (u.manual or not u.target.outSince)) then continue end
         local target,sight,distance=nil,nil,math.huge
         if u.order and u.order.kind=="Attack" then Orders.clear(u) end
@@ -1380,6 +1396,7 @@ function Battle.tick(r,project,moved,bodies)
         end
     end
     if r.rampage or (r.responders and #r.responders>0) then Response.tick(r) end
+    Area.tick(r)
     if r.fighting then auto(r) end
     if r.trace then Trace.tick(r) end
 end

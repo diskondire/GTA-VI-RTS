@@ -1011,6 +1011,39 @@ do
         use("fire") use("fire")
         print("PASS Carbon Fire and Seek clicks respect selection, cancel, formation, colour states and Stop")
     end
+    do
+        local old=member.order
+        use("area") assert(available("areaDefend") and available("areaSecure"))
+        use("areaDefend") click(0.39,0.37) frames(5)
+        assert(session.areaAim.center and session.areaAim.ring and member.order==old)
+        tap(2) assert(not session.areaAim and member.order==old)
+        use("area") use("areaDefend")
+        world.delay=6
+        click(0.39,0.37)
+        assert(t.probe and t.probe.areaAim)
+        tap(27) frames(8)
+        assert(not session.areaAim and not t.probe and member.order==old)
+        world.delay=0
+        use("area") use("areaDefend")
+        click(0.38,0.37) frames(4)
+        click(0.40,0.37) frames(5)
+        assert(not session.areaAim and member.order==old and r.status=="Use 10-25 m",r.status)
+        use("fire") use("area")
+        assert(available("areaDefend") and not available("areaSecure"))
+        tap(27) use("fire") use("fire")
+        fake.ground=world.z
+        use("area") use("areaSecure") click(0.36,0.37) frames(5)
+        assert(session.areaAim and session.areaAim.center,r.status)
+        move(0.74,0.37) frames(2)
+        local edge=0.36+0.38*12/session.areaAim.radius
+        assert(edge<0.98,edge)
+        click(edge,0.37) frames(6)
+        assert(member.order.area and r.units[2].order.area and not session.pointOrder,r.status)
+        tap(0x58) frames(4)
+        assert(member.order.kind=="Stop" and not r.areas and not t.probe)
+        fake.ground=nil
+        print("PASS P4 Carbon Area menu, radius preview, aim cancellation, Fire Cycle permission and keyboard Stop")
+    end
     use("advance") assert(session.pointOrder=="ATTACK MOVE")
     tap(2) assert(not session.pointOrder and member.selected)
     use("advance") click(0.55,0.37) frames(5)
@@ -1484,6 +1517,21 @@ do
                 tap(27)
                 assert(not session.pointOrder)
                 print("PASS P2B Carbon Fire and Seek stay inside the 40v40 sprite budget with nine control groups")
+                assert(not available("area"))
+                for j,u in q.troops do u.selected=j<=5 end
+                frames(3) use("area")
+                local popup=kit.n
+                assert(available("areaDefend") and popup<=360)
+                use("areaDefend")
+                assert(session.areaAim and kit.n<=360)
+                session.areaAim.center=table.clone(q.troops[1].pos)
+                move(0.57,0.43) frames(4)
+                assert(session.areaAim.ring and kit.n<=360)
+                print("INFO P4 40v40 Carbon Area popup "..popup.." and radius preview "..kit.n)
+                tap(27)
+                assert(not session.areaAim)
+                use("side1")
+                print("PASS P4 five-member Area popup and radius preview in dense 40v40 preserve existing HUD and groups")
             end
             r.status="Blocked slots - deployed 12/40"
             r.noticeUntil=r.now+1.2

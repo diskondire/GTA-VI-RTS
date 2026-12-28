@@ -4,6 +4,7 @@
 local Motor=require("rts_transport")
 local Orders=require("rts_orders")
 local T=require("rts_tactics")
+local Area=require("rts_area")
 local Map=require("rts_map")
 local Preview=require("rts_preview")
 local Factions=require("rts_factions")
@@ -241,6 +242,10 @@ local function activity(u)
     if u.street then return "RAMPAGE" end
     if u.target then return "ATTACKING" end
     if u.order and u.order.kind=="Stop" then return "STOPPED" end
+    if u.order and u.order.area then
+        local m=u.order.area
+        return if m.phase=="Watch" then (if m.plan.secure then "SECURING" else "DEFENDING") else string.upper(m.phase)
+    end
     if u.order and u.order.seek then return "SEEK" end
     if u.order and u.order.legs and (u.order.home or #u.order.legs>1) then
         return string.upper(Orders.label(u))
@@ -332,9 +337,11 @@ function Hud.selection(r)
     if q.invalid or r.cleaning then q.side=nil end
     q.canFire=q.side and q.foot>0 and not q.seated and q.vans==0
     q.canSeek=q.canFire
+    q.canArea=q.canFire and #q.troops<=5
     for _,u in q.troops do
         if not T.ready(r,u) then q.canFire=false end
         if not T.canSeek(r,u) then q.canSeek=false end
+        if not Area.eligible(r,u,false) then q.canArea=false end
     end
     return q
 end
@@ -448,7 +455,7 @@ local function popup(g,s,which,x,y,w,items)
         local xx=left+4+math.floor((i-1)/count)*w
         local hover=g.hit(xx,yy,w-8,28,item[1])
         if hover or item[3] then g.box(xx,yy,w-8,28,if hover then C.hover else C.active) end
-        g.text(item[2],xx+7,yy+7,11,if item[3] then white else dim,0,w-20)
+        g.text(item[2],xx+7,yy+7,11,item[4] or (if item[3] then white else dim),0,w-20)
     end
 end
 
@@ -660,7 +667,9 @@ local function inspector(g,s,q,x,y)
     end
     g.box(x,y+117,172,1,C.border)
     local editable=not (s.layout or q.vans>1 or (van and van.borrowed) or (q.foot>0 and q.vans>0))
-    g.text(q.state or "READY",x,y+130,10,dim,0,if editable then 120 else 169,true)
+    local area=editable and q.canArea
+    g.text(q.state or "READY",x,y+130,10,dim,0,if area then 81 elseif editable then 120 else 169,true)
+    if area then g.btn("area",x+84,y+125,44,23,"AREA",s.popup=="area",nil,9) end
     if editable then g.btn("edit",x+132,y+125,40,23,"EDIT",false,nil,9) end
     g.box(x+177,y,1,148,C.border)
 end
@@ -756,6 +765,13 @@ local function orders(g,s,r,q,cards)
     cmd(12,"split","splitGroup",assigned,false,"Remove control group assignments")
     route(g,q,left,y+140)
     popup(g,s,"cars",left,y-4,157,cars)
+    if s.popup=="area" then
+        popup(g,s,"area",x+7,y-4,189,{
+            {if q.canArea then "areaDefend" else 0,"ESTABLISH DEFENCE",false,if q.canArea then C.health else dim},
+            {if q.canArea and q.canSeek then "areaSecure" else 0,
+                if q.canSeek then "SECURE AREA" else "SECURE · FIRE AT WILL",false,if q.canSeek then C.marks[2] else dim},
+        })
+    end
 end
 
 local function notices(g,s,r,t,q)
@@ -806,6 +822,8 @@ local function notices(g,s,r,t,q)
         return
     end
     local prompt=if s.layout then "DEPLOYMENT" elseif s.spawn then "Shift to repeat"
+        elseif s.areaAim then if not s.areaAim.center then "Place centre" elseif s.areaAim.radius then
+            string.format("Radius %.1f m   (10-25 m)",s.areaAim.radius) else "Set radius 10-25 m"
         elseif s.pointOrder=="PICK CREW" then "Select crew"
         elseif s.pointOrder=="HIJACK" then if s.carSearch then "Finding a stopped driver" else "Aim at a stopped car"
         elseif s.pointOrder=="PARKED CAR" then "Click near a parked car"

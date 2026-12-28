@@ -6,6 +6,7 @@ local Roster = require("rts_roster")
 local Motor=require("rts_transport")
 local Entry = require("rts_entry")
 local Battle = require("rts_battle")
+local Area=require("rts_area")
 local Trace=require("rts_telemetry")
 local Groups=require("rts_groups")
 local Orders=require("rts_orders")
@@ -922,7 +923,7 @@ local function releasePress(s)
 end
 
 local function modeChange(s,keepSearch)
-    s.carSearch,s.popup=nil,nil
+    s.carSearch,s.popup,s.areaAim=nil,nil,nil
     if not keepSearch and field.search and field.search.order then Entry.clear(field) end
     releasePress(s)
     if s.layout and s.layout.group then s.layout=nil end
@@ -1109,6 +1110,14 @@ local function uiAction(s,a)
                 break
             end
         end
+    elseif a=="area" or a=="areaDefend" or a=="areaSecure" then
+        if s.layout then return end
+        local q=Hud.selection(field)
+        modeChange(s)
+        if not q.canArea then return end
+        if a=="area" then s.popup=a return end
+        s.areaAim=Area.aim(field,q.troops,a=="areaSecure")
+        if s.areaAim then s.pointOrder=if s.areaAim.secure then "SECURE AREA" else "ESTABLISH DEFENCE" end
     elseif a=="cars" then
         if s.layout then return end
         modeChange(s)
@@ -1508,6 +1517,7 @@ local function commands(s,dt)
             if left.drag then return end
             s.carSearch=nil
             left.side,left.explicit=nil,s.pointOrder
+            if s.areaAim then left.areaAim,left.add=s.areaAim,false end
             s.click=left
         elseif left.side then
             if not left.drag and not Factions.locked(field) and not s.click then
@@ -1565,7 +1575,7 @@ local function commands(s,dt)
                 if not vanAt or vanAt.side~=first.side then s.click=nil Roster.note(field,"Choose a friendly shuttle") return end
             else
                 if vanAt or enemy then s.click=nil Roster.note(field,"Choose clear ground") return end
-                s.pointOrder=nil
+                if not c.areaAim then s.pointOrder=nil end
                 return -- Move / Drive only request a terrain ray.
             end
         end
@@ -1704,13 +1714,15 @@ local function tick(dt)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
     if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
-    if s.popup=="cars" and not Hud.selection(field).side then latchHeld(s) s.popup=nil end
+    if s.areaAim and (not s.pointOrder or not Area.current(field,s.areaAim)) then modeChange(s) end
+    if (s.popup=="cars" and not Hud.selection(field).side)
+        or (s.popup=="area" and not Hud.selection(field).canArea) then latchHeld(s) s.popup=nil end
     if s.carSearch then nearbyOrder(s) end
     if s.crewVan then
         if not s.crewVan.ready or s.crewVan.gone or not table.find(field.vehicles,s.crewVan) then modeChange(s) end
     elseif s.pointOrder and #Battle.squad(field)==0 then modeChange(s) end
     if not s.map and not s.edit and pressed(0x2E) then -- Delete
-        s.layout,s.pointOrder=nil,nil
+        s.layout,s.pointOrder,s.areaAim=nil,nil,nil
         s.awaitGround=nil
         Entry.clear(field)
         s.click, s.ping = nil, 0
@@ -1723,7 +1735,7 @@ local function tick(dt)
         terrain.status = "Waiting for camera"
     end
     if field.cleaning then s.awaitGround=nil end
-    local checking=terrain.probe or s.click
+    local checking=(terrain.probe and not terrain.probe.cover) or s.click
     local point=Terrain.tick(terrain, s.ped, s.click, dt, s)
     if terrain.rejected then
         Roster.note(field,terrain.rejected)
@@ -1754,7 +1766,21 @@ local function tick(dt)
     end
     if point then
         local item=s.placeIndex and Catalogue.template(s.catalog,s.placeIndex)
-        if point.parked then
+        if point.areaAim then
+            local a=point.areaAim
+            if a~=s.areaAim or not Area.current(field,a) then
+                modeChange(s)
+                Roster.note(field,"Selection changed")
+            elseif not a.center then
+                a.center={x=point.x,y=point.y,z=point.z}
+                a.yaw=point.yaw or s.yaw
+            else
+                local radius=math.sqrt((point.x-a.center.x)^2+(point.y-a.center.y)^2)
+                local plan,why=Area.issue(field,a,a.center,radius,a.yaw)
+                modeChange(s)
+                if not plan then Roster.note(field,why) end
+            end
+        elseif point.parked then
             local valid=point.refs~=nil
             for _,u in point.squad do
                 if not valid or not Orders.matches(point.refs,u) then valid=false break end
@@ -1831,6 +1857,13 @@ local function tick(dt)
         end
     end
     Battle.tick(field,projector,moved,s.height<28 or s.pitch>math.rad(-48))
+    local aim=s.areaAim
+    if aim and aim.center and s.viewportWidth then
+        local ok,radius,ring=pcall(Terrain.ring,terrain,{u=s.u,v=s.v,w=s.viewportWidth,h=s.viewportHeight},aim.center)
+        if ok then aim.radius,aim.ring=radius,ring else aim.radius,aim.ring=nil,nil end
+    elseif not (s.layout or s.spawn or s.pointOrder or s.awaitGround or s.dragU or s.map or s.edit) then
+        Area.probe(field,terrain,s.ped,Terrain.cover)
+    end
 end
 
 local function drawDestination(t,w,h)
@@ -1889,11 +1922,20 @@ local function draw(s)
     local blues,reds,selected,totals
     if ui==sprites then
         sprites.markerLimit=if s.debug or s.hide or not s.drawer then 118 elseif #field.units>50 then 88 else 98
+        if s.areaAim or s.popup=="area" then sprites.markerLimit=math.max(40,sprites.markerLimit-32) end
     end
     s.screen,blues,reds,selected,totals,s.vehicleScreen=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean,s.height)
     s.vehicleScreen=s.vehicleScreen or {}
     if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected,totals) end
     if clean and not s.map then s.hudGap=0 return end
+    local aim=s.areaAim
+    if aim and aim.ring and not (clean or s.menu or s.help or s.hide) then
+        local c=if aim.radius>=10 and aim.radius<=25 then Carbon.health else Carbon.warning
+        for i,pt in aim.ring do
+            if ui==sprites and #field.units>50 and i%2==0 then continue end
+            ui.draw_rect(pt[1]*w-2,pt[2]*h-2,4,4,c[1],c[2],c[3],0.85)
+        end
+    end
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
