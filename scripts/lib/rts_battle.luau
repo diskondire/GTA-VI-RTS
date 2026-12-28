@@ -1519,7 +1519,11 @@ local function advance(r,u)
                 if sight==false and u.fire.opening==a then opening=u.fire end
             end
         end
-        local target=contact(r,u,range)
+        -- Look ahead inside the existing 10 m retention band. Keep the
+        -- normal thresholds for pursuit, guard, area and restrictive orders.
+        local scouting=u.order and u.order.kind=="Attack Move" and not u.order.seek
+            and not u.inside and not u.discipline and not u.responder and not u.rampage
+        local target=contact(r,u,if scouting then range+8 else range)
         if target and I.live(u) then
             a.seen,u.retries,u.manual=r.now,0,nil
             attack(r,u,target,true)

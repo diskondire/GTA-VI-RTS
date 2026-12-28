@@ -18,6 +18,31 @@ end
 fake.baseAccuracy,fake.accuracyFault,fake.ignoreAccuracy=nil,nil,nil
 print("PASS accuracy boost is bounded, preserves higher defaults and requires readback on both sides")
 
+for _,range in {42,50,65} do
+    fake.noSightRange=range==42
+    fake.ignoreSight=range==50
+    local u,v,a,b=field(2,1)
+    check("verified seeing range",u.seeing,if range==65 then 60 else nil)
+    u.contact=range
+    place(u,0) place(v,range+9)
+    O.replace(v,"Stop")
+    issue(u,80,"Attack Move")
+    step(9)
+    assert(not u.target and u.move)
+    place(v,range+7) b.hidden=true
+    step(9)
+    assert(not u.target and u.move)
+    b.hidden=nil
+    step(9)
+    assert(u.target==v and u.advance and not u.move)
+    assert(B.stop(r)==1)
+    step(9)
+    assert(not u.target and not u.advance)
+    clear()
+end
+fake.noSightRange,fake.ignoreSight=nil,nil
+print("PASS Attack Move looks eight metres farther with LOS, Stop and independent seeing range checks")
+
 -- The last two Red survivors had already fired in another wave. Move
 -- through the real order path before the explicit long-range assignment.
 for _,hz in {10,30,60} do

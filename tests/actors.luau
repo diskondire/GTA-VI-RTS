@@ -174,6 +174,15 @@ setter("PED::SET_COMBAT_FLOAT","h,i32,f32->",function(a,index,value)
 end)
 ped("PED::GET_PED_COMBAT_MOVEMENT","h->i32",function(a) return a.combatMove end)
 ped("PED::GET_PED_COMBAT_RANGE","h->i32",function(a) return a.combatRange end)
+ped("PED::_GET_PED_SEEING_RANGE","h->f32",function(a)
+    if fake.noSightRange then error("unavailable") end
+    return a.seeing or 50
+end)
+setter("PED::_SET_SENSES_RANGE_MULTIPLIER","h,f32->b",function(a,n)
+    assert(n==1.2 and not a.seeing)
+    if not fake.ignoreSight then a.seeing=50*n end
+    return not fake.ignoreSight
+end)
 ped("PED::GET_PED_ACCURACY","h->i32",function(a)
     if fake.accuracyFault then error("no accuracy read") end
     return a.accuracy or fake.baseAccuracy or 30

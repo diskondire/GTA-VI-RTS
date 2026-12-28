@@ -301,6 +301,18 @@ local function tuneAccuracy(u)
     return true
 end
 
+-- Newly claimed infantry only. The multiplier is a senses setting, not
+-- proof of visual contact. Check the independent seeing-range readback.
+local function tuneSight(u)
+    local h=u.handle
+    local base=call("PED::_GET_PED_SEEING_RANGE","h->f32",h)
+    if type(base)~="number" or not (base>0 and base<=500) then return "stock="..tostring(base) end
+    call("PED::_SET_SENSES_RANGE_MULTIPLIER","h,f32->b",h,1.2)
+    local actual=call("PED::_GET_PED_SEEING_RANGE","h->f32",h)
+    if type(actual)=="number" and actual>base and actual<=base*1.21 then u.seeing=actual end
+    return "stock="..tostring(base).." readback="..tostring(actual)
+end
+
 function Infantry.prepare(u,group,point)
     local h = u.handle
     local state,why=claim(u)
@@ -344,6 +356,8 @@ function Infantry.prepare(u,group,point)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,19,false) -- CanCommandeerVehicles
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,28,false) -- CanShootWithoutLos
     if not u.responder then
+        local _,sight=pcall(tuneSight,u)
+        if u.id<=10 then vise.log("[RTS AI] Sight #"..u.id.." "..tostring(sight)) end
         local ok,verified=pcall(tuneAccuracy,u)
         if (not ok or verified~=true) and u.id<=10 then
             vise.log("[RTS AI] Accuracy unconfirmed #"..u.id.." "..tostring(verified))
