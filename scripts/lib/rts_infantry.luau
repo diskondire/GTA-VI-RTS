@@ -71,6 +71,41 @@ Infantry.roles={
         "0xA18BA334EBDA2C28", -- vise-validate: model-hash (s_m_x_vd_policeairporttacticallight_00)
     }},
 }
+-- Pin two of the existing random Mafia looks without changing old squads.
+local additionalRoles={
+    {name="Mafia guard",models={
+        Infantry.roles[4].models[2],
+    }},
+    {name="Mafia muscle",models={
+        Infantry.roles[4].models[3],
+    }},
+    {name="Depot guard",models={
+        "0x51048E72E85EB5C5", -- vise-validate: model-hash (s_m_x_aa_securityguardwarehouse_00)
+        "0xF2F705FE98F8F648", -- vise-validate: model-hash (s_f_x_aa_securityguardwarehouse_00)
+    }},
+    {name="Private guard",models={
+        "0x338C29CB996D7D58", -- vise-validate: model-hash (s_m_x_aa_privatesecurityhighend_00)
+        "0x1DB6838691F188B1", -- vise-validate: model-hash (s_f_x_aa_privatesecurityhighend_00)
+    }},
+    {name="Cartel raider",models={
+        "0x066C599259BED553", -- vise-validate: model-hash (m_coa_raid_f_00)
+        "0x6708580C9390D55C", -- vise-validate: model-hash (m_coa_raid_m_00)
+        "0x641ADC6A796205D2", -- vise-validate: model-hash (m_coa_raid_m_01)
+        "0x8D0059BE9FCCF15B", -- vise-validate: model-hash (m_coa_raid_m_02)
+    }},
+    {name="Cartel crew",models={
+        "0x6B90BA9B7E0C8552", -- vise-validate: model-hash (m_coa_ship_m_00)
+        "0xBF0232E4E1CD05A2", -- vise-validate: model-hash (m_coa_ship_m_01)
+    }},
+    {name="Dealer runner",models={
+        "0x0833EDC9D59BA974", -- vise-validate: model-hash (com_dlr_miss_f_00)
+    }},
+    {name="Dealer guard",models={
+        "0x969B69A3803BE5D5", -- vise-validate: model-hash (com_dlr_miss_m_00)
+    }},
+}
+for _,role in additionalRoles do table.insert(Infantry.roles,role) end
+
 function Infantry.law(role)
     local item=Infantry.roles[role]
     return item~=nil and item.law==true

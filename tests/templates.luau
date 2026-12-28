@@ -73,11 +73,11 @@ do
             local d=draft(i,string.format("TEAM %02d",i))
             d.count,d.formation=5,C.formations[(i-1)%4+1]
             for j=1,5 do
-                d.members[j]={role=(i*5+j)%12+1,gun=(i*5+j)%6+1,armor=(j-1)*25}
+                d.members[j]={role=(i*5+j)%24+1,gun=(i*5+j)%6+1,armor=(j-1)*25}
             end
             assert(C.save(c,d))
             assert(db.squads.slots[label].name==d.name)
-            assert(c.offset==math.max(0,i-C.pageSize) and c.index==#C.templates+i)
+            assert(c.offset==math.max(0,math.ceil((i-6)/2)*2) and c.index==#C.templates+i)
         end
         assert(#C.slots==9 and #C.lineups(c,1)==27)
         local function nodes(t,depth)

@@ -62,24 +62,58 @@ local function selectSide(side)
 end
 
 
--- The rail and the card grid are one scroll owner. Two complete rows avoid
--- cutting the third row into the 198px viewport. Scroll by one pair.
-local function cardCopy(g,item,x,y,width)
+-- Use the last presented track for both click-to-jump and thumb dragging.
+-- Keep the grab point stable when a row snaps into place.
+function Hud.scrollDrawer(s,begin)
+    local area=s.drawnDrawer
+    local bar=area and area.bar
+    if not bar or not s.displayV then return end
+    local c=s.catalog
+    local y=s.displayV-bar.top
+    if begin then
+        local grab=y-bar.travel*c.offset/area.max
+        s.barGrab=if grab>=0 and grab<=bar.thumb then grab else bar.thumb/2
+    end
+    if not s.barGrab then return end
+    local fraction=math.clamp((y-s.barGrab)/bar.travel,0,1)
+    c.offset,c.scroll=math.round(fraction*area.max/2)*2,0
+end
+
+local function scrollbar(g,s,area,x,y,total)
+    local c=s.catalog
+    local thumb=198*Catalogue.pageSize/(area.max+Catalogue.pageSize)
+    local travel=198-thumb
+    local over=g.hit(x,y,14,198,"catalogScroll")
+    area.bar={top=y/g.h,travel=travel/g.h,thumb=thumb/g.h}
+    g.box(x+5,y,4,198,C.border)
+    local active=over or s.button=="catalogScroll"
+    g.box(x+(if active then 3 else 4),y+travel*c.offset/area.max,if active then 8 else 6,thumb,
+        if active then white else C.accent)
+    local last=math.min(total,c.offset+Catalogue.pageSize)
+    g.text((c.offset+1).."-"..last.." / "..total,x-8,g.h-35,10,dim,2)
+end
+
+local function cardCopy(g,item,x,y,width,compact)
     local name,second=C.wrap(item.name,11,width)
+    if compact then
+        g.text(name,x,y+(if second then 28 else 34),11,white,0,width)
+        if second then g.text(second,x,y+41,10,white,0,width) end
+        return
+    end
     local detail=item.detail
     if item.role then detail="Individual personnel" end
     local info,more=C.wrap(detail,9,width,true)
-    local top=y+(if second or more then 23 else 27)
+    local top=y+(if second and more then 20 elseif second or more then 23 else 26)
     g.text(name,x,top,11,white,0,width)
     if second then
         g.text(second,x,top+12,10,white,0,width)
-        top+=12
+        top+=11
     end
-    g.text(info,x,top+15,9,dim,0,width,true)
-    if more then g.text(more,x,top+25,9,dim,0,width,true) end
+    g.text(info,x,top+12,9,dim,0,width,true)
+    if more then g.text(more,x,top+22,9,dim,0,width,true) end
 end
 
-local function catalogue(g,s,canPlace)
+local function catalogue(g,s,canPlace,dense)
     local c=s.catalog
     local modules=c.tab==3
     local x,w,bottom=12,310,g.h-12
@@ -158,9 +192,9 @@ local function catalogue(g,s,canPlace)
             g.text(group.name,a+5,top+5,10,white,0,62,true)
         end
     end
-    area.max=math.max(0,#rows-Catalogue.pageSize)
+    area.max=Catalogue.lastOffset(#rows)
     c.offset=math.clamp(c.offset,0,area.max)
-    local span=(a+width-left+3)/2
+    local span=(a+width-left+3-(if area.max>0 then 14 else 0))/2
     if #rows==0 then
         local empty=c.library and not next(c.saved)
         local message=if empty then "No saved squads" elseif c.tab==2 then "No matching groups"
@@ -171,7 +205,7 @@ local function catalogue(g,s,canPlace)
     for i=c.offset+1,math.min(#rows,c.offset+Catalogue.pageSize) do
         local j=i-c.offset-1
         local item=rows[i]
-        local high=if c.tab==2 then 76 else 66
+        local high=if modules then 66 else 64
         local bx,by=left+(j%2)*span,base+math.floor(j/2)*(high+3)
         local hover=g.hit(bx,by,span-3,high,item.action)
         local active=item==chosen
@@ -182,14 +216,11 @@ local function catalogue(g,s,canPlace)
         end
         if active then g.box(bx+1,by+1,2,high-2,team) end
         if item.count then g.text(tostring(item.count),bx+span-10,by+6,9,dim,2) end
-        cardCopy(g,item,bx+6,by,span-15)
+        -- On crowded sprite frames show the composition on hover and in
+        -- the footer instead of drawing six long descriptions at once.
+        cardCopy(g,item,bx+6,by,span-15,dense and c.tab==2 and not hover)
     end
-    if area.max>0 then
-        local top=base+173
-        g.btn(if c.offset>0 then "up" else 0,left,top,39,24,"UP",false,nil,9)
-        g.text("Scroll catalogue",left+span-1,top+6,10,dim)
-        g.btn(if c.offset<area.max then "down" else 0,a+width-39,top,39,24,"DN",false,nil,9)
-    end
+    if area.max>0 then scrollbar(g,s,area,a+width-14,base,#rows) end
 
     local foot=bottom-112
     g.box(a,foot,width,1,C.border)
@@ -627,48 +658,25 @@ local function menus(g,s,r,canStage,q)
     else battles(g,s,r,which,canStage) end
 end
 
+-- Outcome and routine progress stay in the log. Keep actionable feedback
+-- when an order cannot proceed, plus explicit cleanup confirmation.
+local warningTerms={"blocked","failed","unavailable","refused","timeout","timed out","retry","lost",
+    "unconfirmed","protected","unexpected","changed -","loading","full","empty"}
 local function notice(s,r,t)
     if r.cleaning then return r.status end
-    if s.awaitGround then return "Loading destination" end
-    if s.layout then
-        local p=s.layout
-        return string.format("Deploying   %d / %d",math.max(0,#r.units-(p.base or 0)),if p.group then p.n else p.n*p.factions)
-    end
-    if r.equip then return "Equipping "..#r.equip end
     if s.mapWarning then return s.mapWarning end
-    if s.scout then return s.mapMessage end
-    if r.search and not r.search.auto then return "Searching for doors" end
-    if r.job or #r.queue>0 then return r.status end
-    if r.noticeUntil and r.now<r.noticeUntil and r.status~=r.result then return r.status end
     if not t.point and s.pickNotice and s.pickNotice>s.age then return t.status end
-    if s.roomView then return "Room view    /    C to return" end
-    if s.tracking then return "Following   /   WASD to release" end
-end
-
--- Use only cached survey and crossing data. A ready entrance is not proof
--- that anyone reached the room. Count only confirmed interior readbacks.
-local function entryHint(r,q)
-    if q.seated or q.foot==0 then return end
-    local count,crossing,leaving=0,false,false
-    for _,u in q.troops do
-        if u.inside then count+=1 end
-        local entry=u.move and u.move.entry
-        if entry then crossing=true leaving=entry.exiting end
+    if not r.noticeUntil or r.now>=r.noticeUntil or r.status==r.result then return end
+    local status=r.status
+    if status=="Field clear" or status=="Clear field first" or status=="Police clash - mix in another role"
+        or status:match("^Reset") or status:match("^Cleanup") or status:match("^Wait for ")
+        or status:match("^Select ") or status:match("^Choose ") or status:match("^No ")
+        or status:match("^Cannot ") or status:match("^Invalid ") or status:match("^Use one team")
+        or status:match("^Move #") or status:match("^Board a driver") then return status end
+    local lower=string.lower(status)
+    for _,word in warningTerms do
+        if string.find(lower,word,1,true) then return status end
     end
-    if crossing then
-        return string.format(if leaving then "Outside   %d / %d" else "Inside   %d / %d",
-            if leaving then q.foot-count else count,q.foot)
-    end
-    if r.search then
-        if r.search.probe then return "Checking interior" end
-        return if r.search.auto then "Scanning nearby doors" else "Searching for doors"
-    end
-    if r.door then
-        if count==q.foot then return "Inside    /    Exit to leave" end
-        if count>0 then return string.format("Inside   %d / %d",count,q.foot) end
-        return if r.door.checked then "Walk-in route    /    Garrison" else "Door found    /    Garrison"
-    end
-    if r.survey and r.survey.reason then return r.survey.reason end
 end
 
 local function inspector(g,s,q,x,y)
@@ -825,7 +833,6 @@ end
 local function notices(g,s,r,t,q)
     local message=notice(s,r,t)
     local tool=s.spawn or s.pointOrder or s.layout
-    if not message and not tool and q.side and not Factions.locked(r) then message=entryHint(r,q) end
     local crewHint
     if not tool and q.vans==1 and q.foot==0 then
         local v=q.van
@@ -851,16 +858,6 @@ local function notices(g,s,r,t,q)
         g.box(12,line,3,28,marks[active])
         g.text(message,22,line+8,10,white,0,w-18)
         line+=32
-    end
-    local state=if r.cleaning then "RESETTING" elseif r.rampage then "RAMPAGE" elseif r.result then r.result
-        elseif s.layout then "DEPLOYING" else nil
-    local label=if s.spawn then "Click ground to place" elseif s.pointOrder then s.pointOrder else state
-    if label then
-        local cx=g.w/2
-        local width=math.max(65,C.measure(label,10)+20)
-        g.hit(cx-width/2,69,width,25)
-        g.box(cx-width/2,69,width,25,C.panel)
-        g.text(label,cx,75,10,white)
     end
     if not tool then
         if crewHint and crewHint~=message then
@@ -916,20 +913,7 @@ function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
         Map.draw(g,s,r,marks,teams,totals)
     elseif s.edit then
         Editor.draw(g,s,r,Hud.selection(r),marks,teams)
-    elseif s.hide then
-        -- The game HUD watchdog expects a drawn frame even in film view.
-        local start=(g.w-r.sides*83)/2
-        g.card(start,12,r.sides*83,27)
-        for side=1,r.sides do
-            local x=start+(side-1)*83
-            g.text(teams[side],x+7,19,10,marks[side],0)
-            g.text(tostring(totals[side]),x+75,19,10,white,2)
-        end
-        if not s.tracking then
-            world(g,r)
-            g.btn(9,g.w/2-72,g.h-41,144,29,"SHIFT H   EDITOR")
-        end
-    else
+    elseif not s.hide then
         local q=Hud.selection(r)
         local canPlace=not (r.cleaning or Factions.locked(r) or s.layout)
         local canStage=canPlace and #r.units+#r.vehicles+#r.queue==0 and not r.job and not r.equip and not r.fighting and not r.placement
@@ -943,7 +927,7 @@ function Hud.draw(ui,s,r,t,w,h,b,n,selected,totals)
             -- Keep the drawer and its input rectangles at the same independent scale.
             local drawer=C.canvas(ui,s,w,h,false,true)
             drawer.areas=g.areas
-            catalogue(drawer,s,canPlace)
+            catalogue(drawer,s,canPlace,#r.units>30 and ui.plate~=nil)
             if drawer.tip then g.tip=drawer.tip end
             local side=q.side or s.commandSide
             local cards=Groups.cards(r,side)

@@ -35,7 +35,8 @@ do
         assert(tiles[1].key=="mark1_0_car" and tiles[2].key=="mark1_1_team" and tiles[3].key=="mark1_0_5")
         assert(counts[1]=="0" and counts[2]=="2" and rects==2)
         assert(not previous or previous>=tiles[1].w)
-        assert(tiles[2].w<=0.701*tiles[3].w)
+        assert(tiles[3].w<=0.771*tiles[2].w and tiles[3].w<19)
+        assert(math.abs(tiles[2].w/tiles[1].w-0.825*math.clamp(0.70-0.0005*math.max(0,height-50),0.61,0.70))<0.001)
         assert(not squad or (squad>tiles[2].w and number>countSize))
         assert(math.abs(countSize*44/13-tiles[2].w)<0.001)
         squad,number=tiles[2].w,countSize
@@ -51,6 +52,31 @@ do
         assert(not car.box.mark and car.box.b==0.56)
     end
     print("PASS presented marker hit targets, overlapping vehicle bodies, squad counts, health, zoom and unchanged projections")
+    do
+        local split=modules.rts_roster.new()
+        for _,u in f.units do
+            local single=table.clone(u)
+            single.team=nil
+            table.insert(split.units,single)
+        end
+        for _,size in {{1280,720},{1920,1080},{3440,1440}} do
+            local w,h=size[1],size[2]
+            local last
+            for _,alt in {0.65,3,12,34,125,240} do
+                tiles,counts,rects={},{},0
+                local icons=B.draw(split,nil,function() end,w,h,ui,false,false,alt)
+                assert(#icons==5 and #tiles==5 and #counts==0)
+                for i,hit in icons do
+                    local m=hit.mark
+                    assert(B.hit(icons,m.u,m.v,w,h)==hit.unit)
+                    assert(tiles[i].w/h<0.026 and (not last or tiles[i].w<=last))
+                    if alt<=34 and last then assert(tiles[i].w==last) end
+                end
+                last=tiles[1].w
+            end
+        end
+        print("PASS five overlapping split soldiers stay individually clickable with capped near-camera markers at three screen sizes")
+    end
     do
         local f=modules.rts_roster.new()
         for i=1,96 do

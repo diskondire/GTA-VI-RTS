@@ -637,7 +637,7 @@ local function clicks(s)
         s.left,s.right=left,right
         return
     end
-    if s.tracking and s.hide and not s.debug then
+    if s.hide and not s.debug then
         -- Film view has no markers or cursor. Do not give blind orders.
         s.left,s.right,s.button,s.dragU,s.pickLeft,s.click=left,right,nil,nil,nil,nil
         return
@@ -648,6 +648,7 @@ local function clicks(s)
     if s.typing and button==nil then button="blur" end
     if left and not s.left then
         s.button=button
+        if button=="catalogScroll" then Hud.scrollDrawer(s,true) end
         if s.lastBadge and button~=s.lastBadge.refs then s.lastBadge=nil end
         s.badgeCtrl=type(button)=="table" and down(0x11)
         if not button then
@@ -657,6 +658,9 @@ local function clicks(s)
             if s.dragKit and s.fromDrawer and s.catalog.tab==2 then s.dragKit.role=s.catalog.role end
         end
         s.lefts += 1
+    elseif s.button=="catalogScroll" then
+        Hud.scrollDrawer(s,false)
+        if not left then s.button,s.barGrab=nil,nil end
     elseif not left and s.button~=nil then
         if button==s.button and button~=0 then s.action=button end
         s.button=nil
@@ -988,7 +992,7 @@ local function fieldKeys(s)
     for i=0,9 do if pressed(0x30+i) and not digit then digit=i end end
     local stop,patrol=pressed(0x58),pressed(0x5A)
     s.digit=nil
-    if s.map or s.edit or s.popup or s.typing or s.action or (s.tracking and s.hide and not s.debug)
+    if s.map or s.edit or s.popup or s.typing or s.action or (s.hide and not s.debug)
         or field.cleaning then return end
     local ctrl,shift=down(0x11),down(0x10)
     if digit and (physical(0x11) or physical(0x10)) then
@@ -1007,7 +1011,16 @@ local function fieldKeys(s)
         Roster.note(field,message)
     elseif digit then
         s.digit=digit
-        if digit==1 or digit==2 then place(s,1,digit)
+        if digit==1 or digit==2 then
+            -- Change only the destination in Groups. Preserve the current
+            -- preset or saved card, including immediate left-click placement.
+            if s.catalog.tab==2 then
+                if not s.layout and not Factions.locked(field) and not s.button and not s.dragU then
+                    destination(s,digit)
+                end
+            else
+                place(s,1,digit)
+            end
         elseif digit==3 then modeChange(s) end
     elseif (stop or patrol) and field.automatic and not (s.debug or s.layout or s.help or s.menu or s.spawn)
         and not s.button and not s.dragU and not ctrl then
@@ -1197,7 +1210,6 @@ local function uiAction(s,a)
         if c.tab==2 and not field.cleaning and not Factions.locked(field) then editSelection(s,"builder") end
     elseif a=="clearSearch" then c.query,c.offset,c.scroll="",0,0
     elseif a=="blur" then releasePress(s)
-    elseif a=="up" or a=="down" then c.offset+=if a=="up" then -2 else 2
     elseif a=="cycle" or type(a)=="string" and a:match("^side[1234]$") then
         local current=Hud.selection(field).side or s.commandSide
         switchTeam(s,if a=="cycle" then current%field.sides+1 else tonumber(a:sub(5)))
@@ -1332,7 +1344,7 @@ local function travel(s,action,dt)
     if not s.map then
         if s.layout or field.cleaning or Roster.busy(field) then Roster.note(field,"Wait for placement") return end
         modeChange(s)
-        s.focusDoor=nil
+        s.focusDoor,s.hide=nil,false
         Entry.clear(field)
         Map.open(s)
         return
@@ -1743,7 +1755,12 @@ local function tick(dt)
     if not s.map and not s.edit and pressed(0x48) then
         releasePress(s)
         local captured=s.menu or s.help
-        if down(0x10) then modeChange(s) s.hide=not s.hide else s.help=not s.help s.hide=false end
+        if down(0x10) then
+            modeChange(s)
+            s.hide,s.debug,s.help=not s.hide,false,false
+        else
+            s.help,s.hide=not s.help,false
+        end
         s.menu=nil
         if captured then latchHeld(s) end
     end
@@ -1763,7 +1780,7 @@ local function tick(dt)
     if pressed(0xBB) then gain = math.min(32, gain * 2) end
     if pressed(0xBD) then gain = math.max(0.125, gain / 2) end
     s.ping = math.max(0, s.ping - dt)
-    if not s.map and not s.edit and not (s.tracking and s.hide and not s.debug) then
+    if not s.map and not s.edit and not (s.hide and not s.debug) then
         -- Tab is LB and Alt is right stick on the installed runner. Keep
         -- number keys available for direct placement and battle presets.
         local prev,nextSide=pressed(0xBC),pressed(0xBE)
@@ -1776,7 +1793,7 @@ local function tick(dt)
     pointer(s, dt)
     clicks(s)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
-    if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
+    if s.action=="map" or not (s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
     if s.areaAim and (not s.pointOrder or not Area.current(field,s.areaAim)) then modeChange(s) end
     if (s.popup=="cars" and not Hud.selection(field).side)
@@ -1887,7 +1904,7 @@ local function tick(dt)
     local preview=template and not (s.debug or s.map or s.edit or s.menu or s.help or s.hide or s.typing or s.layout or s.dragU or Hud.hit(s,s.u,s.v))
     Preview.tick(s,terrain,dt,if preview then template[4] else 0,s.placeIndex==4,
         template and template.composition and template.composition.formation)
-    local clean=s.map or (s.tracking and s.hide and not s.debug)
+    local clean=s.map or (s.hide and not s.debug)
     if clean then
         s.redrawUnits=true
         Battle.tick(field,nil,false)
@@ -1981,8 +1998,8 @@ local function draw(s)
         else "T " .. (if deltaLook then "DELTA" else "RATE") .. "   -/+ speed   Y invert   IJKL keys", true)
     row(7,terrain.status,true)
     end
-    local modal=s.menu=="combat" or (s.menu and s.popup~=nil)
-    local clean=s.map or modal or (s.tracking and s.hide and not s.debug)
+    local modal=s.menu=="combat" or (s.menu and s.popup~=nil) or (s.edit and s.edit.kind=="builder")
+    local clean=s.map or modal or (s.hide and not s.debug)
     if not clean and (s.debug or not terrain.point or not terrain.point.side) then drawDestination(terrain,w,h) end
     local blues,reds,selected,totals
     if ui==sprites then
@@ -2057,7 +2074,10 @@ local function update(dt)
         local faults=kit.state.faults
         drawHud()
         if session then
-            assert(kit.state.faults==faults and kit.count()>0,"Game HUD draw failed")
+            -- Shift+H intentionally emits no pieces. Still require a completed
+            -- draw callback every frame and unchanged native fault count.
+            local hidden=session.hide and not (session.debug or session.map or session.edit) and session.hudGap==0
+            assert(kit.state.faults==faults and (kit.count()>0 or hidden),"Game HUD draw failed")
         end
     end
     kit.end_frame()

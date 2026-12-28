@@ -15,6 +15,7 @@ local kits={
     {name="Support",gun=5,armor=100},
 }
 local formations=Catalogue.formations
+local rolesPerPage=8
 local C=require("rts_carbon")
 local white,dim,accent=C.white,C.dim,C.accent
 local heading,ink=C.active,C.control
@@ -159,8 +160,11 @@ local function buildAction(s,r,e,a)
     local kind,number=a:match("^draft(%a+)(%d+)$")
     local n=tonumber(number)
     local m=d.members[d.at]
-    if kind=="Size" and n>=2 and n<=5 then d.count,d.at=n,math.min(d.at,n)
-    elseif kind=="Member" and n>=1 and n<=d.count then d.at=n
+    if kind=="Looks" and n>=1 and n<=math.ceil(#I.roles/rolesPerPage) then e.looks=n
+    elseif kind=="Size" and n>=2 and n<=5 then
+        if d.at>n then d.at,e.looks=n,nil end
+        d.count=n
+    elseif kind=="Member" and n>=1 and n<=d.count then d.at,e.looks=n,nil
     elseif kind=="Role" and I.roles[n] then m.role=n
     elseif kind=="Gun" and L.guns[n] then m.gun=n
     elseif kind=="Armor" and n<=5 then m.armor=if n==0 then nil else (n-1)*25
@@ -303,17 +307,24 @@ local function builder(g,e,s)
     g.text(name..(if typing and not e.nameSelected then "_" else ""),left+100,y+576,font,if typing then accent else white,0,226)
     if typing then g.text(#name.."/"..Catalogue.nameLimit,left+381,y+578,15,dim,2) end
     local m=d.members[d.at]
-    local function grid(label,top,items,cols,kind,selected)
+    local function grid(label,top,items,cols,kind,selected,start,count)
         g.text(label,right,y+top,17,dim,0)
         local cell=564/cols
-        for i,item in items do
+        local first=start or 1
+        for i=first,math.min(#items,first+(count or #items)-1) do
+            local item=items[i]
             local name=if type(item)=="table" then item.name else item
             local id=if kind=="Armor" then i-1 else i
-            g.btn("draft"..kind..id,right+cell*((i-1)%cols),y+top+32+math.floor((i-1)/cols)*48,
+            g.btn("draft"..kind..id,right+cell*((i-first)%cols),y+top+32+math.floor((i-first)/cols)*48,
                 cell-7,42,name,selected==i,nil,16)
         end
     end
-    grid("APPEARANCE",72,I.roles,4,"Role",m.role)
+    local looks=e.looks or math.ceil(m.role/rolesPerPage)
+    for i=1,math.ceil(#I.roles/rolesPerPage) do
+        g.btn("draftLooks"..i,right+205+(i-1)*118,y+65,112,34,
+            ((i-1)*rolesPerPage+1).." - "..math.min(#I.roles,i*rolesPerPage),looks==i,nil,15)
+    end
+    grid("APPEARANCE",72,I.roles,2,"Role",m.role,(looks-1)*rolesPerPage+1,rolesPerPage)
     grid("PRIMARY",311,L.guns,3,"Gun",m.gun)
     g.text("Armor varies by model",x+w-22,y+452,15,dim,2)
     grid("BODY ARMOR",452,{"STOCK","0%","25%","50%","75%","100%"},6,"Armor",if m.armor==nil then 1 else m.armor/25+2)

@@ -5,8 +5,24 @@ do
     for _,query in {"PD90","PD 90","PD-90"} do
         c.query=query
         local matches,chosen=C.rows(c,kit)
-        assert(#matches==16 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
+        assert(#matches==24 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
     end
+    local all={}
+    for _,row in C.rows(c,kit) do
+        assert(not all[row.role])
+        all[row.role]=true
+    end
+    for faction,pair in {[3]={17,18},[4]={19,20},[5]={21,22},[6]={23,24}} do
+        C.browse(c,1,faction)
+        local found={}
+        for _,row in C.rows(c,kit) do
+            if row.role>=17 then found[row.role]=true end
+        end
+        for role=17,24 do
+            assert(all[role] and (found[role]==true)==(table.find(pair,role)~=nil))
+        end
+    end
+    print("PASS all eight added appearances stay in their own personnel filter and All factions")
     C.browse(c,2,2) -- Police groups, including secondary weapons
     kit.gun=1
     c.query="PD90"
@@ -121,6 +137,21 @@ do
                 assert(Hud.hit(s,x/w,label.y)==id,"label crosses a hit boundary for "..tostring(id))
             end
         end
+        for _,result in {"Blue wins","Red wins","Green wins","Violet wins","Alliance wins","Draw"} do
+            r.result,r.status,r.noticeUntil=result,result,r.now+2
+            Hud.draw(ui,s,r,{},w,h,1,0,1)
+            assert(not labels[1][result] and not labels[0][result] and not Hud.hit(s,0.5,80/720))
+        end
+        r.result=nil
+        for _,message in {"Group deployed","Search incomplete","Fallen #12","Red selected"} do
+            r.status=message
+            Hud.draw(ui,s,r,{},w,h,1,0,1)
+            assert(not labels[0][message] and not labels[1][message])
+        end
+        r.status="Blocked slots - deployed 2/4"
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
+        assert(labels[0][r.status])
+        r.status,r.noticeUntil="Ready",nil
         local origin=tiles.cmd_advance_idle
         for i,check in {{"advance_idle","advance"},{"stop_idle","stop"},{"hold_idle","hold"},{"patrol_idle","patrol"},
             {"garrison_idle",19},{"seek_idle","seek"},{"follow_idle",31},{"formation_off",0},{"cars_idle","cars"},
@@ -167,7 +198,12 @@ do
         s.edit.draft.count=5
         Hud.draw(ui,s,r,{},w,h,1,0,1)
         hit(labels[1]["Park ranger"],"draftRole7")
+        s.edit.looks=2
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
         hit(labels[1]["Crew guard"],"draftRole12")
+        s.edit.looks=3
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
+        hit(labels[1]["Dealer guard"],"draftRole24")
         hit(labels[1]["Duke 556"],"draftGun4")
         hit(labels[1]["100%"],"draftArmor5")
         hit(labels[1]["Charlie"],"draftSlot3")

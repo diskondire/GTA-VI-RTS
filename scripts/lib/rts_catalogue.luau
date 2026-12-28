@@ -5,12 +5,12 @@ local L=require("rts_loadout")
 local Templates=require("rts_templates")
 local Catalogue={}
 Catalogue.collections={
-    {name="All factions",roles={1,9,10,2,3,13,14,15,16,7,8,4,6,5,11,12}},
+    {name="All factions",roles={1,9,10,19,20,2,3,13,14,15,16,7,8,4,17,18,6,21,22,5,23,24,11,12}},
     {name="Police",roles={2,3,13,14,15,16}},
-    {name="Mafia",roles={4}},
-    {name="Security",roles={1,9,10}},
-    {name="Cartel",roles={6}},
-    {name="Dealer",roles={5}},
+    {name="Mafia",roles={4,17,18}},
+    {name="Security",roles={1,9,10,19,20}},
+    {name="Cartel",roles={6,21,22}},
+    {name="Dealer",roles={5,23,24}},
     {name="Rangers",roles={7,8}},
     {name="Kingfishers",roles={11,12}},
 }
@@ -37,7 +37,12 @@ Catalogue.open=Templates.open
 Catalogue.slots=Templates.slots
 Catalogue.formations=Templates.formations
 Catalogue.nameLimit=Templates.nameLimit
-Catalogue.pageSize=4
+Catalogue.pageSize=6
+
+-- Always scroll by whole rows, including an odd last card.
+function Catalogue.lastOffset(count)
+    return math.max(0,math.ceil((count-Catalogue.pageSize)/2)*2)
+end
 
 -- The entry point opens one VISE store. Each F2 session gets an independent
 -- selection. A plain shelf remains useful for an isolated offline catalogue.
@@ -253,7 +258,7 @@ function Catalogue.save(c,draft)
     Catalogue.browse(c,2,if visible then c.collection else 1,nil,true)
     c.index=#templates+slot
     local rows,chosen=Catalogue.rows(c)
-    c.offset=math.max(0,table.find(rows,chosen)-Catalogue.pageSize)
+    c.offset=Catalogue.lastOffset(table.find(rows,chosen))
     return true
 end
 

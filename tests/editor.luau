@@ -57,8 +57,13 @@ do
             end
         end
         if tab==3 then use("module1") use("configure") end
-        while tab~=3 and row>c.offset+4 do use("down") end
-        while row<=c.offset do use("up") end
+        local page=modules.rts_catalogue.pageSize
+        if tab~=3 and (row>c.offset+page or row<=c.offset) then
+            at("catalogScroll")
+            local steps=math.ceil((row-c.offset-page)/2)
+            if row<=c.offset then steps=math.floor((row-c.offset-1)/2) end
+            motion({dx=0,dy=0,wheel=-120*steps}) frames(3)
+        end
         use(if role and role>1 then "role"..role else "pick"..index)
         assert(c.index==index and (not role or role==c.role))
         if tab==2 then assert(session.spawn and session.placeIndex==index)
@@ -150,6 +155,10 @@ do
         choose(27)
         local offset=c.offset
         assert(offset>0)
+        tap(0x32)
+        assert(c.tab==2 and c.collection==2 and c.side==2 and c.offset==offset and session.spawn==2 and session.placeIndex==27)
+        tap(0x31)
+        assert(c.tab==2 and c.side==1 and session.spawn==1 and session.placeIndex==27)
         use("side2")
         assert(c.offset==offset and session.spawn==2 and session.placeIndex==27)
         use("side1")
@@ -210,8 +219,23 @@ do
     at("pick1")
     local old=camera.z
     motion({dx=0,dy=0,wheel=-120}) frames(4)
-    assert(c.offset>0 and camera.z==old)
+    assert(c.offset==2 and has("3-8 / 24") and camera.z==old)
     motion({dx=0,dy=0,wheel=360}) frames(4) assert(c.offset==0 and camera.z==old)
+    do
+        local bar=region("catalogScroll")
+        local u=(bar[1]+bar[3])/2
+        assert(has("1-6 / 24") and available("role2") and not available("role3"))
+        click(u,bar[4]-0.001)
+        assert(c.offset==18 and available("role12") and has("19-24 / 24"))
+        move(u,bar[4]-0.01) keys[1]=true frames(2)
+        move(0.56,bar[2]-0.05) frames(2)
+        keys[1]=false frames(4)
+        assert(c.offset==0 and camera.z==old and not session.button and not t.probe and not session.spawn)
+        use("collection2")
+        assert(available("role16") and not available("catalogScroll"))
+        use("collection1")
+        print("PASS six catalogue cards, thumb drag outside the panel, range, wheel and track jump without camera or world input")
+    end
     move(0.5,0.5) motion({dx=0,dy=0,wheel=-120}) frames(5)
     local function scroll(delta)
         motion({dx=0,dy=0,wheel=delta}) frames(5)
@@ -504,6 +528,7 @@ do
             return fake.focus and math.abs(fake.focus.z-2.12)<0.05
         end
 
+        use("tab1") -- These probes use plain 1 for a single soldier.
         -- Survey and idle recovery must write confirmed surface Z to the
         -- native focus, not just update the local record and dismiss warnings.
         travel()
@@ -555,6 +580,7 @@ do
         assert(fake.moves==before+4 and not r.units[5].move)
         done()
 
+        use("tab1")
         -- An oblique camera invalidates a distance assumption about the
         -- virtual anchor. Loading HUD feedback needs a real request or an
         -- immediate explanatory refusal. The expected fix here sends a
@@ -1287,6 +1313,15 @@ do
             reset() tap(HOME)
         end
         print("PASS mixed loadouts, preview, world-anchored deployment during fast flight, grouping and reset")
+        choose(11) tap(0x32)
+        assert(session.catalog.tab==2 and session.catalog.side==2 and session.placeIndex==11)
+        click(0.38,0.41) frames(100)
+        assert(#r.units==3 and not session.spawn)
+        for j,u in r.units do assert(u.side==2 and u.role==L.compositions[1].members[j].role) end
+        reset() tap(HOME) tap(0x31)
+        assert(session.catalog.tab==2 and session.catalog.side==1 and not session.spawn)
+        choose(27) tap(27)
+        print("PASS Blue group card, plain 2, left click deploys the complete preset on Red and plain 1 keeps Groups")
         use("saved") assert(has("No saved squads"))
         use("build") use("draftSize5") use("draftMember5") use("draftSize2")
         assert(session.edit.draft.at==2)
@@ -1298,8 +1333,13 @@ do
         use("build")
         assert(not session.spawn and has("SQUAD BUILDER"))
         local before=fake.issued
+        use("draftLooks3") use("draftRole24")
+        assert(session.edit.draft.members[1].role==24 and not available("draftRole8"))
+        use("draftMember2") assert(available("draftRole8"))
+        use("draftMember1") assert(available("draftRole24"))
+        use("draftLooks1")
         use("draftSize4") use("draftRole8") use("draftGun4") use("draftArmor1")
-        use("draftMember4") use("draftRole12") use("draftGun6") use("draftArmor5")
+        use("draftMember4") use("draftLooks2") use("draftRole12") use("draftGun6") use("draftArmor5")
         use("draftShape4") use("saveSquad")
         local shelf=session.catalog.saved
         local alpha=assert(shelf[1])
@@ -1340,6 +1380,10 @@ do
         use("pick"..(#modules.rts_catalogue.templates+1))
         table.clear(requests)
         assert(session.spawn and session.placeIndex==#modules.rts_catalogue.templates+1)
+        tap(0x32)
+        assert(session.catalog.library and session.catalog.tab==2 and session.spawn==2 and session.placeIndex==#modules.rts_catalogue.templates+1)
+        tap(0x31)
+        assert(session.spawn==1 and session.catalog.library)
         move(0.38,0.41) frames(3)
         assert(#session.preview==4 and session.preview[1].v>session.preview[2].v)
         click(0.38,0.41) frames(105)
@@ -1501,7 +1545,7 @@ do
     local orbitX=camera.x
     frames(6) assert(math.abs(camera.x-orbitX)>0.05 and camera.z<39 and session.tracking)
     both(0x48) frames(2)
-    assert(not has("MENU") and kit.n<120,kit.n)
+    assert(not has("MENU") and kit.n==0 and #session.screen==0 and #session.regions==0,kit.n)
     local issued=fake.issued
     tap(1) tap(2) frames(6) assert(not world.marker and fake.issued==issued)
     both(0x48) frames(2) assert(has("MENU"))
@@ -1555,10 +1599,18 @@ do
         use("units") frames(3) assert(not session.drawer)
         use("units") tap(0x48) assert(has("CONTROLS")) tap(0x48)
         use("edit") use("closeEdit",true)
+        use("tab1") use("kit") use("dropAPPEARANCE")
+        print("INFO "..n.."v"..n.." appearance list "..kit.n)
+        assert(kit.n<=360 and available("model24"),kit.n)
+        use("model24") use("closeEdit",true)
         use("tab2") use("saved") assert(has("Alpha") and has("Bravo"))
         use("build") use("draftSize5") frames(2)
         print("INFO "..n.."v"..n.." squad builder "..kit.n)
         assert(kit.n<=360 and has("SQUAD BUILDER"))
+        use("draftLooks3")
+        for i=1,5 do use("draftMember"..i) use("draftLooks3") use("draftRole23") end
+        print("INFO "..n.."v"..n.." expanded roles "..kit.n)
+        assert(kit.n<=360 and available("draftRole24"),kit.n)
         use("closeEdit",true) use("tab3")
         use("module2") use("configure") use("army2") frames(2)
         print("INFO "..n.."v"..n.." module menu "..kit.n)
@@ -1612,6 +1664,14 @@ do
                 use("side1")
                 print("PASS P4 five-member Area popup and radius preview in dense 40v40 preserve existing HUD and groups")
             end
+            use("presets")
+            at("catalogScroll")
+            for step=0,7 do
+                if step>0 then motion({dx=0,dy=0,wheel=-120}) frames(2) end
+                assert(kit.n<=360,"preset row "..step.." costs "..kit.n)
+            end
+            assert(full.offset==14 and has("15-19 / 19"))
+            use("saved")
             r.status="Blocked slots - deployed 12/40"
             r.noticeUntil=r.now+1.2
             move(0.31,0.30) keys[1]=true frame() move(0.66,0.74)
@@ -1632,8 +1692,19 @@ do
             frames(2)
             print("PASS both complete nine-slot lineups stay reachable on the game sprite backend during 40v40")
         end
-        both(0x48) assert(not has("MENU"))
-        use(9) assert(has("MENU"))
+        both(0x48) frames(24)
+        assert(session.hide and not has("MENU") and kit.n==0 and not session.tracking)
+        assert(#session.screen==0 and #session.vehicleScreen==0 and #session.regions==0)
+        local before=fake.issued
+        tap(0x32) tap(1) tap(2) frames(3)
+        assert(kit.n==0 and not session.spawn and fake.issued==before)
+        both(0x48) frames(2) assert(has("MENU") and #session.screen>0)
+        use("menu") use(9) frames(2)
+        assert(session.hide and kit.n==0)
+        tap(0x54) frames(2)
+        assert(session.map and not session.hide)
+        tap(27) frames(2) assert(not session.map and has("MENU"))
+        print("PASS Shift+H hides all game badges, totals and hits in free flight, map and editor return safely")
         frames(16)
         noClock()
         assert(r.fighting and not has("LIVE"))
