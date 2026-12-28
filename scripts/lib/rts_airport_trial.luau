@@ -149,7 +149,7 @@ local function observe(t,phase)
     t.observe,t.phase=t.age+2,phase
     local id=call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",view.x,view.y,view.z)
     local col=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",view.x,view.y,view.z)
-    local room=if id>0 then id else col
+    local room=if col>0 and call("INTERIOR::IS_VALID_INTERIOR","i32->b",col) then col else id
     local ready=room>0 and call("INTERIOR::IS_VALID_INTERIOR","i32->b",room)
         and call("INTERIOR::IS_INTERIOR_READY","i32->b",room)
     local player=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",t.ped)
@@ -157,7 +157,7 @@ local function observe(t,phase)
     if not set or set<0 then log("No itemset") return end
     local ok,result=pcall(population,set,room)
     call("ITEMSETS::DESTROY_ITEMSET","i32->",set)
-    log(string.format("%s room %d/%d ready %s player %d %s",phase,id,col,tostring(ready),player,
+    log(string.format("%s room %d/%d sampled %d ready %s player %d %s",phase,id,col,room,tostring(ready),player,
         if ok then result else "count unavailable"))
 end
 local function look(s,p)
@@ -288,7 +288,8 @@ function Trial.tick(s,r,dt)
         s.focusZ,s.surfaceZ,s.streamAt=view.z,view.z,0
         look(s,view)
     end
-    Scout.track(s,dt)
+    local target=t.at or view
+    Scout.track(s,dt,target.x,target.y,target.z)
     t.remote=s.ownsFocus
     assert(t.remote,"focus unavailable")
     local eye=vec(call("CAMERA::GET_FINAL_RENDERED_CAM_COORD","->v3"))

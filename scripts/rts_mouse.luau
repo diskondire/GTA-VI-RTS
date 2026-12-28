@@ -246,7 +246,7 @@ local function stop(reason,manualRetry)
     requestMouse(false)
     Terrain.clear(terrain)
     releaseGuard = down(1) or down(2)
-    pending = {cam = s.cam, ownsFocus=s.ownsFocus, reason = reason, attempts = 0}
+    pending = {cam = s.cam, ownsFocus=s.ownsFocus, terminalPin=s.terminalPin, reason = reason, attempts = 0}
     log(sources[mode] .. " last " .. s.source .. " | " .. summary(s))
     -- Give remote actors a deletion pass while their area is still loaded.
     -- Camera and player streaming must recover even if a deletion throws.
@@ -452,7 +452,7 @@ local function pan(s, dt)
     if s.freeCamera or reset or focus or s.focusDoor or s.tracking then
         s.autoGround,s.groundTarget=nil,nil
     elseif dx~=0 or dy~=0 or wheel~=0 then s.autoGround=true end
-    Scout.track(s,dt)
+    Scout.track(s,dt,cameraPosition(s))
     Scout.update(s)
     local rotate=reset or yaw~=0 or tilt~=0 or s.mapMoved
     s.mapMoved=nil
@@ -2126,4 +2126,4 @@ vise.on_tick(function(dt)
         elseif done then stop("exit") end
     end
 end)
-log("03 ready | airport trial census | Ctrl Shift F2 from gameplay")
+log("03 ready | terminal eye + census | Ctrl Shift F2 from gameplay")

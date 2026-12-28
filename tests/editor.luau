@@ -791,6 +791,56 @@ do
         reset() tap(HOME) frames(5)
         fake.ground,world.z,fake.loaded=oldFloor,oldZ,oldLoaded
     end
+    do
+        local scout=modules.rts_scout
+        local prior,loaded,door,cold=fake.focus,fake.loaded,fake.streamDoor,fake.unloaded
+        local s={age=0,x=0,y=0,z=0,east=-2300,north=-745,freeCamera=true}
+        local function eye(age,z)
+            s.age=age
+            scout.track(s,0.1,-2320,-809,z or 11)
+        end
+        fake.focus,fake.loaded,fake.streamDoor,fake.unloaded={x=50},true,true,true
+        eye(0)
+        assert(not s.ownsFocus and not fake.pin and fake.focus.x==50)
+        local lookup="INTERIOR::GET_INTERIOR_FROM_COLLISION"
+        local oldLookup=actorNatives[lookup]
+        fake.focus=nil
+        eye(0.6)
+        assert(not fake.pin and s.terminal.room==0)
+        actorNatives[lookup]=function(sig) signature(sig,"v3->i32") return 10 end
+        fake.streamDoor=true
+        eye(1,13)
+        eye(1.16)
+        assert(fake.pin==10 and fake.focus.x==-2320 and fake.focus.y==-809 and fake.focus.z==11 and s.mapWarning)
+        local first=fake.focus
+        eye(1.2)
+        assert(first==fake.focus)
+        fake.unloaded=false
+        eye(1.61)
+        assert(not s.mapWarning and first==fake.focus)
+        fake.focus=nil
+        eye(2.7)
+        assert(fake.focus.z==11 and fake.pin==10)
+        eye(3,15)
+        assert(fake.focus.z==15)
+        s.retryFocus,s.requestAt=true,4
+        fake.focus={x=-2100}
+        eye(3.5)
+        assert(fake.focus.x==-2100)
+        eye(4)
+        assert(fake.focus.x==-2320 and fake.focus.z==11)
+        eye(5,55)
+        assert(not s.terminal and not fake.pin and fake.focus.x==s.east)
+        eye(6)
+        assert(not fake.pin and s.terminal and fake.focus.z==11)
+        fake.unloaded=true
+        eye(7.2)
+        assert(fake.pin==10)
+        assert(scout.release(s) and not fake.pin and not fake.focus)
+        actorNatives[lookup]=oldLookup
+        fake.focus,fake.loaded,fake.streamDoor,fake.unloaded=prior,loaded,door,cold
+        print("PASS terminal eye height, foreign focus, cold pin, idle loss, retry, overhead and release")
+    end
     print("PASS street focus below multiple garage decks and a temporarily unloaded road beneath a roof")
     do
         local loaded,floor=fake.loaded,fake.ground

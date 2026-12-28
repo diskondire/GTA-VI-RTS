@@ -32,7 +32,8 @@ local function reset()
 end
 local function call(n,sig,h,a,b,c,d,e,f,g)
     if read[n]~=nil or n=="ENTITY::GET_ENTITY_COLLISION_DISABLED" then return read[n] end
-    if n=="INTERIOR::GET_INTERIOR_AT_COORDS" or n=="INTERIOR::GET_INTERIOR_FROM_COLLISION" then return 23 end
+    if n=="INTERIOR::GET_INTERIOR_AT_COORDS" then return 17 end
+    if n=="INTERIOR::GET_INTERIOR_FROM_COLLISION" then return 23 end
     if n=="INTERIOR::IS_VALID_INTERIOR" or n=="INTERIOR::IS_INTERIOR_READY" then return true end
     if n=="INTERIOR::GET_INTERIOR_FROM_ENTITY" then return if p.pos[1]<0 then 23 else 0 end
     if n=="ITEMSETS::CREATE_ITEMSET" then return 7 end
@@ -69,7 +70,9 @@ local function call(n,sig,h,a,b,c,d,e,f,g)
         p.pos={a,b,c}
     else error("unapproved native "..n) end
 end
-local vise={native={call=call,handle_valid=function(h) return h==player end},log=function() end}
+local vise={native={call=call,handle_valid=function(h) return h==player end},log=function(line)
+    if string.find(line,"A room") then p.census=line end
+end}
 local trial=(function()
 -- RESEARCH TRIAL
 end)()
@@ -99,6 +102,7 @@ print("PASS airport refuses occupied field and reverses partial protection")
 
 reset() trial.arm(s,field) frames(85)
 assert(p.pos[1]==10 and p.alpha==0 and not p.can)
+assert(p.census and string.find(p.census,"17/23 sampled 23 ready true"))
 frames(40)
 assert(p.pos[1]<-2300 and p.pos[1]==p.eye[1] and p.alpha==0 and not p.can)
 local start=p.pos[1]

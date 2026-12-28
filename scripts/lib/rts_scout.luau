@@ -30,7 +30,19 @@ local function focus(x,y,z)
     call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",x,y,z)
 end
 
+local function unpin(s)
+    if s.terminalPin then
+        call("INTERIOR::UNPIN_INTERIOR","i32->",s.terminalPin)
+        s.terminalPin=nil
+    end
+end
+local function leaveTerminal(s)
+    unpin(s)
+    s.terminal=nil
+end
+
 local function launch(s,x,y)
+    leaveTerminal(s)
     s.scout=true
     s.roomView,s.surfaceZ,s.travelSet=nil,nil,nil
     s.streamX,s.streamZ,s.groundTarget,s.mapWarning=nil,nil,nil,nil
@@ -76,6 +88,7 @@ function Scout.start(s,waypoint,site)
 end
 
 function Scout.release(s)
+    leaveTerminal(s)
     if s.ownsFocus then
         call("STREAMING::CLEAR_FOCUS","->")
         if call("STREAMING::_IS_FOCUS_SET","->b")~=false then return false end
@@ -238,10 +251,55 @@ function Scout.retrySlot(s,job,reason,missing)
     return true
 end
 
+-- At the airport a near-horizontal free camera can have its orbit target
+-- far beyond check-in. Ground there (or the roof) cannot certify the room
+-- around the eye. Keep this narrow until other interiors have field data.
+local function terminal(s,x,y,z)
+    local old=s.terminal
+    if not (x and s.freeCamera and not s.tracking and (x+2320.12)^2+(y+809.17)^2<95^2
+        and z>3 and z<21) then
+        if old then
+            leaveTerminal(s)
+            s.streamAt,s.streamX,s.streamCheck,s.mapWarning=0,nil,nil,nil
+        end
+        return false
+    end
+    if old and s.age<old.nextCheck then return true end
+    if old and old.x and s.age<old.idle and (x-old.x)^2+(y-old.y)^2+(z-old.z)^2<1 then return true end
+    if not free() or (not s.ownsFocus and call("STREAMING::_IS_FOCUS_SET","->b")~=false) then
+        s.mapWarning="STREAMING BUSY"
+        s.terminal={nextCheck=s.age+0.5}
+        return true
+    end
+    local moved=not old or not old.x or (x-old.x)^2+(y-old.y)^2+(z-old.z)^2>=1
+    s.origin=s.origin or {x=s.x,y=s.y,z=s.z}
+    s.ownsFocus=true
+    local refreshEye=moved or call("STREAMING::_IS_FOCUS_SET","->b")~=true
+    if refreshEye then focus(x,y,z) end
+    -- Coordinate volumes overlap here. Only pin a collision-identified
+    -- interior. A coordinate-only match can be an unrelated cold room.
+    local room=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",x,y,z)
+    if room>0 and not call("INTERIOR::IS_VALID_INTERIOR","i32->b",room) then room=0 end
+    if s.terminalPin and s.terminalPin~=room then unpin(s) end
+    local cold=room>0 and call("INTERIOR::IS_INTERIOR_READY","i32->b",room)==false
+    if cold and not s.terminalPin then
+        call("INTERIOR::PIN_INTERIOR_IN_MEMORY","i32->",room)
+        s.terminalPin=room
+    end
+    local loaded=call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",x,y,z)==true
+    if (cold or not loaded) and not refreshEye then focus(x,y,z) end
+    if not old or old.room~=room or old.cold~=cold then
+        log(string.format("Terminal eye %.1f %.1f %.1f interior %d cold %s",x,y,z,room,tostring(cold)))
+    end
+    s.mapWarning=if cold or not loaded then "LOADING TERRAIN" else nil
+    s.terminal={x=x,y=y,z=z,room=room,cold=cold,nextCheck=s.age+0.15,idle=s.age+(if s.mapWarning then 0.4 else 1)}
+    return true
+end
+
 -- WASD needs no mode switch. A stationary remote field can silently lose
 -- residency. Check it once a second, without polling the local player or
 -- continually rewriting focus when the cached ground is still resident.
-function Scout.track(s,dt)
+function Scout.track(s,dt,eyeX,eyeY,eyeZ)
     if s.scout or s.awaitGround then return end
     local f=s.orderFocus
     if f then
@@ -262,7 +320,9 @@ function Scout.track(s,dt)
         -- The stream cache describes the view, not the temporary click.
         -- Refresh even on a stationary camera after cancellation/expiry.
         s.streamX,s.streamAt,s.retryFocus=nil,0,nil
+        if s.terminal then s.terminal.x,s.terminal.nextCheck=nil,0 end
     end
+    if terminal(s,eyeX,eyeY,eyeZ) then return end
     if s.groundTarget and not s.tracking and not s.freeCamera then
         local z=s.focusZ or s.z
         local delta=s.groundTarget-z
