@@ -4,6 +4,8 @@ local I=require("rts_infantry")
 local F=require("rts_factions")
 local T=require("rts_tactics")
 local R=require("rts_roster")
+local E=require("rts_entry")
+local P=require("rts_posts")
 local A={}
 local distance=I.distance2
 local function point(p)
@@ -28,7 +30,7 @@ end
 
 -- Freeze intent before the first ray. Later callbacks must still own exactly
 -- this selection and must not supersede a new order on the same actors.
-function A.aim(r,units,secure)
+function A.aim(r,units,secure,options)
     if #units<1 or #units>5 or not O.oneSide(units) then return end
     local refs=O.capture(units)
     local seen={}
@@ -38,7 +40,9 @@ function A.aim(r,units,secure)
         seen[u.handle]=true
         refs[u].order,refs[u].group=u.order,u.group
     end
-    return {field=r,units=table.clone(units),refs=refs,secure=secure,side=units[1].side}
+    return {field=r,units=table.clone(units),refs=refs,secure=secure,side=units[1].side,
+        face=options and options.face==true,fixed=options and options.fixed==true,
+        garrison=#units>=2 and options and options.garrison==true}
 end
 
 function A.current(r,a)
@@ -129,7 +133,7 @@ function A.issue(r,a,c,radius,yaw)
     if not floor or not I.loaded(r.center,floor) then return nil,"Check area ground" end
     local plan={field=r,center=floor,side=a.side,radius=radius,yaw=yaw,members={},
         phase=if a.secure then "Ingress" else "Defend",secure=a.secure,
-        last=r.now,deadline=r.now+90}
+        last=r.now,deadline=r.now+90,face=a.face,fixed=a.fixed,garrison=a.garrison}
     if not assign(r,a,plan) then return nil,"No clear posts within 80 m" end
     -- Validate the entire team before any task write. Each walk is checked
     -- again at dispatch on its own staggered observation.
@@ -152,7 +156,7 @@ end
 -- Apply the area constraint in addition to Fire Cycle, before contact ranking.
 function A.permits(r,u,v)
     local m=u.order.area
-    return attached(m) and m.plan.field==r and not (u.freeFire or u.rampage or v.responder or v.inside
+    return attached(m) and m.plan.field==r and not m.crossing and not (u.freeFire or u.rampage or v.responder or v.inside
         or v.vehicleWait or v.outSince or v.incapacitated) and v.claimed and v.group
         and v.group==r.groups[F.groupIndex(v)] and F.get(r,u.side,v.side)==5
         and within(m.plan,u.pos) and within(m.plan,v.pos)
@@ -166,7 +170,7 @@ local function stop(r,m,reason)
     local u=m.unit
     if not attached(m) then return end
     incomplete(m.plan)
-    if not (u.ride or u.vehicleWait or u.equipping or u.outSince or u.inside) and I.live(u) then
+    if not (u.ride or u.vehicleWait or u.equipping or u.outSince) and I.live(u) then
         I.hold(u)
         O.replace(u,"Stop")
     else
@@ -178,6 +182,28 @@ end
 
 local function at(u,q)
     return distance(u.pos,q)<1.25^2 and math.abs(u.pos.z-q.z)<2
+end
+
+-- Entry.check owns the room transition. Only a proven street-side failure
+-- can resume the reserved outdoor post. Never infer an exit from a timeout.
+function A.crossed(r,m,e,why)
+    if not attached(m) or m.crossing~=e then return end
+    local u=m.unit
+    m.crossing=nil
+    if why=="Entered" and within(m.plan,u.pos) then
+        m.occupant,m.phase,u.holding=e,"Garrison",true
+    else
+        local ok,street=pcall(E.street,u)
+        local d=e.door
+        if why~="Check doorway" and ok and street and not u.inside and not e.crossed
+            and (u.pos.x-d.x)*d.nx+(u.pos.y-d.y)*d.ny<=-1 and within(m.plan,u.pos) then
+            m.phase,m.resume,u.holding="Return",r.now+0.65,true
+            if m.plan.fixed and m.settle then m.settle.returned=true end
+        else
+            O.replace(u,"Stop")
+            return "Check doorway"
+        end
+    end
 end
 
 -- Called only by Battle.progress. A combat interruption never consumes a leg.
@@ -201,6 +227,7 @@ function A.progress(r,m,arrived)
         m.posted=true
         m.phase="Watch"
     end
+    if m.plan.fixed and m.settle then m.settle.returned=true end
     m.unit.holding=true
     m.drift=nil
 end
@@ -228,14 +255,14 @@ function A.guard(r,m,eligible,visible)
     local p,u=m.plan,m.unit
     if u.order==m.order and O.valid(u) and u.claimed and u.group and (u.freeFire or u.rampage)
         and u.group==r.groups[F.groupIndex(u)]
-        and not (u.ride or u.vehicleWait or u.equipping or u.outSince or u.inside) and I.live(u) then
+        and not (u.ride or u.vehicleWait or u.equipping or u.outSince) and I.live(u) then
         -- A verified change of engagement group invalidates area authority.
         I.hold(u)
         O.replace(u,"Stop")
         incomplete(p)
         return false
     end
-    if not attached(m) or p.field~=r or not r.automatic or u.ride or u.vehicleWait or u.inside
+    if not attached(m) or p.field~=r or not r.automatic or u.ride or u.vehicleWait or (u.inside and not m.occupant)
         or u.group~=r.groups[F.groupIndex(u)] or not u.claimed then
         O.clear(u)
         u.move,u.target,u.fire=nil,nil,nil
@@ -247,6 +274,25 @@ function A.guard(r,m,eligible,visible)
         or u.freeFire or u.rampage or (p.secure and u.discipline) then
         stop(r,m,"Area cancelled")
         return false
+    end
+    if m.crossing or m.occupant then
+        local e=m.crossing or m.occupant
+        local ok,valid=pcall(function()
+            if not within(p,u.pos) then return false end
+            if m.occupant then return E.occupant(u,e) end
+            if not u.move or u.move.entry~=e then return false end
+            if r.now<(e.checkAt or 0) then return true end
+            e.checkAt=r.now+0.25
+            return E.sameDoor(e.door)
+        end)
+        if not ok or not valid then
+            if I.live(u) then
+                I.hold(u)
+                O.replace(u,"Stop")
+                R.note(r,"Check doorway")
+            end
+            return false
+        end
     end
     if not within(p,u.pos) then
         local a,b=m.origin,m.post
@@ -265,7 +311,7 @@ function A.guard(r,m,eligible,visible)
     -- Poll continued sight at contact cadence. Battle.reviewFire independently
     -- validates both live handles and sight before any retry or retarget.
     local valid=r.fighting and eligible(r,u,v) and u.fire and u.fire.handle==v.handle
-        and table.find(r.units,v) and distance(u.pos,v.pos)<=(u.contact or I.pistolContact)^2
+        and table.find(r.units,v) and distance(u.pos,v.pos)<=(if u.inside then 45 else u.contact or I.pistolContact)^2
     if valid and r.now>=m.nextScan then
         m.nextScan=r.now+0.32+0.025*(u.id%5)
         valid=I.live(v) and visible(u,v)
@@ -288,13 +334,13 @@ end
 -- ordinary fire task. A member on watch never enters global mobile pursuit.
 function A.step(r,m,contact,attack)
     local u,p=m.unit,m.plan
-    if not attached(m) or m.seen~=r.now or p.phase=="Incomplete" then return end
+    if m.crossing or not attached(m) or m.seen~=r.now or p.phase=="Incomplete" then return end
     if u.target then A.sighting(r,u) return end
     if (not u.nextWatch or r.now>=u.nextWatch) and r.now>=m.nextScan and within(p,u.pos) and not u.holstered then
         m.nextScan=r.now+0.32+0.025*(u.id%5)
         m.watched=r.now
         if r.fighting and u.discipline~="holdfire" then
-            local range=u.contact or I.pistolContact
+            local range=if u.inside then 45 else u.contact or I.pistolContact
             -- A visible hostile at the far edge can block the all-clear
             -- without extending this soldier's weapon range.
             local v=contact(r,u,if p.secure then math.max(range,2*p.radius) else range)
@@ -306,7 +352,7 @@ function A.step(r,m,contact,attack)
             end
         end
     end
-    if u.move or (m.resume and r.now<m.resume) then return end
+    if m.occupant or u.move or (m.resume and r.now<m.resume) then return end
     if not m.posted then
         march(r,m,m.post)
     elseif p.phase=="Sweep" then
@@ -323,7 +369,10 @@ function A.step(r,m,contact,attack)
                 end
             end
         end
-        if at(u,m.post) then m.phase,m.drift="Watch",nil
+        if at(u,m.post) then
+            m.phase,m.drift="Watch",nil
+            if m.entryRequest then P.enter(r,m,attached,reserved) end
+            if not m.crossing then P.settle(r,m) end
         elseif m.phase=="Return" or distance(u.pos,m.post)>3^2 or math.abs(u.pos.z-m.post.z)>=2 then
             m.drift=m.drift or r.now
             if m.phase=="Return" or r.now-m.drift>=1 then march(r,m,m.post) end
@@ -454,7 +503,8 @@ function A.probe(r,t,ped,start)
         if pending.ray==t.probe and not pending.result then return end
         r.areaProbe=nil
         local m=pending.member
-        if attached(m) and m.cover==pending.cache then
+        if pending.route then P.result(r,pending,attached)
+        elseif attached(m) and m.cover==pending.cache then
             local c=m.cover
             c[c.index]=pending.result or "unknown"
             c.index+=1
@@ -470,8 +520,16 @@ function A.probe(r,t,ped,start)
         r.areaCursor=(r.areaCursor or 0)%#r.areas+1
         local p=r.areas[r.areaCursor]
         if p.phase~="Defend" then continue end
+        if p.garrison and not p.scanned then
+            local lane=P.probe(r,p,attached,within,reserved)
+            if lane then
+                if start(t,ped,lane) then r.areaProbe=lane else P.result(r,lane,attached) end
+                return
+            end
+            if p.scanned then return end
+        end
         for _,m in p.members do
-            if not attached(m) or m.retry or not m.spare or m.unit.target or m.unit.move or m.unit.outSince or m.unit.equipping
+            if not attached(m) or m.crossing or m.occupant or m.retry or not m.spare or m.unit.target or m.unit.move or m.unit.outSince or m.unit.equipping
                 or not m.posted or r.now>m.coverUntil or not at(m.unit,m.post) then continue end
             m.cover=m.cover or {index=1}
             local c=m.cover

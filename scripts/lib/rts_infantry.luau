@@ -352,6 +352,15 @@ local function posture(u,stationary)
     u.stationary=stationary
 end
 
+-- The same posture cache restores normal movement on the next walk or
+-- mobile engagement. A readback describes the setting only.
+function Infantry.posted(u)
+    posture(u,true)
+    local mode=call("PED::GET_PED_COMBAT_MOVEMENT","h->i32",u.handle)
+    if mode==1 then u.stationary=false end
+    return mode==0
+end
+
 -- Seat approaches and formation orders share the native walk task.
 -- Only the latter are completed by Battle.progress.
 function Infantry.walk(u,p,walking)

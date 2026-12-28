@@ -1110,13 +1110,20 @@ local function uiAction(s,a)
                 break
             end
         end
+    elseif a=="areaFace" or a=="areaFixed" or a=="areaRoom" then
+        local q=Hud.selection(field)
+        if not s.posts or not q.canArea or (a=="areaRoom" and #q.troops<2) then return end
+        local key=if a=="areaFace" then "face" elseif a=="areaFixed" then "fixed" else "garrison"
+        s.posts[key]=not s.posts[key]
+        s.popup="area"
     elseif a=="area" or a=="areaDefend" or a=="areaSecure" then
         if s.layout then return end
         local q=Hud.selection(field)
         modeChange(s)
         if not q.canArea then return end
-        if a=="area" then s.popup=a return end
-        s.areaAim=Area.aim(field,q.troops,a=="areaSecure")
+        if a=="area" then s.popup,s.posts=a,{} return end
+        s.areaAim=Area.aim(field,q.troops,a=="areaSecure",s.posts)
+        s.posts=nil
         if s.areaAim then s.pointOrder=if s.areaAim.secure then "SECURE AREA" else "ESTABLISH DEFENCE" end
     elseif a=="cars" then
         if s.layout then return end

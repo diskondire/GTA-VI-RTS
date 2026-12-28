@@ -175,7 +175,12 @@ function Battle.stop(r)
                 vehicles[v],detail=ok,why
             end
             if v and vehicles[v] then count+=1 end
-        elseif not u.vehicleWait and not u.outSince and not u.equipping and not (u.move and u.move.entry) and I.live(u) then
+        elseif not u.vehicleWait and not u.outSince and not u.equipping
+            and (not (u.move and u.move.entry) or u.move.entry.automatic) and I.live(u) then
+            if u.move and u.move.entry then
+                Entry.check(u,r.now)
+                detail="Stopped - check doorway"
+            end
             I.hold(u)
             local order=Orders.replace(u,"Stop")
             if #r.units<=10 then order.sampleAt=r.now+0.4 end
@@ -385,6 +390,7 @@ function Battle.target(r,squad,enemy)
     for _,u in squad do
         -- A right-click does not silently lift an explicit fire restriction.
         if u.discipline then restricted=true continue end
+        if u.move and u.move.entry and (u.move.entry.automatic or u.areaDoor) then continue end
         if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy,true) and alive(u)
             and table.find(r.units,u) and I.live(u) and (not u.inside or visible(u,enemy)) then
             if n==0 and not begin(r) then return end
@@ -600,6 +606,10 @@ function Battle.point(r,origin,p)
             batch.reason=batch.reason or (if u.vehicleWait then "Vehicle check" else "Unit unavailable")
             continue
         end
+        if u.areaDoor or (u.move and u.move.entry and u.move.entry.automatic) then
+            batch.reason="Exit or stop crossing first"
+            continue
+        end
         if p.seek and (not u.selected or not T.canSeek(r,u)) then
             batch.reason=batch.reason or "Seek unavailable"
             continue
@@ -740,7 +750,8 @@ local function progress(r,u)
         if I.live(u) then I.hold(u)
         elseif u.order and u.order.area then return end
         if u.order and u.order.area then
-            Area.progress(r,u.order.area,why=="Arrived")
+            if m.entry then why=Area.crossed(r,u.order.area,m.entry,why) or why
+            else Area.progress(r,u.order.area,why=="Arrived") end
         elseif why=="Arrived" then
             Orders.arrive(u,r.now)
         elseif why~="Entered" then

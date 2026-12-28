@@ -1014,10 +1014,15 @@ do
     do
         local old=member.order
         use("area") assert(available("areaDefend") and available("areaSecure"))
+        assert(available("areaFace") and available("areaFixed") and available("areaRoom"))
+        use("areaFace") use("areaRoom") use("areaFixed")
+        assert(session.popup=="area" and member.order==old)
         use("areaDefend") click(0.39,0.37) frames(5)
+        assert(session.areaAim.face and session.areaAim.fixed and session.areaAim.garrison and not session.posts)
         assert(session.areaAim.center and session.areaAim.ring and member.order==old)
         tap(2) assert(not session.areaAim and member.order==old)
         use("area") use("areaDefend")
+        assert(not session.areaAim.face and not session.areaAim.fixed and not session.areaAim.garrison)
         world.delay=6
         click(0.39,0.37)
         assert(t.probe and t.probe.areaAim)
@@ -1520,6 +1525,7 @@ do
                 assert(not available("area"))
                 for j,u in q.troops do u.selected=j<=5 end
                 frames(3) use("area")
+                use("areaFace") use("areaRoom") use("areaFixed")
                 local popup=kit.n
                 assert(available("areaDefend") and popup<=360)
                 use("areaDefend")

@@ -213,13 +213,17 @@ api("MISC::_GET_ENTITY_FROM_ITEM","u64->h",function() return fake.door end)
 ped("ENTITY::IS_ENTITY_AN_OBJECT","h->b",function(a) return a.door==true end)
 ped("OBJECT::_IS_PROP_A_DOOR","h->b",function(a) return a.door==true end)
 ped("ENTITY::GET_ENTITY_HEADING","h->f32",function() return 0 end)
+setter("ENTITY::SET_ENTITY_HEADING","h,f32->",function(a,yaw)
+    a.headingRequests=(a.headingRequests or 0)+1
+    a.requestedHeading=yaw
+end)
 ped("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",function(a) return a.fx or 0,a.fy or 1,0 end)
 -- The engine's observed target can differ from the requested task.
 ped("PED::GET_CURRENT_TARGET_FOR_PED","h->h",function(a)
     if a.targetFault then error("target unavailable") end
     return a.observed or string.rep("\0",16)
 end)
-ped("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",function(a) assert(a.door) return "0x0000000000000009" end)
+ped("OBJECT::_GET_DOOR_FROM_ENTITY","h->u64",function(a) assert(a.door) return a.propId or "0x0000000000000009" end)
 api("OBJECT::_IS_LOCKED_DOOR","u64->b",function() return fake.locked==true end)
 api("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",function(_,y) return if y>26 then 10 else 0 end)
 api("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",function() return if fake.streamDoor then 10 else 0 end)

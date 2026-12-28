@@ -767,6 +767,10 @@ local function orders(g,s,r,q,cards)
     popup(g,s,"cars",left,y-4,157,cars)
     if s.popup=="area" then
         popup(g,s,"area",x+7,y-4,189,{
+            {"areaFace",if s.posts and s.posts.face then "FACE OUTWARD   ON" else "FACE OUTWARD   OFF",s.posts and s.posts.face},
+            {"areaFixed",if s.posts and s.posts.fixed then "FIXED POST   ON" else "FIXED POST   OFF",s.posts and s.posts.fixed},
+            {if #q.troops>=2 then "areaRoom" else 0,if #q.troops<2 then "GARRISON · NEED 2+"
+                elseif s.posts and s.posts.garrison then "AUTO GARRISON   ON" else "AUTO GARRISON   OFF",s.posts and s.posts.garrison},
             {if q.canArea then "areaDefend" else 0,"ESTABLISH DEFENCE",false,if q.canArea then C.health else dim},
             {if q.canArea and q.canSeek then "areaSecure" else 0,
                 if q.canSeek then "SECURE AREA" else "SECURE · FIRE AT WILL",false,if q.canSeek then C.marks[2] else dim},

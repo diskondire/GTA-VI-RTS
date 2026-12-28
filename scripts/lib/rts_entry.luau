@@ -234,7 +234,7 @@ local function sweep(scan,origin,now)
                 scan.checked,scan.probe=true,1
                 return
             end
-            if not scan.best and (#scan.areas==8 or scan.auto and #scan.areas==0) then
+            if not scan.posts and not scan.best and (#scan.areas==8 or scan.auto and #scan.areas==0) then
                 scan.best=approach(scan,now)
             end
             -- Beyond the central cell the first direction searched might
@@ -317,7 +317,7 @@ local function insideTarget(m)
     local b=buffer.create(16)
     if call("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",q.x,q.y,q.z,true,b,8) then
         local p={x=buffer.readf32(b,0),y=buffer.readf32(b,4),z=buffer.readf32(b,8)}
-        if depth(m,p)>1.8 and I.distance2(q,p)<=1.5^2 and math.abs(p.z-q.z)<1 then return p end
+        if depth(m,p)>1.8 and I.distance2(q,p)<=1.5^2 and math.abs(p.z-q.z)<1 then return p,true end
     end
     return q
 end
@@ -341,6 +341,68 @@ local exitClearance=1.4
 local function aligned(e,p,width)
     local d=e.door
     return math.abs((p.x-d.x)*e.ny-(p.y-d.y)*e.nx)<width and math.abs(p.z-d.z)<2
+end
+
+local function cross(u,e,q,now)
+    I.move(u,q,now,u.pace)
+    if e.exiting then u.inside=e.door.room end
+    u.move.entry=e
+    vise.log(string.format("[RTS Entry] #%d from %.1f %.1f to %.1f %.1f %.1f",u.id,u.pos.x,u.pos.y,q.x,q.y,q.z))
+end
+
+-- A single eight-object batch, independent of the player's survey. No
+-- streaming requests, approach hints or shared item sets for automatic use.
+function Entry.postDoor(p,now)
+    local c=p.center
+    local scan={auto=true,posts=true,x=c.x,y=c.y,z=c.z,seen={},areas={{c.x,c.y,math.min(16,p.radius)}}}
+    local ok=pcall(sweep,scan,scan,now)
+    release(scan)
+    local d=scan.best
+    if ok and d and d.handle and d.propId==d.id and not d.both and matchesRoom(d) then return d end
+end
+
+function Entry.sameDoor(d)
+    local current=doorAt(d.handle,{auto=true,x=d.x,y=d.y,z=d.z,id=d.id,room=d.room})
+    return current and current.propId==d.propId and I.distance2(current,d)<0.2^2
+        and math.abs(current.z-d.z)<0.2 and current.nx*d.nx+current.ny*d.ny>0.995 and matchesRoom(d)
+end
+
+function Entry.street(u)
+    return call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)==0
+        and call("INTERIOR::GET_ROOM_KEY_FROM_ENTITY","h->u32",u.handle)==0
+end
+
+function Entry.occupant(u,e)
+    return u.inside==e.door.room and u.insideDoorId==e.door.id and u.areaDoor==e.door.id
+        and call("INTERIOR::IS_INTERIOR_READY","i32->b",u.inside)==true
+        and call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",u.handle)==u.inside
+        and call("INTERIOR::GET_ROOM_KEY_FROM_ENTITY","h->u32",u.handle)==e.room
+end
+
+local function clearSlot(q)
+    return I.loaded(nil,q) and not I.near(q,1,1.1) and not I.near(q,2,1.4)
+end
+
+function Entry.postRoute(u,d)
+    local e={door=d,nx=d.nx,ny=d.ny,lane=0,rank=0,automatic=true}
+    if depth(e,u.pos)>-1 or not Entry.street(u) or not Entry.sameDoor(d) then return end
+    local q,snapped=insideTarget(e)
+    if not snapped or not clearSlot(q)
+        or call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",q.x,q.y,q.z+1)~=d.room then return end
+    local exit=outsideTarget(nil,{door=d,nx=-d.nx,ny=-d.ny,lane=0},3.6)
+    if not exit or not clearSlot(exit) or not I.ground(exit) or math.abs(q.z-exit.z)>0.6 then return end
+    e.slot,e.exit=q,exit
+    return e
+end
+
+function Entry.sameRoute(u,e)
+    local ok,route=pcall(Entry.postRoute,u,e.door)
+    return ok and route and I.distance2(route.slot,e.slot)<=0.01 and math.abs(route.slot.z-e.slot.z)<=0.1
+        and I.distance2(route.exit,e.exit)<=0.01 and math.abs(route.exit.z-e.exit.z)<=0.1
+end
+
+function Entry.enterPost(u,e,now)
+    cross(u,e,e.slot,now)
 end
 
 function Entry.order(r,s,squad,note,refresh)
@@ -373,11 +435,17 @@ function Entry.order(r,s,squad,note,refresh)
     for _,u in squad do
         if not u.ride and u.inside~=d.room then exiting=false break end
     end
+    for _,u in squad do
+        if u.areaDoor and (not exiting or u.areaDoor~=d.id) then
+            note(r,"Select occupant at original door")
+            return
+        end
+    end
     local n,ongoing=0,0
     for _,u in squad do
         if u.dead or u.ride or not u.pos or not table.find(r.units,u) or not I.live(u) then continue end
         local previous=u.move and u.move.entry
-        if previous and previous.door.id==d.id then ongoing+=1 continue end
+        if previous and (previous.automatic or previous.door.id==d.id) then ongoing+=1 continue end
         local m={door=d,nx=d.nx,ny=d.ny,lane=({0,1.15,-1.15})[n%3+1],rank=math.floor(n/3),exiting=exiting}
         local q
         if exiting then
@@ -396,11 +464,8 @@ function Entry.order(r,s,squad,note,refresh)
             if not I.loaded(s,q) then continue end
         end
         Orders.replace(u,if exiting then "Exit" else "Garrison")
-        I.move(u,q,r.now,u.pace)
-        if exiting then u.inside=d.room end
-        u.move.entry=m
+        cross(u,m,q,r.now)
         n+=1
-        vise.log(string.format("[RTS Entry] #%d from %.1f %.1f to %.1f %.1f %.1f",u.id,u.pos.x,u.pos.y,q.x,q.y,q.z))
     end
     if n==0 then
         note(r,if ongoing>0 then "Crossing in progress" else "No clear path through door")
@@ -436,6 +501,10 @@ function Entry.retry(u,now)
         q=outsideTarget(nil,e,2.8)
         if not q then return false end
         e.street,e.stableStreet,e.clear=nil,nil,nil
+    elseif e.automatic then
+        -- Never widen or change the approved lane on the single retry.
+        if not Entry.sameRoute(u,e) then return false end
+        q=e.slot
     else
         q=insideTarget(e)
         if not I.loaded(nil,q) then return false end
@@ -448,7 +517,7 @@ function Entry.retry(u,now)
 end
 
 -- Position alone cannot distinguish a roof, the street and a loaded room.
-function Entry.check(u,now)
+local function crossing(u,now)
     local m=u.move
     local e=m.entry
     if now>=(e.sample or 0) then
@@ -466,7 +535,7 @@ function Entry.check(u,now)
                 local clear=forward>exitClearance
                 e.stableStreet=e.street and now-e.street<=1
                 if e.stableStreet and e.clear and clear then
-                    u.inside,u.insideYaw,u.insideDoorId=nil,nil,nil
+                    u.inside,u.insideYaw,u.insideDoorId,u.areaDoor=nil,nil,nil,nil
                     vise.log(string.format("[RTS Entry] Outside #%d depth %.1f",u.id,forward))
                     return "Exited"
                 end
@@ -484,12 +553,19 @@ function Entry.check(u,now)
             e.crossed=e.crossed or now
             if I.distance2(p,m.point)>1.15^2 and now-e.crossed<2.25 then return end
             u.inside,u.insideDoorId=id,e.door.id
+            if e.automatic then u.areaDoor=e.door.id end
             u.insideYaw=math.atan2(-e.nx,e.ny)
             vise.log(string.format("[RTS Entry] Inside #%d area %d room %u depth %.1f",u.id,id,room,forward))
             return "Entered"
         end
     end
     if now-m.start>=24 then return "Entry timed out" end
+end
+
+function Entry.check(u,now)
+    if not u.move.entry.automatic then return crossing(u,now) end
+    local ok,why=pcall(crossing,u,now)
+    return if ok then why else "Check doorway"
 end
 
 return Entry
