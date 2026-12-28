@@ -1,5 +1,22 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Development hold · 28 December 2026
+
+**Paused by the owner for RydeME Partner testing. Resume only with explicit owner authorization.** Leave the game running. Do not reload scripts, change the installation or conduct further tests during the hold.
+
+* **Installed runtime** is `e25def53a70fe42a0ac7eb6b295418726ebe9382`. All 439 installed files matched its verified export at closeout.
+* **Published Phase 5 checkpoint** is [`d85a0b35d5ffcb621f15b047d8bbef05d35c920c`](https://github.com/diskondire/GTA-VI-RTS/commit/d85a0b35d5ffcb621f15b047d8bbef05d35c920c). The hold adds only this handoff. No uncommitted development work or temporary RTS diagnostic scripts remained.
+* **Last RTS exit** confirmed Field clear, gameplay camera restored after two cleanup checks, streaming focus released and RTS off. The game was responsive at closeout.
+* **Open items** include owner acceptance, native coverage beyond the 2560 × 1440 sprite path, the 92.5 ms opening hitch and damage attribution for directed Attack. Issue #1, Police/SWAT friendliness, long-range consistency and vehicle limitations remain open as documented below.
+* **Rollback after authorization only.** With Field clear, RTS off and the game closed, verify the private `rollback-b6deb32` checksums and restore its 68 runtime files. Remove only the 371 matching additions listed in `phase5-e25def5-additions.sha256`. Preserve the pointer, saved squads, settings, saves, backup sets and all other mods.
+
+The owner's next-session order supersedes earlier sequencing in the roadmap.
+
+1. Owner acceptance of Carbon Compact Orders.
+2. P2B — Fire Cycle and Seek & Destroy.
+3. P3 — Vehicle Expansion.
+4. P4 — Scenario Editor.
+
 ## Installed development build · Phase 5 · 28 December 2026, Singapore
 
 **[Carbon Compact Orders `e25def5`](https://github.com/diskondire/GTA-VI-RTS/commit/e25def53a70fe42a0ac7eb6b295418726ebe9382)** is installed from `develop/experiment-03` over the verified Phase 2 runtime `b6deb32`. The [approved HTML](docs/ui-preview/phase-5-bottom-left/GTA_RTS_Carbon_Compact_Orders.html) was published unchanged at `b3813ac` and verified on GitHub before integration. See the [design handoff](docs/ui-preview/phase-5-bottom-left/CODEX_PHASE5_HANDOFF.md), [controls](README.md#command-selected-troops) and [focused test record](docs/testing/phase-5-carbon.md).
@@ -8,7 +25,7 @@
 * **Interface.** Use Menu / Units / Map / Teams. Units opens the catalogue, Modules contains Quick Battle and Custom Battle, and Teams contains the roster and diplomacy. The upper-right team selects whose units to command. The placement chip and faction sidebar remain independent.
 * **Orders.** Right-click terrain to Move or an eligible enemy to Attack. Shift-click open terrain to queue. Ctrl+1–9 assigns, Shift+1–9 recalls and Ctrl+Shift+1–9 clears a shortcut for the active team. Plain digits keep their field functions. Group and Split edit shortcuts. G and Shift+G manage physical squads. Hold is Hold Position. Fire Cycle and Seek & Destroy stay disabled.
 * **Verification.** The first live pass on `1000242` covered team isolation, Patrol, formation and a four-side Custom Battle. On `e25def5`, the original Alpha Wedge reloaded and deployed, boarded, unloaded and reached both queued points with all three members. Quick Battle, contextual attacks, all nine shortcuts and cleanup were exercised. The game HUD peaked at 203/360 in sampled reports, with zero drops. At 12:16:39 SGT the field was clear, streaming focus released and RTS off after two camera checks. The game stayed open.
-* **Remaining.** Owner acceptance is pending. Native coverage is limited to the 2560 × 1440 game-sprite path. Other sizes and the overlay were checked offline. Recheck the opening hitch on a future native pass. [Phase 3](docs/roadmap/rts-core-and-stability.md) follows Phase 5 acceptance. Phase 4 remains deferred. Earlier gameplay limitations remain open.
+* **Remaining.** Other sizes and the overlay were checked offline. See the development hold above for the current priorities.
 
 **Return to Phase 2.** The private `rollback-b6deb32` passed 69 SHA-256 checks including the unchanged pointer. Follow the [rollback procedure](docs/testing/phase-5-carbon.md#rollback) with the matching `phase5-e25def5-additions.sha256` beside it. Never reload during combat or pending cleanup. Preserve `scripts/.data/rts_mouse.json`, saves, settings, the UI kit and unrelated mods.
 
