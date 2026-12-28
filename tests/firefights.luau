@@ -185,9 +185,10 @@ print("PASS post-casualty clear automatic contact gets one bounded response at 1
 
 -- Recreate the stable, blind intervals after the first burst in trace 40.
 -- Observe actual native walk requests and their retirement, not just flags.
-for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replace","dying","dead","neutral",
+for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replace","dying","dead","neutral","vehicle-read",
     "blind auto","dropped","fault","foreign","firing","reload","fall","moving","rise","entering","injured",
-    "ammo","close","far","step","collision","ped","car","snap","nav","slope","water","no-ground","alternative"} do
+    "ammo","close","far","step","collision","ped","car","snap","snap-height","snap-missing","snap-safe",
+    "nav","slope","water","no-ground","alternative"} do
     local u,v,a,b=field(3,2)
     local third=r.units[3]
     local c=actor(third.handle)
@@ -217,6 +218,14 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
     elseif case=="ped" then fake.occupied=1
     elseif case=="car" then fake.occupied=2
     elseif case=="snap" then fake.snap=1.9
+    elseif case=="snap-height" or case=="snap-missing" or case=="snap-safe" then
+        -- The proposal at x=0.6 is safe. The returned path at x=1.8 is
+        -- within the 1.5 m snap radius but can be on different ground.
+        fake.snap=1.2
+        fake.elevation=function(x)
+            if x<=1 or case=="snap-safe" then return 5 end
+            return if case=="snap-height" then -3 else nil
+        end
     elseif case=="nav" then fake.noMesh=true
     elseif case=="slope" then fake.nz=0.4
     elseif case=="no-ground" then fake.ground=nil
@@ -233,13 +242,18 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
     fake.elevation,fake.occupied,fake.snap,fake.noMesh,fake.nz,fake.ground,fake.loaded,world.water=nil,nil,nil,nil,nil,5,true,nil
     a.targetFault,a.entering=false,false
     local eligible=table.find({"sight","arrive","block","timeout","stop","move","repeat","replace","dying","dead","neutral",
-        "blind auto","dropped"},case)
+        "blind auto","dropped","snap-safe","vehicle-read"},case)
     if not eligible then
+        if case=="nav" or case=="snap" or case=="snap-height" or case=="snap-missing" then
+            assert(f.triedAngle and not f.approach,"expected a rejected footpath "..case)
+        end
         check("no step "..case,fake.moves,moves)
         if case=="alternative" then assert(u.target==third) end
     else
         assert(f.approach and f.approach.lateral and a.order=="move" and fake.moves==moves+1,case)
-        assert(u.target==v and a.goal.x<1 and math.abs(a.goal.y-20)>3)
+        assert(u.target==v and math.abs(a.goal.y-20)>3)
+        if case=="snap-safe" then assert(math.abs(a.goal.x-1.8)<0.01)
+        else assert(a.goal.x<1) end
         local started=r.now
         if case=="stop" then assert(B.stop(r)==1)
         elseif case=="move" then issue(u,-18,"Move")
@@ -250,6 +264,14 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
             c.dying,c.hp,third.outSince=true,90,r.now
             b.dying,b.hp,v.outSince=true,if case=="dying" then 89 else 0,r.now
         elseif case=="block" then fake.route=2
+        elseif case=="vehicle-read" then
+            -- IS_PED_ON_FOOT and IS_PED_IN_ANY_VEHICLE disagree with the
+            -- vehicle handle. Restored sight alone cannot release the walk.
+            local attacks=fake.attacks
+            a.inside,b.hidden=string.rep("V",16),false
+            step(12)
+            assert(fake.attacks==attacks and a.order=="move" and f.approach,"vehicle read during sidestep")
+            a.inside=nil
         elseif case=="sight" then b.hidden=false
         elseif case=="arrive" then assert(a.goal.z==4) a.x,a.y=a.goal.x,a.goal.y end
         step(if case=="sight" or case=="arrive" then 6 elseif case=="block" then 16 else 37)
@@ -269,6 +291,41 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
     clear()
 end
 print("PASS blind stationary attack changes angle once, verifies ground, interrupts and retires the native walk")
+
+-- The walk may overlap a native burst. A matched observed shot must open
+-- Return fire even if the shooter is still being watched for arrival.
+for _,case in {"matched","foreign","ammo"} do
+    local T=require("rts_tactics")
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,21)
+    v.selected=true
+    assert(T.cycle(r,{v})=="Hold fire" and T.cycle(r,{v})=="Return fire")
+    v.selected=false
+    a.upright,a.observed=true,v.handle
+    B.target(r,{u},v)
+    local f=u.fire
+    a.ammo-=20
+    step(6)
+    assert(f.spent and not next(v.defense))
+    b.hidden=true
+    for _=1,155 do
+        step(1)
+        if f.approach and f.approach.lateral then break end
+    end
+    assert(f.approach and f.approach.lateral and a.order=="move")
+    if case=="ammo" then a.ammo-=1
+    else
+        if case=="foreign" then a.observed=string.rep("X",16) end
+        a.firing=true
+    end
+    step(12)
+    assert(f.approach and f.approach.lateral,"test burst must overlap the walk")
+    if case=="matched" then assert(f.fired and T.allowed(r,v,u) and v.target==u)
+    else assert(not next(v.defense) and not v.target,case) end
+    a.firing=false
+    clear()
+end
+print("PASS Return fire observes a matched shot during a sidestep and ignores unmatched shots and ammo alone")
 
 -- Saturate the response scheduler. Every officer sees a verified backup
 -- after the original long pursuit, even with a low-frequency field tick.

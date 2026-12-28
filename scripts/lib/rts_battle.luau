@@ -990,6 +990,19 @@ end
 
 -- Extra recovery is optional. Missing target or posture reads must
 -- never issue a task, force a rotation, or reset a live field.
+local function safeFooting(h)
+    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true then return "footing" end
+    if call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false then return "vehicle" end
+    local down=call("PED::IS_PED_INCAPACITATED","h->b",h)
+    if down~=false then return if down then "down" else "down-unknown" end
+    local wounded=call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)
+    if wounded~=false then return if wounded then "wounded" else "wounded-unknown" end
+    local dying=call("PED::_IS_PED_DYING","h->b",h)
+    if dying~=false then return if dying then "dying" else "dying-unknown" end
+    return true
+end
+
 local function readyToRespond(u,v,active,blind,p)
     local h=u.handle
     if active then
@@ -1006,13 +1019,7 @@ local function readyToRespond(u,v,active,blind,p)
     if not reserve or reserve<=0 or reserve~=u.fire.reserve then return "ammo" end
     if call("PED::IS_PED_SHOOTING","h->b",h)~=false or call("PED::IS_PED_RELOADING","h->b",h)~=false
         or call("PED::IS_PED_RAGDOLL","h->b",h)~=false then return "busy" end
-    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true then return "footing" end
-    if call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
-        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false then return "vehicle" end
-    if call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
-        or call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)~=false
-        or call("PED::_IS_PED_DYING","h->b",h)~=false then return "injury" end
-    return true
+    return safeFooting(h)
 end
 
 -- A repeated pursuit can leave two armed pedestrians rooted behind
@@ -1033,6 +1040,9 @@ local function lateralPoint(u,v,distance)
         local q=I.destination(nil,floor,false,true)
         if not q then reason="nav" continue end
         if math.abs(q.z-here.z)>1 or I.distance2(here,q)>4.5^2 then reason="offset" continue end
+        -- A nav correction can shift across a kerb, drop or waterline.
+        local surface=I.ground(q,0.8)
+        if not surface or math.abs(surface.z-here.z)>0.85 then reason="snap" continue end
         if I.near(q,1,1.3) or I.near(q,2,1.8) then reason="occupied" continue end
         return q
     end
@@ -1074,11 +1084,8 @@ local function watchAngle(r,u,leg)
     u.checkCombat=r.now+0.25
     if not I.live(u) or I.fireBusy(u,r.now) then return end
     local h=u.handle
-    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true
-        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false
-        or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
-        or call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)~=false
-        or call("PED::_IS_PED_DYING","h->b",h)~=false then return end
+    local ok,ready=pcall(safeFooting,h)
+    if not ok or ready~=true then return end
     if not r.fighting or not r.automatic or not enemyOf(r,u,v) or v.outSince
         or v.handle~=f.handle or v.id~=f.peer or not table.find(r.units,v)
         or not I.live(v) or deferred(r,u,v) or u.discipline or policeConflict(r,u,v) then
@@ -1376,11 +1383,6 @@ local function observe(r,u)
         -- while advancing without handing out ammunition during a walk.
         if I.live(u) and (u.move or I.arm(u)) and I.drawn(u) then u.holstered=nil end
     end
-    local leg=u.fire and u.fire.approach
-    if leg and leg.lateral then
-        watchAngle(r,u,leg)
-        return
-    end
     local targeting=(r.fighting or u.responder or (u.target and u.target.responder))
         and not u.equipping and enemyOf(r,u,u.target)
     if targeting or u.street then
@@ -1406,6 +1408,12 @@ local function observe(r,u)
                 end
             end
         end
+    end
+    -- Keep ordinary shot observation and Return Fire evidence during a walk.
+    local leg=u.fire and u.fire.approach
+    if leg and leg.lateral then
+        watchAngle(r,u,leg)
+        return
     end
     if targeting and u.fire and u.fire.probe and r.now>=u.fire.probe and r.now<u.checkCombat then
         confirmOpening(r,u,u.fire)
