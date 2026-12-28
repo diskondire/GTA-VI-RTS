@@ -779,6 +779,69 @@ do
         assert(not r.cleaning and not next(r.groups) and #r.units==0)
         empty()
     end
+    do
+        local function policeField()
+            local team=field(2)
+            team[1].role,team[2].role=2,3
+            local one,two=actor(team[1].handle),actor(team[2].handle)
+            one.nativeAlly,two.nativeAlly=true,true
+            r.automatic=true
+            return team[1],team[2],one,two
+        end
+        local blue,red,a,b=policeField()
+        local count=fake.attacks
+        step(32)
+        assert(r.fighting and not r.result and not blue.target and not red.target and fake.attacks==count)
+        assert(a.friendReads==1 and b.friendReads==1 and r.status:find("Police clash"))
+        verify(true)
+        local point={x=22,y=22,z=5,squad={blue}}
+        assert(B.point(r,origin,point)==1)
+        local move=blue.move
+        B.target(r,{blue},red)
+        assert(blue.move==move and not blue.manual and r.status:find("Police clash"))
+        a.nativeAlly=false
+        B.target(r,{blue},red)
+        assert(blue.manual and blue.target==red and not blue.move)
+        clear()
+        print("PASS native police conflict defers automatic pursuit, preserves Move and rechecks manual targeting")
+
+        blue,red,a,b=policeField()
+        a.hidden,b.hidden=true,true
+        step(4)
+        assert(not blue.target and not red.target)
+        a.nativeAlly=false
+        step(85)
+        assert(blue.target==red and red.target==blue)
+        clear()
+        print("PASS hidden police targets get a bounded wait and become available when the native condition clears")
+
+        blue,red,a,b=policeField()
+        step(3)
+        R.enqueue(r,2,{x=19,y=20,z=5})
+        step(12)
+        local security=assert(r.units[3])
+        assert(blue.target==security and security.target==blue and not red.target)
+        local reaches=actor(security.handle)
+        assert(not reaches.friendReads and a.friendReads==1)
+        verify(true)
+        clear()
+        print("PASS a non-police reinforcement remains eligible while incompatible patrols stay separate")
+
+        blue,red,a,b=policeField()
+        a.failFriendRead=true
+        step(3)
+        assert(blue.target==red and not red.target)
+        a.failFriendRead=nil
+        a.order,a.upright,a.entering="dropped",true,true
+        step(40)
+        assert(blue.target==red and a.order=="dropped" and blue.retries==0)
+        a.entering=false
+        step(32)
+        assert(not blue.target and not red.target and a.order=="hold")
+        clear()
+        print("PASS unavailable friendship read keeps ordinary targeting and a confirmed dry drop can recover to idle")
+    end
+
     assert(F.get(r,1,1)==1 and F.get(r,1,2)==5 and F.get(r,4,2)==5)
     for _,args in {{1,1,5},{0,2,3},{1,5,1},{1,2.5,3},{"1",2,1},{1,2,0},{1,2,2},{1,2,4}} do
         assert(not F.set(r,table.unpack(args)))

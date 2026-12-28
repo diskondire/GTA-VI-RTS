@@ -255,6 +255,34 @@ local function visible(u,v)
     return call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,v.handle,false,false)==true
 end
 
+-- On 1.0.2.1 two law models can report hate (5) between RTS sides
+-- while the engine still considers the individual officers friendly.
+-- Reissuing that contact made both flee, sometimes into unrelated cars.
+-- Only examine a live candidate, never every entry in the ranking loop.
+local policeNote="Police clash - mix in another role"
+local function policeConflict(r,u,v)
+    if not r.automatic or not r.fighting or u.responder or v.responder
+        or (u.role~=2 and u.role~=3) or (v.role~=2 and v.role~=3)
+        or not u.claimed or not v.claimed or u.side==v.side then return false end
+    local ok,friend=pcall(call,"PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",u.handle,v.handle,false,false)
+    if not ok or friend~=true then return false end
+    local read,level=pcall(call,"PED::GET_RELATIONSHIP_BETWEEN_PEDS","h,h->u32",u.handle,v.handle)
+    if not read or level~=5 then return false end
+    u.policeWait=u.policeWait or {}
+    u.policeWait[v]={battle=r.contenders,own=u.group,other=v.group,untilTime=r.now+8}
+    if r.policeNotice~=r.contenders then
+        r.policeNotice=r.contenders
+        vise.log(string.format("[RTS Combat] #%d -> #%d native friendly despite hostile groups",u.id,v.id))
+        R.note(r,policeNote)
+    end
+    return true
+end
+
+local function deferred(r,u,v)
+    local w=u.policeWait and u.policeWait[v]
+    return w and w.battle==r.contenders and w.own==u.group and w.other==v.group and r.now<w.untilTime
+end
+
 -- Small automatic engagements get a per-contact trace. Times are sampled
 -- on staggered observations. A target HP loss cannot identify the shooter.
 local function trace(r,u,event)
@@ -292,11 +320,13 @@ function Battle.target(r,squad,enemy)
     if r.cleaning or not first or not table.find(r.units,first) or not table.find(r.units,enemy) then return end
     if not alive(enemy) or first.side==enemy.side then R.note(r,"Choose a live enemy") return end
     if not I.live(enemy) then return end
-    local n=0
+    local n,blocked=0,false
     for _,u in squad do
         if not u.equipping and not u.holstered and u.side==first.side and enemyOf(r,u,enemy) and alive(u)
             and table.find(r.units,u) and I.live(u) and (not u.inside or visible(u,enemy)) then
             if n==0 and not begin(r) then return end
+            -- Recheck explicit orders immediately without discarding the previous order.
+            if policeConflict(r,u,enemy) then blocked=true continue end
             u.holding=nil
             if u.target~=enemy or not u.manual then attack(r,u,enemy) end
             u.manual,u.advance=true,nil
@@ -304,6 +334,7 @@ function Battle.target(r,squad,enemy)
         end
     end
     if n>0 then R.note(r,string.format("%d attack #%d",n,enemy.id))
+    elseif blocked then R.note(r,policeNote)
     else R.note(r,"Choose a live enemy") end
 end
 
@@ -599,7 +630,7 @@ local function contact(r,u,range,avoid,pressure,verify)
     end
     local first,second,third,d1,d2,d3=nil,nil,nil,math.huge,math.huge,math.huge
     local function rank(v)
-        if v==avoid or not enemyOf(r,u,v) or v.outSince or math.abs(u.pos.z-v.pos.z)>8 then return end
+        if v==avoid or not enemyOf(r,u,v) or deferred(r,u,v) or v.outSince or math.abs(u.pos.z-v.pos.z)>8 then return end
         local d=I.distance2(u.pos,v.pos)
         if d>range^2 then return end
         local cost=math.sqrt(d)+(pressure[v] or 0)*5.5
@@ -613,7 +644,7 @@ local function contact(r,u,range,avoid,pressure,verify)
     local live=verify or I.live
     if not live(u) then return end
     for _,v in {first,second,third} do
-        if v and live(v) and visible(u,v) then return v,true end
+        if v and live(v) and visible(u,v) and not policeConflict(r,u,v) then return v,true end
     end
 end
 
@@ -748,6 +779,14 @@ local function reviewFire(r,u)
     if state=="redraw" then u.checkCombat=r.now+1 return end
     local active=call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)
     if active~=false and f then f.approach=nil end
+    if active==false and f and not f.fired and not f.spent and not f.last and policeConflict(r,u,old) then
+        if call("PED::IS_PED_ON_FOOT","h->b",u.handle)==true
+            and call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",u.handle,false)==string.rep("\0",16)
+            and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)==false then
+            I.hold(u)
+        end
+        return
+    end
     if active and state~="quiet" and not old.outSince then return end
     local sight=fixed or (not old.outSince and visible(u,old))
     -- Give a visible, still-active attempt time to aim. Previously every
@@ -988,7 +1027,7 @@ local function auto(r)
             if r.automatic then target,sight=contact(r,u,contactRange(u),nil,pressure,valid) end
             if not target then
                 for _,v in r.units do
-                    if enemyOf(r,u,v) and not v.outSince then
+                    if enemyOf(r,u,v) and not deferred(r,u,v) and not v.outSince then
                         local d=math.sqrt(I.distance2(u.pos,v.pos))+(pressure[v] or 0)*4.5
                         if d<distance and valid(v) then target,distance=v,d end
                     end
@@ -996,13 +1035,17 @@ local function auto(r)
             end
         end
         if target and valid(u) then
+            dispatch-=1
+            if not sight and policeConflict(r,u,target) then
+                if dispatch==0 then break end
+                continue
+            end
             if u.target and u.target~=target then
                 vise.log("[RTS Units] Retarget #"..u.id.." -> #"..target.id)
             end
             u.retries,u.manual=0,nil
             pressure[target]=(pressure[target] or 0)+1
             attack(r,u,target,sight)
-            dispatch-=1
             if dispatch==0 then break end
         elseif u.target and (u.target.ride or u.target.vehicleWait) and valid(u) then
             -- A target can start boarding while still alive. Cancel that

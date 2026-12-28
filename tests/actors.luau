@@ -130,6 +130,15 @@ end)
 setter("PED::SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",function(a,g) a.group=g end)
 setter("PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",function(a,g) a.default=g end)
 ped("PED::IS_PED_IN_COMBAT","h,h->b",function(a,h) return a.target==h and a.order=="attack" end)
+ped("PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",function(a,h,one,two)
+    assert(not one and not two and a.owned and actor(h).owned)
+    a.friendReads=(a.friendReads or 0)+1
+    if a.failFriendRead then error("pair unavailable") end
+    return a.nativeAlly and actor(h).nativeAlly or false
+end)
+ped("PED::GET_RELATIONSHIP_BETWEEN_PEDS","h,h->u32",function(a,h)
+    return fake.relations[a.group*1000+actor(h).group]
+end)
 ped("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",function(a) return a.group end)
 setter("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->")
 setter("ENTITY::SET_ENTITY_VISIBLE","h,b->",function(a,on) a.visible=on end)
