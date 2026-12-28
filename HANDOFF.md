@@ -1,6 +1,15 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Phase 4 · Returning fire and model comparisons · 28 December 2026
+## Phase 4 · Combat tuning hotfix · 28 December 2026
+
+**Branch** `develop/phase-4-scenarios`. [Runtime source `2445d21`](https://github.com/diskondire/GTA-VI-RTS/commit/2445d21eddd025b2f8abe1bdcf0cdda9f7df3963) has all features and restores the default spotting bonus to 0 m. The documentation commit directly above it has the same scripts. The [installed build `45e2b80`](https://github.com/diskondire/GTA-VI-RTS/commit/45e2b80b3624485541cf620350f697a6259e7b71) differs only in the default bonus of +8 m. Confirmed all 454 installed hashes and unchanged saved squads. No changes to main, other development branches or releases.
+
+* **Controls** [Combat tuning and measurements](docs/testing/accuracy-orders.md) covers live Apply, A/B session presets, Lethal downs and the two long approaches. The [player guide](README.md#combat-tuning) explains each control. Group card selection now arms placement immediately. Group deployments use an empty team shortcut when available. Split detaches selected soldiers. Area supports up to ten eligible infantry. Q raises and E lowers the camera. The drawer occupies 39.6% of screen height. Removed the top-right travel buttons and the centre Setup and Live labels.
+* **Tests** Both revisions passed 358 Luau groups, 13 Python tests and strict VISE validation of 29 sources. The 40v40 replay peaked at 334/360 HUD pieces. All 26 installed scripts passed strict validation. Only `45e2b80` of these two revisions was exercised in game. The two-second target, sustained retaliation, increased hit rate and consistent prevention of incapacitation remain unverified. The long-range trial did not meet the timing target.
+* **Control returned to owner** Ended with a truce and Field clear. New deployments immediately followed. No further input, installation, live testing or reload while the owner is playing. Assume RTS active and camera and streaming focus in use. To match the new default without a reload, choose Combat, adjust Spotting bonus to 0 m and Apply. The owner stopped further live testing.
+* **Rollback** Keep the private manifests and backups under `live-20261228-d`. Before any replacement require idle encounters, verified cleanup, released focus, restored camera and RTS off. With the game closed, compare the full installed manifest, then restore only differing tracked RTS files from `build-9ba8eba` for the preceding trial or `build-5328fd1` for the pre-tuning runtime. Check all hashes and strict validation. Never overwrite squad data, settings, saves or other mods.
+
+## Previous checkpoint · Returning fire and model comparisons · 28 December 2026
 
 **Installed and tested** [`5328fd1`](https://github.com/diskondire/GTA-VI-RTS/commit/5328fd17fdcd4da67644a580e8018ad7e083ab23) (`5328fd17fdcd4da67644a580e8018ad7e083ab23`) on `develop/phase-4-scenarios`. The documentation checkpoint immediately above it has identical runtime files. All 454 files match the earlier `633b97f` manifest. The extra opening retry in `9dc9131` performed poorly and was reverted. No integration into other branches.
 
