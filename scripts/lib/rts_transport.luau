@@ -228,10 +228,19 @@ function Motor.project(v,project)
     v.box=box
 end
 
+local Markers=require("rts_markers")
+
 function Motor.hit(event)
     if event.drag then return end
     local match,best=nil,math.huge
     for _,box in event.vehicles or {} do
+        if Markers.contains(box.mark,event.u,event.v) and box.vehicle.ready and not box.vehicle.gone then return box.vehicle end
+    end
+    if not event.vehicles or #event.vehicles==0 then return end
+    for _,icon in event.screen or {} do
+        if Markers.contains(icon.mark,event.u,event.v) then return end
+    end
+    for _,box in event.vehicles do
         local v=box.vehicle
         local d=((box.x-event.u)*event.w)^2+((box.y-event.v)*event.h)^2
         local pad=event.h*0.009

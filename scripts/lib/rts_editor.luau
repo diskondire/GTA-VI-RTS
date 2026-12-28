@@ -15,8 +15,9 @@ local kits={
     {name="Support",gun=5,armor=100},
 }
 local formations=Catalogue.formations
-local white,dim,gold={0.95,0.95,0.91},{0.72,0.73,0.69},{0.94,0.75,0.28}
-local heading,ink={0.37,0.30,0.11},{0.07,0.08,0.06}
+local C=require("rts_carbon")
+local white,dim,accent=C.white,C.dim,C.accent
+local heading,ink=C.active,C.control
 local function snapshot(e,u)
     e.formation,e.pace=u.formation or "Block",u.pace or "Run"
     e.role,e.gun,e.armor=u.role or 1,u.gun or 1,u.armor
@@ -273,10 +274,10 @@ local function builder(g,e,s)
         local top=y+173+(i-1)*58
         local hot=g.hit(left,top,393,52,"draftMember"..i)
         local selected=d.at==i
-        g.box(left,top,393,52,if selected then heading else {0.16,0.17,0.15})
-        if selected then g.box(left,top,4,52,gold) end
-        g.text(string.format("%02d",i),left+14,top+16,17,if selected or hot then gold else dim,0)
-        g.text(I.roles[member.role].name,left+54,top+16,17,if hot then gold else white,0)
+        g.box(left,top,393,52,if selected then heading else if hot then C.hover else C.raised)
+        if selected then g.box(left,top,4,52,accent) end
+        g.text(string.format("%02d",i),left+14,top+16,17,if selected or hot then accent else dim,0)
+        g.text(I.roles[member.role].name,left+54,top+16,17,if hot then accent else white,0)
         g.text(L.guns[member.gun].name,left+225,top+17,16,white,0)
         g.text(armorLabel(member.armor),left+379,top+17,15,dim,2)
     end
@@ -290,16 +291,16 @@ local function builder(g,e,s)
         local i=(page-1)*slotsPerPage+k
         local x0=left+133*(k-1)
         g.btn("draftSlot"..i,x0,y+514,127,43,Catalogue.slots[i],i==d.slot,nil,17)
-        if s.catalog.saved[i] then g.box(x0+7,y+527,3,17,gold) end
+        if s.catalog.saved[i] then g.box(x0+7,y+527,3,17,accent) end
     end
     local typing=s.typing=="name"
     local name=if typing then e.nameText else draftName(s,d)
     local hot=g.hit(left+88,y+565,305,44,"draftName")
     g.text("NAME",left,y+576,17,dim,0)
-    g.box(left+88,y+565,305,44,if hot or typing then gold else {0.23,0.24,0.21})
+    g.box(left+88,y+565,305,44,if hot or typing then accent else C.border)
     g.box(left+89,y+566,303,42,if e.nameSelected then heading else ink)
     local font=if typing and #name>10 then 15 else 17
-    g.text(name..(if typing and not e.nameSelected then "_" else ""),left+100,y+576,font,if typing then gold else white,0)
+    g.text(name..(if typing and not e.nameSelected then "_" else ""),left+100,y+576,font,if typing then accent else white,0,226)
     if typing then g.text(#name.."/"..Catalogue.nameLimit,left+381,y+578,15,dim,2) end
     local m=d.members[d.at]
     local function grid(label,top,items,cols,kind,selected)
@@ -323,7 +324,7 @@ local function builder(g,e,s)
     local warning=e.notice or store and store.warning
     local hint=if e.replace then "Select again to replace" elseif typing and not readonly then "Enter to finish   Esc to undo"
         elseif warning then warning else "Click name to edit"
-    g.text(hint,left,y+643,17,if e.replace or warning then gold else dim,0)
+    g.text(hint,left,y+643,17,if e.replace or warning then accent else dim,0)
     if e.replace then g.text(e.replace[2],left+238,y+643,17,white,0)
     elseif readonly then g.text("Read only",left+238,y+643,17,white,0) end
     g.btn("closeEdit",x+w-370,y+632,165,43,"CANCEL",false,nil,17)
@@ -355,10 +356,10 @@ function Editor.draw(g,s,r,q,colors,names)
         local current=if prefix and value then values[value].name else value
         local hot=g.hit(left,Y,width,44,if enabled then "drop"..label else 0) and enabled
         local lit=hot or expanded
-        local color=if not enabled then dim elseif lit then gold else white
-        g.text(label,x+21,Y+12,16,if expanded then gold else dim,0)
-        g.box(left,Y,width,44,if lit then gold else {0.23,0.24,0.21})
-        g.box(left+1,Y+1,width-2,42,if expanded then heading else {0.15,0.16,0.14})
+        local color=if not enabled then dim elseif lit then accent else white
+        g.text(label,x+21,Y+12,16,if expanded then accent else dim,0)
+        g.box(left,Y,width,44,if lit then accent else C.border)
+        g.box(left+1,Y+1,width-2,42,if expanded then heading else C.raised)
         g.text(current or (if label=="LOADOUT" then "CUSTOM" elseif enabled then "MIXED" else "UNAVAILABLE"),
             left+17,Y+10,18,color,0)
         g.icon("collapse",left+width-24,Y+22,21,color,"v")
@@ -369,7 +370,7 @@ function Editor.draw(g,s,r,q,colors,names)
             local top=if Y+47+height<=g.h-12 then Y+47 else math.max(12,Y-height-3)
             g.hit(0,0,g.w,g.h,"foldList")
             g.box(left-2,top-2,width+4,height+4,ink)
-            g.box(left,top,width,height,gold)
+            g.box(left,top,width,height,accent)
             g.box(left+1,top+1,width-2,height-2,ink)
             for i,item in values do
                 local t=if type(item)=="table" then item.name else item
@@ -377,10 +378,10 @@ function Editor.draw(g,s,r,q,colors,names)
                 local v=top+4+(i-1)*row
                 local hover=g.hit(left+4,v,width-8,row,id)
                 if hover or t==current then
-                    g.box(left+4,v,width-8,row,if hover then heading else {0.22,0.23,0.19})
+                    g.box(left+4,v,width-8,row,if hover then heading else C.hover)
                 end
-                if t==current then g.box(left+5,v+8,4,row-16,gold) end
-                g.text(t,left+17,v+10,17,if hover or t==current then gold else white,0)
+                if t==current then g.box(left+5,v+8,4,row-16,accent) end
+                g.text(t,left+17,v+10,17,if hover or t==current then accent else white,0)
             end
         end
     end
@@ -412,7 +413,7 @@ function Editor.draw(g,s,r,q,colors,names)
             choice("ENGAGEMENT",Y+165,{"Diplomacy","Free fire","Rampage"},e.free,editable)
             choice("SPEED",Y+220,{"Walk","Run"},e.pace,true)
             choice("FORMATION",Y+275,formations,e.formation,true)
-            g.text(e.notice or (if #e.troops>1 then "Formation changes move the squad immediately" else "Formation used on squad orders"),x+w/2,Y+338,16,gold)
+            g.text(e.notice or (if #e.troops>1 then "Formation changes move the squad immediately" else "Formation used on squad orders"),x+w/2,Y+338,16,accent)
             g.text(if e.free=="Rampage" then "Targets nearby civilians, police and other teams"
                 elseif e.free=="Free fire" then "Attacks other RTS teams, including allies"
                 else "Engage hostile teams only",x+w/2,Y+369,16,dim)

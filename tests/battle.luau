@@ -865,18 +865,18 @@ do
         local marks={}
         local screen,blue,red,selected,totals=B.draw(r,nil,function() end,1920,1080,{
             budget=function() return 6 end,
-            badge=function(key) table.insert(marks,key) return true end,
+            tile=function(key) table.insert(marks,key) return true end,
         },false,false)
         assert(#screen==4 and blue==1 and red==1 and table.concat(totals,",")=="1,1,1,1")
         return screen,marks,selected
     end
     local screen,marks=draw()
-    assert(marks[3]=="dot3" and marks[4]=="dot4")
+    assert(marks[3]=="mark3_0_10" and marks[4]=="mark4_0_10")
     for i=3,4 do
         local x=screen[i].u
         B.select(r,{screen=screen,drag=true,x0=x-0.04,u=x+0.04,y0=0.4,v=0.6,w=1920,h=1080})
         local _,badges,count=draw()
-        assert(count==1 and badges[i]=="sel"..i and B.squad(r)[1]==units[i])
+        assert(count==1 and badges[i]=="mark"..i.."_1_10" and B.squad(r)[1]==units[i])
     end
     local foreign={ready=true,pos=origin,handle=neighbor,side=2}
     fake.actors[neighbor]=civilian

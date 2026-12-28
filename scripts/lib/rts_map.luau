@@ -4,8 +4,9 @@
 local Scout=require("rts_scout")
 local Map={}
 local west,north,width,height=-10156,10742,14868,19316
-local white,dim,gold={0.95,0.95,0.92},{0.72,0.77,0.71},{1,0.78,0.29}
-local ink,grid={0.06,0.085,0.09},{0.55,0.65,0.62}
+local C=require("rts_carbon")
+local white,dim,accent=C.white,C.dim,C.accent
+local ink,grid=C.bg,C.border
 local places={
     {name="MT KALAGA",x=-2868,y=6081,z=154},
     {name="PORT GELLHORN",x=-6373.7,y=3844,z=16.6},
@@ -116,10 +117,10 @@ function Map.draw(g,s,r,colors,teams,totals)
     g.box(0,0,g.w,g.h,ink,0.72)
     g.card(left,y-54,w+622,48)
     g.text("TACTICAL MAP",left+18,y-44,21,white,0)
-    g.text("CAMERA TRAVEL",x+w/2,y-41,17,gold)
+    g.text("CAMERA TRAVEL",x+w/2,y-41,17,accent)
     g.btn("closeMap",right+144,y-49,150,38,"CLOSE",false,nil,16)
     g.card(x-1,y-1,w+2,h+2)
-    g.box(x,y,w,h,{0.07,0.115,0.125})
+    g.box(x,y,w,h,C.surface)
     local hot,a=g.hit(x,y,w,h,"mapJump")
     a.x,a.y,a.z=m.x,m.y,m.z
     s.drawnMap=a
@@ -148,12 +149,12 @@ function Map.draw(g,s,r,colors,teams,totals)
         for _,item in labels do if math.abs(item.y-Y)<24 and l<item.r and item.l<l+size then return end end
         table.insert(labels,{y=Y,l=l,r=l+size})
         local hover=g.hit(l,Y-13,size,25,action)
-        g.box(l,Y-13,size,25,if hover then gold else ink,0.94)
+        g.box(l,Y-13,size,25,if hover then accent else ink,0.94)
         g.text(name,l+size/2,Y-10,15,if hover then ink else color)
     end
-    if m.mark then label(m.mark,"WAYPOINT",gold,"keepMark") end
-    if m.waypoint then label(m.waypoint,"GTA GPS",if m.mark then dim else gold,"selectGPS") end
-    if s.pin then label(s.pin,"PIN",gold,"mapPin") end
+    if m.mark then label(m.mark,"WAYPOINT",accent,"keepMark") end
+    if m.waypoint then label(m.waypoint,"GTA GPS",if m.mark then dim else accent,"selectGPS") end
+    if s.pin then label(s.pin,"PIN",accent,"mapPin") end
     for i,p in places do label(p,p.name,white,"region"..i) end
     for i,p in s.sites do label(p,p.name,dim,"quick"..i) end
     -- One marker per group, with a bounded number of visible cells for
@@ -182,14 +183,14 @@ function Map.draw(g,s,r,colors,teams,totals)
     end
     for team,p in groups do dot({x=p.x/p.count,y=p.y/p.count},team.side) end
     local X,Y=pos({x=s.x+s.east,y=s.y+s.north},16)
-    if X then g.icon("target",X,Y,34,gold,"+") end
+    if X then g.icon("target",X,Y,34,accent,"+") end
     g.text("N",x+w-18,y+10,17,white)
     g.card(left,y,299,h)
     g.text("REGIONS",left+19,y+16,19,white,0)
     for i,p in places do
         g.btn("region"..i,left+14,y+56+(i-1)*45,271,40,p.name,false,"pin",17)
     end
-    g.text("BATTLEFIELDS",left+19,y+523,19,white,0)
+    g.text("LOCATIONS",left+19,y+523,19,white,0)
     for i,p in s.sites do
         g.btn("quick"..i,left+14,y+568+(i-1)*50,271,44,p.name,false,"battle",17)
     end
@@ -202,28 +203,30 @@ function Map.draw(g,s,r,colors,teams,totals)
     for i,l in {"Click to set a waypoint","Drag or WASD to pan","Wheel to zoom","T / Esc / RMB to close"} do
         g.text(l,right+18,y+60+(i-1)*34,17,dim,0)
     end
-    g.btn("overview",right+14,y+220,271,46,"WORLD VIEW",false,nil,17)
-    g.icon("target",right+29,y+314,31,gold,"+")
+    g.btn("overview",right+14,y+197,271,40,"WORLD VIEW",false,nil,17)
+    g.btn("mapSave",right+14,y+244,132,40,"PIN HERE",false,nil,16)
+    g.btn("mapScout",right+153,y+244,132,40,if s.scout then "SET FIELD" else "SCOUT",s.scout,nil,16)
+    g.icon("target",right+29,y+314,31,accent,"+")
     g.text("CAMERA",right+60,y+301,18,white,0)
     for i=1,r.sides do
         g.box(right+20,y+303+i*40,18,18,colors[i])
         g.text(teams[i],right+60,y+300+i*40,18,white,0)
         g.text(tostring(totals[i]),right+274,y+300+i*40,18,colors[i],2)
     end
-    g.box(right+14,y+501,271,151,{0.15,0.16,0.14})
-    g.box(right+14,y+501,4,151,gold)
-    g.text("M   GTA MAP",right+32,y+516,19,gold,0)
+    g.box(right+14,y+501,271,151,C.raised)
+    g.box(right+14,y+501,4,151,accent)
+    g.text("M   GTA MAP",right+32,y+516,19,accent,0)
     g.text("Set a waypoint in GTA",right+32,y+552,17,white,0)
     g.text("R   Return to RTS",right+32,y+578,17,dim,0)
     if m.mark then
         g.btn("selectGPS",right+26,y+606,246,38,if m.waypoint then "USE GTA GPS" else "CLEAR MARK",false,nil,16)
     else
-        g.text("O   Teleport to waypoint",right+32,y+604,17,if m.waypoint then gold else dim,0)
+        g.text("O   Teleport to waypoint",right+32,y+604,17,if m.waypoint then accent else dim,0)
     end
     g.text("GRID",right+18,y+670,17,dim,0)
     g.text(step.." M",right+278,y+670,17,white,2)
     g.text("ZOOM",right+18,y+706,17,dim,0)
-    g.text(string.format("%.1fx",m.z),right+278,y+706,17,gold,2)
+    g.text(string.format("%.1fx",m.z),right+278,y+706,17,accent,2)
     local dx,dy=fraction(a,s.u,s.v)
     local preview=if hot and dx then {x=m.x+dx*width/m.z,y=m.y-dy*height/m.z} else dest
     if preview then
@@ -232,7 +235,7 @@ function Map.draw(g,s,r,colors,teams,totals)
         g.text(string.format("Y    %.1f",preview.y),right+18,y+h-52,20,white,0)
     end
     g.card(left,y+h+6,w+622,46)
-    g.text(if painted then "Location survey    /    Camera only    /    Simulation stays live" else "Camera only    /    Wait for terrain before placing    /    Simulation stays live",g.w/2,y+h+18,17,dim)
+    g.text(if m.notice and s.age<m.untilTime then m.notice elseif painted then "Location survey    /    Camera only    /    Simulation stays live" else "Camera only    /    Wait for terrain before placing    /    Simulation stays live",g.w/2,y+h+18,17,dim)
 end
 
 return Map

@@ -14,7 +14,7 @@ local function label(r,side,index)
 end
 
 -- A second ledger entry for a handle or serial invalidates both. Build
--- this index on a key press only, including vehicles and response officers.
+-- this index for shortcuts and their badges, including response officers.
 local function unique(map,key,record)
     if key~=nil and key==key then map[key]=if map[key]==nil then record else false end
 end
@@ -149,6 +149,99 @@ function Groups.clear(r,side,index)
     if not next(bank) then r.controlGroups[side]=nil end
     if not next(r.controlGroups) then r.controlGroups=nil end
     return true,name.." cleared"
+end
+
+-- Snapshot only. A badge is a shortcut to tracked infantry, never authority
+-- to issue a command to an actor or vehicle. The native checks stay in
+-- assign/recall. Transient boarding and failed reads do not erase bindings.
+local function linked(r,f,side,ref)
+    local u=ref.unit
+    return f.units[u] and f.ids[u.id]==u and f.handles[u.handle]==u
+        and u.side==side and u.id==ref.id and u.handle==ref.handle and u.model==ref.model
+        and u.claimed==true and u.group and u.group==r.groups[F.groupIndex(u)]
+        and not u.responder and not u.transport and F.alive(u)
+end
+
+function Groups.cards(r,side)
+    local cards={}
+    local bank=r.controlGroups and r.controlGroups[side]
+    if not bank or not label(r,side,1) then return cards end
+    local f=records(r)
+    if not f then return cards end
+    local selected=0
+    for _,u in r.units do if u.selected and F.alive(u) then selected+=1 end end
+    for i=1,9 do
+        local refs=bank[i]
+        if not refs then continue end
+        local count,picked,mounted,hp,total=0,0,0,0,0
+        for _,ref in refs do
+            if not linked(r,f,side,ref) then continue end
+            local u=ref.unit
+            count+=1
+            hp+=u.hp or 0
+            total+=u.maxHp or 0
+            if u.selected then picked+=1 end
+            if u.ride and u.ride==ref.ride and u.ride.phase=="aboard" then mounted+=1 end
+        end
+        if count>0 then
+            table.insert(cards,{refs=refs,index=i,count=count,hp=math.clamp(hp/math.max(1,total),0,1),
+                picked=picked==count and picked==selected,overlap=picked>0,
+                icon=if mounted==count then "transport" elseif count==1 then "person" else "group"})
+        end
+    end
+    return cards
+end
+
+function Groups.free(r,side)
+    local bank=r.controlGroups and r.controlGroups[side]
+    for i=1,9 do if not bank or not bank[i] then return i end end
+end
+
+-- Replace the slot table on any membership change. The UI uses the exact
+-- table as its press/release token, so a stale click cannot recall a new slot.
+local function filter(r,side,remove)
+    local bank=r.controlGroups and r.controlGroups[side]
+    if not bank then return 0 end
+    local removed=0
+    for i=1,9 do
+        local refs=bank[i]
+        if not refs then continue end
+        local kept
+        for j,ref in refs do
+            if remove(ref) then
+                if not kept then kept={} for k=1,j-1 do kept[k]=refs[k] end end
+                removed+=1
+            elseif kept then table.insert(kept,ref) end
+        end
+        if kept then
+            if #kept==0 then Groups.clear(r,side,i) else bank[i]=kept end
+        end
+    end
+    return removed
+end
+
+function Groups.prune(r)
+    if not r.controlGroups or r.cleaning then return end
+    local tracked={}
+    for _,u in r.units do tracked[u]=true end
+    for side=1,r.sides do
+        filter(r,side,function(ref)
+            local u=ref.unit
+            return not tracked[u] or u.dead or u.gone or u.side~=side or u.id~=ref.id
+                or u.handle~=ref.handle or u.model~=ref.model
+        end)
+    end
+end
+
+function Groups.split(r,side)
+    if not label(r,side,1) then return false,"Group unavailable" end
+    local f=records(r)
+    if not f then return false,"Check units and crew" end
+    for _,u in r.units do if u.selected and u.side~=side then return false,"Select one team" end end
+    local n=filter(r,side,function(ref)
+        return ref.unit.selected and linked(r,f,side,ref)
+    end)
+    return n>0,if n>0 then "Assignments removed" else "No assignments"
 end
 
 function Groups.reset(r)

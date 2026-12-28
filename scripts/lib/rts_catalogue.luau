@@ -35,13 +35,13 @@ Catalogue.open=Templates.open
 Catalogue.slots=Templates.slots
 Catalogue.formations=Templates.formations
 Catalogue.nameLimit=Templates.nameLimit
-Catalogue.pageSize=5
+Catalogue.pageSize=4
 
 -- The entry point opens one VISE store. Each F2 session gets an independent
 -- selection. A plain shelf remains useful for an isolated offline catalogue.
 function Catalogue.new(saved)
     local store=if saved and saved.squads then saved else nil
-    return {saved=store and store.squads or saved or {},store=store,matchup={1,1},library=false,
+    return {saved=store and store.squads or saved or {},store=store,matchup={1,1,1,1},module=1,library=false,
         side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
 end
 
@@ -117,6 +117,24 @@ function Catalogue.rows(c,kit)
         row(4)
     else
         for _,role in Catalogue.collections[c.collection].roles do row(1,role) end
+    end
+    return rows,chosen
+end
+
+-- Keep size searches (e.g. 5v5) while exposing just the two supported
+-- battle workflows. No demo-only modules or placement side effects.
+function Catalogue.modules(c)
+    local rows,chosen={},nil
+    local query=searchKey(c.query)
+    local presets=Catalogue.rows(c)
+    for i,name in {"Quick Battle","Custom Battle"} do
+        local detail=if i==1 then "Standard presets" else "Team lineups"
+        local exact=string.find(searchKey(name.." "..detail),query,1,true)
+        if not exact and not (i==1 and #presets>0) then continue end
+        local row={name=name,detail=detail,icon=if i==1 then "battle" else "group",
+            action="module"..i,module=i,size=if not exact then presets[1].index else nil}
+        table.insert(rows,row)
+        if c.module==i then chosen=row end
     end
     return rows,chosen
 end

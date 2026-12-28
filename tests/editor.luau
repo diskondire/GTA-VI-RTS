@@ -12,7 +12,17 @@ do
     local function frames(n)
         for _=1,n do frame(0.1) end
     end
-    local function has(label) return table.find(rows,label)~=nil end
+    local function has(label)
+        if table.find(rows,label) then return true end
+        local i=table.find({"MENU","UNITS","MAP","TEAMS"},label)
+        local key=if i then "p_nav"..i.."_" else "p_tab"..label.."_"
+        for _,item in rows do if item:sub(1,#key)==key then return true end end
+        return false
+    end
+    local function available(id)
+        for _,a in session.regions do if a[5]==id then return true end end
+        return false
+    end
     local function region(id,last)
         local match
         for _,a in session.regions do
@@ -40,7 +50,8 @@ do
         if c.tab~=tab then use("tab"..tab) end
         if tab==1 and c.vehicles~=(index==4) then use(if index==4 then "vehicles" else "personnel") end
         local row=role or (if index>10 then index-8 else 1)
-        while row>c.offset+5 do use("down") end
+        if tab==3 then use("module1") use("configure") end
+        while tab~=3 and row>c.offset+4 do use("down") end
         while row<=c.offset do use("up") end
         use(if role and role>1 then "role"..role else "pick"..index)
         assert(not session.spawn and c.index==index and (not role or role==c.role))
@@ -63,10 +74,10 @@ do
         for _,size in {{1280,720},{1920,1080},{2560,1440},{3440,1440}} do
             w,h=size[1],size[2]
             tap(F2) frames(2)
-            assert(has("MENU") and has("MAP   T") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
-            use("menu") assert(has("EXIT RTS")) use("menu") assert(session.minimal and not has("EXIT RTS"))
+            assert(has("MENU") and has("MAP") and has("TEAMS") and not has("BATTLES") and not has("LOCATIONS") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
+            use("menu") assert(has("EXIT RTS")) use("menu") assert(not session.menu and not has("EXIT RTS"))
             local bounds=session.drawnDrawer
-            assert(bounds[3]-bounds[1]>=0.18 and bounds[3]-bounds[1]<=0.22)
+            assert(math.abs((bounds[3]-bounds[1])*w/h*720-310)<0.001)
             assert(not Hud.hit(session,0.5,0.5))
             for _,a in session.regions do
                 assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
@@ -83,7 +94,7 @@ do
             use("side2") choose(4)
             assert(session.spawn==4 and has("CANCEL") and not has("PLACE UNIT") and not has("PLACE GROUP"))
             use(3,true) assert(not session.spawn)
-            use(16) assert(has("CONTROLS")) tap(0x48)
+            use("menu") use(16) assert(has("CONTROLS")) tap(0x48)
             tap(END) stopped()
         end
     end
@@ -92,24 +103,24 @@ do
     tap(F2) frames(2)
     local c=session.catalog
     assert(has("CATALOGUE") and has("PERSONNEL") and has("VEHICLES"))
-    use("collection") use("collection2")
-    assert(has("Police") and has("SWAT") and not has("Security") and not session.spawn)
+    use("collection2")
+    assert(has("Police") and has("SWAT") and not available("pick1") and available("role2") and not session.spawn)
     use("tab2") assert(has("Raid team (5)") and not has("Street crew (5)"))
-    use("collection") use("collection3")
+    use("collection3")
     assert(not has("Raid team (5)") and has("Street crew (5)") and c.side==1)
-    use("tab3") assert(has("STAGE BATTLE") and not has("FACTION") and not session.layout)
-    use("tab1") use("collection") use("collection1")
+    use("tab3") assert(has("Quick Battle") and has("Custom Battle") and not has("All factions") and not session.layout)
+    use("tab1") use("collection1")
     assert(not session.spawn and c.side==1 and not next(fake.actors))
     do
         local held={0x35,0x31,0xBC,0x2E,0x51}
         local z=camera.z
-        use("factions")
+        use("teams") use("factions")
         for _,key in held do keys[key]=true end
         frames(3) use("closeEdit",true) frames(5)
         assert(not session.edit and not session.spawn and not session.layout and c.side==1 and camera.z==z)
         for _,key in held do assert(session.keys[key]) keys[key]=nil end
         frames(2)
-        use("factions") keys[0xBE]=true frames(2) use("apply") frames(2)
+        use("teams") use("factions") keys[0xBE]=true frames(2) use("apply") frames(2)
         assert(c.side==1 and not session.edit)
         keys[0xBE]=nil frame()
         use("search")
@@ -129,14 +140,15 @@ do
         print("PASS held editor shortcuts, stick-mapped typing and armed placement after a filtered template change")
     end
     local heldZ,startZ=camera.z,fake.issued
-    use("collection")
-    move(0.48,0.40) motion({wheel=-120,dx=0,dy=0}) frames(3)
+    use("tab3") use("module2") use("configure") use("army1")
+    move(0.18,0.31) motion({wheel=-120,dx=0,dy=0}) frames(3)
     tap(0xBE)
     assert(session.popup and c.side==1 and camera.z==heldZ)
     tap(2)
     assert(not session.popup and not t.probe and not t.point)
-    use("collection") click(0.66,0.44)
+    use("army1") click(0.16,0.44)
     assert(not session.popup and not t.probe and not t.point and fake.issued==startZ)
+    use("closeMenu",true) use("tab1")
     use("search") tap(0xBC) assert(c.query=="" and c.side==1)
     tap(13) tap(0xBE) assert(c.side==2 and not session.spawn)
     tap(0xBC) assert(c.side==1 and not session.spawn)
@@ -784,7 +796,7 @@ do
     assert(fake.focus and fake.focus.x==-2000 and not session.map)
     tap(HOME) frames(2)
     print("PASS live map waypoint refresh, invalid coordinate, label, button and O from the travel view")
-    assert(session.gps and has("TELEPORT TO WAYPOINT"))
+    assert(session.gps and has("WAYPOINT") and region(21))
     use(21) frames(9) assert(fake.focus and fake.focus.x==-2000 and fake.focus.y==800)
     tap(HOME) frames(2)
     actorNatives["MAP::_GET_WAYPOINT_COORDS"]=function() return nil end
@@ -797,17 +809,16 @@ do
     assert(not session.map.mark and session.map.waypoint and not fake.focus)
     tap(27) assert(not fake.focus)
     print("PASS two-step chart travel and GTA GPS change, toolbar teleport and removal")
-    use("sites") assert(has("NORTH FIELD"))
-    use(26) frames(10)
+    use("map") assert(has("NORTH FIELD") and has("LOCATIONS"))
+    use("quick2") frames(10)
     assert(fake.focus and fake.focus.y>4600 and session.scout)
-    use(29) assert(session.pin)
-    use(20) frames(3) assert(not session.scout and math.abs(camera.x+5584.05)<0.1)
+    use("map") use("mapSave") assert(session.pin and session.map and has("GO TO PIN"))
+    use("mapScout") frames(3) assert(not session.scout and math.abs(camera.x+5584.05)<0.1)
     tap(HOME) frames(2) assert(not fake.focus and camera.x==10)
-    use(30) frames(8) assert(fake.focus and fake.focus.y>4600)
+    use("map") use("mapPin") frames(8) assert(fake.focus and fake.focus.y>4600)
     tap(HOME) frames(2)
     fake.loaded=nil fake.ground=nil
-    assert(not next(fake.actors) and not fake.focus)
-    use("closeMenu")
+    assert(not next(fake.actors) and not fake.focus and not session.map)
     print("PASS location buttons, pin, return and restoration of streaming focus")
     choose(3) assert(session.spawn==1 and session.placeIndex==3)
     move(0.38,0.41) frames(3)
@@ -819,10 +830,10 @@ do
     local member=r.units[1]
     local rx,ry,rz=camera.x,camera.y,camera.z
     for i=1,4 do r.units[i].inside,r.units[i].insideYaw=10,0 end
-    frames(2) assert(has("ROOM VIEW"))
+    frames(2) use("menu") assert(has("ROOM VIEW"))
     use(15) frames(3)
     assert(session.roomView and camera.z>member.pos.z and camera.z<member.pos.z+1.5)
-    assert(has("OVERHEAD"))
+    use("menu") assert(has("OVERHEAD")) use("menu")
     keys[0x57]=true frames(5) keys[0x57]=nil
     tap(0x43) frames(2)
     assert(camera.x==rx and camera.y==ry and camera.z==rz and not session.roomView)
@@ -830,8 +841,8 @@ do
     frames(2)
     print("PASS room view for partial squad, low eye, manual travel and exact C return")
     local groupCount=0
-    for _,label in rows do if label=="pickedsquad1" then groupCount+=1 end end
-    assert(groupCount==1 and not has("sel1"))
+    for _,label in rows do if label=="mark1_1_team" then groupCount+=1 end end
+    assert(groupCount==1 and not has("mark1_1_10"))
     tap(27) assert(not Hud.selection(r).side)
     click(member.x,member.y) assert(Hud.selection(r).team==team)
     both(0x47)
@@ -875,6 +886,61 @@ do
         assert(c.query=="1XZ" and member.order==saved and not session.pointOrder)
         tap(13) use("clearSearch")
         print("PASS keyboard group banks, clear, held-digit release, team switch and catalogue capture preserve orders")
+        do
+            local refs=r.controlGroups[1][1]
+            assert(available(refs))
+            local Groups=modules.rts_groups
+            local first=Groups.cards(r,1)[1]
+            assert(first.picked and first.count==2 and first.index==1 and first.icon=="group")
+            -- A visibility toggle never consumes an independent placement.
+            use("tab1") use("placeChoice")
+            assert(session.spawn==1)
+            use("deselect")
+            assert(session.spawn==1 and not Hud.selection(r).side and not available("edit") and not available("stop"))
+            assert(has("cmd_fire_off") and has("cmd_seek_off") and not available("assignGroup"))
+            use("units",true) assert(not session.drawer and session.spawn)
+            use("units") tap(27)
+            use(refs)
+            assert(Hud.selection(r).team==pair and member.order==saved)
+            use(refs)
+            assert(not session.lastBadge and math.abs(session.u-0.5)<0.01 and math.abs(session.v-0.5)<0.01)
+            tap(HOME) frames(3)
+            use("assignGroup")
+            assert(r.controlGroups[1][2] and member.team==pair and r.units[2].team==pair)
+            use(member)
+            assert(#Hud.selection(r).troops==1 and member.selected)
+            keys[17]=true use(r.controlGroups[1][2]) keys[17]=nil frame()
+            assert(#r.controlGroups[1][2]==1 and #refs==2 and member.team==pair)
+            use("splitGroup")
+            assert(not r.controlGroups[1][2] and #r.controlGroups[1][1]==1 and not available(refs))
+            assert(r.controlGroups[1][1][1].unit==r.units[2] and member.team==pair and member.selected)
+            assert(not available("splitGroup") and member.order==saved)
+            use(r.controlGroups[1][1])
+            assert(not member.selected and r.units[2].selected and member.team==pair)
+            use("splitGroup") assert(not r.controlGroups and r.units[2].selected)
+            use("teams") use(pair) use("assignGroup")
+            local prior=r.controlGroups[1][1]
+            use("side2") assert(not available(prior) and not available("deselect"))
+            use("side1") assert(available(prior))
+            -- Replacing a slot between press and release invalidates the click.
+            at(prior) keys[1]=true frame()
+            assert(Groups.assign(r,1,1))
+            frame() keys[1]=false frame()
+            assert(not available(prior) and #Hud.selection(r).troops==5 and not session.lastBadge)
+            use("teams") use(pair)
+            shortcut(1,true)
+            assert(#Hud.selection(r).troops==2 and #r.controlGroups[1][1]==2)
+            use("advance") use("deselect")
+            assert(not session.pointOrder and not Hud.selection(r).side and member.order==saved)
+            shortcut(1,false,true)
+            assert(member.selected and member.order==saved and member.team==pair)
+            print("PASS active-team shields, guarded release, replace, partial Split, recall, focus, disabled orders and placement-safe deselection")
+        end
+        -- Give the deliberately stationary mock a fresh Move after the
+        -- extra shield clicks, outside the original order's stall timer.
+        click(0.49,0.55,true) frames(5)
+        saved=member.order
+        assert(saved.kind=="Move" and member.move)
         tap(0x5A) assert(session.pointOrder=="PATROL")
         use("units") assert(session.pointOrder=="PATROL" and not session.drawer)
         use("units") assert(session.drawer and session.pointOrder=="PATROL")
@@ -886,9 +952,9 @@ do
         local n=fake.moves
         keys[16]=true click(0.53,0.69) keys[16]=nil frames(4)
         assert(#member.order.legs==2 and member.order.legs[2].attack and fake.moves==n,r.status)
-        use("more") use("stop")
+        use("stop")
         assert(not member.advance and not member.move and member.order.kind=="Stop" and has("STOPPED"))
-        use("more") use("patrol") tap(27) assert(not session.pointOrder and member.selected)
+        use("patrol") tap(27) assert(not session.pointOrder and member.selected)
         world.delay=9
         click(0.32,0.62,true)
         keys[16]=true click(0.52,0.40,true) click(0.65,0.64,true) keys[16]=nil
@@ -913,7 +979,7 @@ do
     use("advance") click(0.55,0.37) frames(5)
     assert(member.advance and r.units[2].advance and not r.units[3].advance and not session.pointOrder)
     assert(member.advance.point.x~=r.units[2].advance.point.x)
-    use(32) click(0.54,0.65) frames(5)
+    click(0.54,0.65,true) frames(5)
     assert(member.move and not member.advance and not r.units[2].advance)
     use("hold")
     assert(member.holding and r.units[2].holding and not r.units[3].holding and not member.move)
@@ -926,30 +992,30 @@ do
     keys[8]=nil member.selected=true frame()
     print("PASS held Backspace on manual and automatic editor dismissal leaves field intact")
     local issuedCount,movedCount=fake.issued,fake.moves
-    use("tab1") use("collection") use("collection2")
+    use("tab1") use("collection2")
     use("role3")
     assert(not session.spawn and member.selected and member.holding and member.team==pair)
     assert(c.side==1 and member.side==1 and session.kits[1].role==1)
-    use("collection") use("collection1")
+    use("collection1")
     use("cars") click(0.42,0.5,true) frames(4)
     assert(not session.popup and member.selected and fake.issued==issuedCount and fake.moves==movedCount)
     use("formation") assert(session.edit.open=="FORMATION")
     tap(27) tap(27)
-    use(32) click(0.51,0.57) frames(5)
+    click(0.51,0.57,true) frames(5)
     assert(member.move and not member.holding and not r.units[2].holding)
-    print("PASS selected Hold, browse without transfer or spawn, formation menu and explicit Move release")
+    print("PASS selected Hold, browse without transfer or spawn, formation menu and contextual Move release")
     print("PASS squad Attack Move button, cancel, async ground pick, independent slots and Move override")
-    tap(27) use(pair)
+    tap(27) use("teams") use(pair)
     assert(#Hud.selection(r).troops==2)
     click(0.52,0.64,true) frames(5)
     assert(member.move and r.units[2].move and not r.units[3].move)
-    use("split") use("side1") use("group")
+    both(0x47) use("side1") tap(0x47)
     assert(Hud.selection(r).team and #Hud.selection(r).troops==5)
     print("PASS direct group deployment, squad chips, G and Shift G, additive selection and shared move orders")
     use("side1")
     assert(#Hud.selection(r).troops==5 and has("SQUAD ORDERS"))
     local unit=r.units[3]
-    use(unit)
+    use("teams") use(unit)
     assert(unit.selected and #Hud.selection(r).troops==1)
     use("destination") choose(1) assert(unit.selected and session.spawn==2)
     click(0.62,0.41,true) frames(4)
@@ -960,36 +1026,44 @@ do
     use("dropSPEED") tap(27) assert(session.edit and not session.edit.open)
     use("dropFORMATION") use("setLine") use("dropSPEED") use("setWalk") use("apply")
     assert(unit.formation=="Line" and unit.pace=="Walk" and not unit.move)
-    use(32)
-    assert(session.pointOrder=="MOVE")
-    click(0.52,0.68) frames(6)
+    click(0.52,0.68,true) frames(6)
     assert(not session.pointOrder and unit.move,r.status)
     choose(1) click(0.60,0.43) frames(14) assert(not session.spawn)
     assert(#r.units==6 and r.units[6].side==2)
     local hostile=r.units[6]
-    use("more") use("attack")
     local count=fake.attacks
-    click(0.48,0.62)
-    assert(session.pointOrder=="ATTACK" and fake.attacks==count)
-    click(hostile.x,hostile.y) frames(2)
-    assert(fake.attacks>count and r.fighting and has("LIVE") and not has("HOLD BATTLE"))
+    do
+        click(0.51,0.66,true) frames(5)
+        assert(unit.move and unit.order.kind=="Move" and #unit.order.legs==1)
+        local route=unit.order
+        local queuedU,queuedV=0.71,0.34
+        assert(not modules.rts_battle.hit(session.screen,queuedU,queuedV,session.viewportWidth,session.viewportHeight),"queue test hit a displayed action marker")
+        keys[16]=true click(queuedU,queuedV) keys[16]=nil frames(5)
+        assert(unit.selected and unit.order==route and #route.legs==2 and not route.legs[2].attack,r.status)
+        click(hostile.x,hostile.y,true) frames(2)
+        assert(unit.manual and unit.target==hostile and unit.order.kind=="Attack" and not unit.move)
+        assert(not r.units[1].manual and not session.pointOrder and not t.probe)
+        print("PASS contextual ground Move, Shift+LMB queue, hostile RMB Attack and exact selection")
+    end
+    assert(fake.attacks>count and unit.manual and unit.target==hostile and r.fighting and has("LIVE") and not has("HOLD BATTLE"))
     tap(0x20) frames(2) assert(r.fighting and not has("RESUME BATTLE"))
     choose(1) click(0.58,0.61) frames(16) assert(not session.spawn)
     assert(#r.units==7 and r.units[7].target and r.fighting,"live reinforcements")
-    use("factions") use("pair123") use("apply") frames(2)
+    use("teams") use("factions") use("pair123") use("apply") frames(2)
     assert(not r.fighting and not r.units[7].target)
-    use("factions") use("pair125") use("apply") frames(2)
+    use("teams") use("factions") use("pair125") use("apply") frames(2)
     assert(r.fighting and r.units[7].target)
     print("PASS automatic engagement, space cannot hold, live reinforcements and live diplomacy")
-    use("roster") use(unit)
+    use("teams") use(unit)
     assert(unit.selected)
-    at(unit)
+    use("teams") at(unit)
     keys[1]=true frame()
     actor(unit.handle).hp=0
     frames(10) keys[1]=false frame()
     assert(unit.dead and not Hud.selection(r).side and not has("EDIT"),"stale row selected a replacement")
+    use("closeMenu",true)
     reset()
-    print("PASS one-sided groups, exact selected actor, dead selections, explicit Move, dropdown capture and targeted attack")
+    print("PASS one-sided groups, exact selected actor, dead selections, contextual Move, dropdown capture and targeted attack")
 
     fake.ground=5
     use("side1") choose(4) click(0.64,0.51) frames(11) assert(not session.spawn)
@@ -1003,8 +1077,10 @@ do
     tap(0x31) click(0.38,0.49) frames(17) tap(0x33)
     local driver=assert(r.units[1],r.status)
     click(driver.x,driver.y) use("cars") use("board") click(van.u,van.v) frames(2)
-    assert(driver.ride and driver.selected and has("DRIVE"))
+    assert(driver.ride and driver.selected and region("cars"))
     assert(has("Boarding    /    RMB to queue drive"))
+    use("cars") assert(has("DRIVE") and has("UNLOAD")) tap(27)
+    assert(driver.ride and driver.selected)
     click(0.69,0.27) frames(4)
     assert(not van.pending and not driver.selected and not van.selected)
     use("side1") click(0.69,0.27,true) frames(4)
@@ -1149,9 +1225,9 @@ do
         reset() tap(HOME)
         local C=modules.rts_catalogue
         local selectedSide=session.commandSide
-        use("tab3") use("army2")
+        use("tab3") use("module2") use("configure") use("army2")
         local z=camera.z
-        motion({wheel=-120,dx=0,dy=0}) frames(3) click(0.6,0.6)
+        motion({wheel=-120,dx=0,dy=0}) frames(3) click(0.16,0.6)
         assert(not session.popup and not session.layout and not t.probe and camera.z==z)
         use("army1") use("lineup1_"..(#C.templates+2))
         use("army2") use("lineup2_21")
@@ -1172,19 +1248,21 @@ do
             assert(r.units[i].role==m.role and r.units[i].side==side)
             assert(requests[i].gun==m.gun and requests[i].armor==m.armor)
         end
+        use("configure")
         assert(has("Clear field first") and session.kits[1]==original)
+        use("closeMenu",true)
         reset() tap(HOME)
         tap(0x34) frames(112)
         assert(#r.units==6 and r.units[1].role==original.role and r.units[2].role==session.kits[2].role)
         reset() tap(HOME)
-        use("army1") use("lineup1_1") use("army2") use("lineup2_1")
+        use("configure") use("army1") use("lineup1_1") use("army2") use("lineup2_1") use("closeMenu",true)
         use("tab1")
         print("PASS module lineup selection, saved versus stock rotation, empty field guard and shortcut isolation")
         fake.loaded=nil
         R.enqueue,vise.native.resolve=enqueue,resolve
         print("PASS blocked first slot leaves remaining members together with their own assigned roles")
     end
-    use("factions") use("count4") use("pair131") use("pair243")
+    use("teams") use("factions") use("count4") use("pair131") use("pair243")
     assert(r.sides==2 and session.edit)
     use("apply")
     local F=modules.rts_factions
@@ -1215,26 +1293,66 @@ do
     print("PASS nearby traffic order is explicit, cancellable and bounded without world clicks")
     use("cars") use("parked") assert(session.pointOrder=="PARKED CAR")
     tap(2) assert(not session.pointOrder and #r.vehicles==0)
-    use("roster") if session.rosterBank==1 then use("bank") end use(r.units[3])
+    use("teams") if session.rosterBank==1 then use("bank") end use(r.units[3])
     assert(r.units[3].selected and #Hud.selection(r).troops==1)
-    use("closeMenu") reset()
-    use("battles") use("multi3") frames(245)
+    reset()
+    use("tab3") use("module2") use("configure") use("pick5") use("deploy") frames(245)
     local totals=F.totals(r)
     assert(#r.units==12 and totals[3]==3 and totals[4]==3,r.status)
     use("side4") assert(#Hud.selection(r).troops==3)
     frames(3)
     assert(r.fighting and has("LIVE"))
     reset()
-    use("factions") use("count2") use("apply") use("side1")
+    use("teams") use("factions") use("count2") use("apply") use("side1")
     assert(r.sides==2)
     print("PASS faction setup, model catalogue, immediate Wedge, free fire, four-way staging and paged side roster")
 
+    do
+        local C=modules.rts_catalogue
+        use("tab3") use("module1")
+        use("search")
+        for _,key in {81,85,73,67,75} do tap(key) end
+        tap(13) assert(available("module1") and not available("module2"))
+        use("configure")
+        for i,size in C.sizes do
+            use("pick"..(i+4)) use("deploy")
+            assert(session.layout and session.layout.n==size and session.layout.factions==2)
+            use("cancelStage")
+            assert(not session.layout and #r.units==0 and not session.spawn and not t.probe)
+            if i<#C.sizes then use("configure") end
+        end
+        use("clearSearch") use("module2") use("configure")
+        for sides=2,4 do
+            use("battleSides"..sides)
+            assert(session.battleSides==sides and (available("pick10")== (sides==2)))
+            for side=1,sides do
+                use("army"..side) use("lineup"..side.."_"..(10+side))
+            end
+            for i,size in C.sizes do
+                if size>10 and sides>2 then break end
+                use("pick"..(i+4)) use("deploy")
+                local layout=assert(session.layout)
+                assert(layout.n==size and layout.factions==sides and r.sides==sides)
+                for side=1,sides do
+                    local copy=C.templates[10+side].composition.members
+                    assert(layout.kits[side]~=copy and layout.kits[side][1].role==copy[1].role)
+                end
+                use("cancelStage") assert(not session.layout and #r.units==0 and not t.probe)
+                use("configure")
+            end
+        end
+        for side=1,4 do use("army"..side) use("lineup"..side.."_1") end
+        use("closeMenu",true)
+        use("teams") use("factions") use("count2") use("apply") use("tab1")
+        assert(r.sides==2 and c.side==1 and not session.layout and not session.spawn)
+        print("PASS Quick and Custom Battle size parity, module search, all four lineups, cancellation before spawning and side bounds")
+    end
     choose(6)
     assert(not session.layout and not session.spawn)
     use("deploy") frames(140)
     assert(#r.units==10)
     use("tab1")
-    assert(#r.units==10 and has("05"),r.status)
+    assert(#r.units==10 and has("5"),r.status)
     local cost=kit.n
     both(0x43)
     local orbitX=camera.x
@@ -1261,13 +1379,13 @@ do
     print("PASS cinematic orbit, clean view mouse suppression, selected follow, WASD and Home release")
     assert(r.fighting and has("LIVE"))
     tap(0x20) frames(18) assert(r.fighting and has("LIVE"))
-    use(8) frames(8)
+    use("menu") use(8) frames(8)
     for _,n in {20,40} do
         kit.peak=0
-        use("battles") use(if n==20 then 12 else 18) frames(n*23)
+        use("menu") use("developer") use(if n==20 then 12 else 18) frames(n*23)
         assert(#r.units==2*n and has(tostring(n)),r.status)
-        use("roster") assert(has("1/"..n/5))
-        use(13) assert(has("2/"..n/5))
+        use("teams") assert(has("1/"..n/5))
+        use(13) assert(has("2/"..n/5)) use("closeMenu",true)
         use("side1") frames(20)
         assert(#Hud.selection(r).troops==n)
         print("INFO selected "..n.."v"..n.." drawer and paged roster "..kit.n)
@@ -1295,10 +1413,10 @@ do
         print("INFO "..n.."v"..n.." squad builder "..kit.n)
         assert(kit.n<=360 and has("SQUAD BUILDER"))
         use("closeEdit",true) use("tab3")
-        use("army2") frames(2)
+        use("module2") use("configure") use("army2") frames(2)
         print("INFO "..n.."v"..n.." module menu "..kit.n)
         assert(has("River patrol (3)") and kit.n<=360)
-        tap(27) use("tab1")
+        tap(27) use("closeMenu",true) use("tab1")
         if n==40 then
             local C=modules.rts_catalogue
             local original=session.catalog
@@ -1312,7 +1430,18 @@ do
             end
             frames(2)
             assert(has("WWWWWWWWWWW9") and kit.n<=360,kit.n)
-            use("tab3")
+            use("side1")
+            for i=1,9 do
+                keys[17]=true tap(48+i) keys[17]=nil frame()
+                assert(r.controlGroups[1][i] and region(r.controlGroups[1][i]))
+            end
+            r.status="Blocked slots - deployed 12/40"
+            r.noticeUntil=r.now+1.2
+            move(0.31,0.30) keys[1]=true frame() move(0.66,0.74)
+            print("INFO Carbon 40v40, nine shields, long saved names, notice and drag "..kit.n)
+            assert(kit.n<=360,kit.n)
+            keys[1]=false frame()
+            use("tab3") use("module2") use("configure")
             for side=1,2 do
                 use("army"..side)
                 local last="lineup"..side.."_"..(#C.templates+9)
@@ -1321,6 +1450,7 @@ do
                 use(last)
                 assert(full.matchup[side]==#C.templates+9)
             end
+            use("closeMenu",true)
             session.catalog=original
             frames(2)
             print("PASS both complete nine-slot lineups stay reachable on the game sprite backend during 40v40")

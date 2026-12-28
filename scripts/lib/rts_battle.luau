@@ -9,6 +9,7 @@ local Orders=require("rts_orders")
 local Factions=require("rts_factions")
 local Response=require("rts_response")
 local Loadout=require("rts_loadout")
+local Markers=require("rts_markers")
 local Battle={}
 local call=vise.native.call
 
@@ -23,7 +24,9 @@ end
 
 function Battle.hit(screen,u,v,w,h)
     local best,hit=math.huge,nil
-    for _,icon in screen do
+    for i=#screen,1,-1 do
+        local icon=screen[i]
+        if Markers.contains(icon.mark,u,v) then return icon.unit end
         local x,y=(u-icon.u)*w,(v-icon.v)*h
         local d=x*x+y*y
         -- The ground badge and the top of the body can be far apart.
@@ -89,6 +92,7 @@ function Battle.select(r,event)
     local function within(x,y) return x and x>=x1 and x<=x2 and y>=y1 and y<=y2 end
     for _,icon in event.screen do
         if (not locked or icon.unit.side==locked) and (within(icon.u,icon.v) or within(icon.baseX,icon.baseY)
+            or (icon.mark and within(icon.mark.u,icon.mark.v))
             or (icon.baseX and within((icon.baseX+icon.u)/2,(icon.baseY+icon.v)/2))) and alive(icon.unit) then
             icon.unit.selected=true
             side=math.min(side or icon.unit.side,icon.unit.side)
@@ -1268,7 +1272,7 @@ function Battle.center(r)
     if count>0 then return x/count,y/count,z/count,selected end
 end
 
-function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
+function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean,altitude)
     local totals=Factions.totals(r)
     local blue,red,selected=totals[1],totals[2],0
     for _,u in r.units do if u.selected and alive(u) then selected+=1 end end
@@ -1282,35 +1286,17 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
     if clean or r.cleaning then return screen,blue,red,selected,totals end
     local budget=if ui.budget then ui.budget() else math.huge
     local population=blue+red+totals[3]+totals[4]
-    local detail=population<=math.floor(budget/3)
-    -- Count all surviving squad members but place a single marker at the
-    -- centroid of visible boots. Preserve each presented body hit for
-    -- Shift-clicks, box selection and right-click attacks.
-    local teams={}
     if not diagnostics then
-        for _,u in r.units do
-            if not u.team or not alive(u) then continue end
-            local g=teams[u.team]
-            if not g then
-                g={visible=0,x=0,y=0,n=0,hp=0,max=0}
-                teams[u.team]=g
-            end
-            g.n+=1
-            g.hp+=u.hp or 0
-            g.max+=u.maxHp or 0
-            if u.selected then g.selected=true end
-            if u.x and (not u.ride or u.ride.phase=="boarding") then
-                g.x+=u.x g.y+=u.y g.visible+=1
-            end
-        end
+        local hits,cars=Markers.draw(r,ui,w,h,altitude,budget,population,Motor.selected)
+        return hits,blue,red,selected,totals,cars
     end
+    -- Retain the B-mode diagnostic test of raw primitives and projections.
+    local detail=population<=math.floor(budget/3)
     local drawn=0
     for _,u in r.units do
         if not alive(u) or not u.x or (u.ride and u.ride.phase~="boarding") then continue end
-        local team=teams[u.team]
-        if budget<=0 and not (team and team.drawn) then continue end
+        if budget<=0 then break end
         table.insert(screen,{u=u.x,v=u.y,unit=u,baseX=u.baseX,baseY=u.baseY})
-        if team and team.drawn then continue end
         drawn+=1
         local x,y=u.x*w,u.y*h
         local red,green,blue=1,0.26,0.2
@@ -1318,32 +1304,7 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
         elseif u.side==3 then red,green,blue=0.36,0.86,0.33
         elseif u.side==4 then red,green,blue=0.72,0.46,1 end
         local health=math.clamp(u.hp/math.max(1,u.maxHp),0,1)
-        if team then
-            team.drawn=true
-            local cx,cy=team.x/team.visible,team.y/team.visible
-            table.insert(screen,{u=cx,v=cy,unit=u,squad=true})
-            local k=h/1080
-            local size=if detail then 46 else 36
-            x,y=cx*w,cy*h
-            local key=(if team.selected then "pickedsquad" else "squad")..u.side
-            if not ui.badge or not ui.badge(key,x,y,size*k) then
-                ui.draw_rect(x-19*k,y-14*k,38*k,28*k,red,green,blue,1)
-                if team.selected then ui.draw_rect_outline(x-20*k,y-15*k,40*k,30*k,1,0.8,0.2,1,0,2*k) end
-            end
-            if budget>=2 then
-                local caption=string.format("%02d",team.n)
-                if not ui.draw_text_px or ui.draw_text_px(x,y-size*k*0.23,caption,size*k*0.37,1,1,1,1,2,1)==false then
-                    ui.draw_text(x-8*k,y-9*k,caption,1,1,1,1)
-                end
-            end
-            budget-=2
-            if detail and budget>=2 then
-                local hp=math.clamp(team.hp/math.max(1,team.max),0,1)
-                ui.draw_rect(x-21*k,y+22*k,42*k,6*k,0.02,0.03,0.05,0.94)
-                ui.draw_rect(x-20*k,y+23*k,40*k*hp,4*k,red,green,blue,1)
-                budget-=2
-            end
-        elseif diagnostics and (not ui.budget or population<=15) then
+        if not ui.budget or population<=15 then
             ui.draw_rect(x-5,y-5,10,10,red,green,blue,1,5)
             ui.draw_rect(x-15,y-18,30,6,0.04,0.04,0.04,1)
             ui.draw_rect(x-14,y-17,28*health,4,red,green,blue,1)
@@ -1364,24 +1325,9 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean)
             end
         end
     end
-    if not diagnostics and budget>0 then
-        local wounded={}
-        for _,u in r.units do
-            if not u.incapacitated or not u.x or u.gone then continue end
-            if u.team then
-                if teams[u.team] or wounded[u.team] then continue end
-                wounded[u.team]=true
-            end
-            if budget<=0 then break end
-            local x,y,k=u.x*w,u.y*h,h/1080
-            if not ui.badge or not ui.badge("down"..u.side,x,y,25*k) then
-                ui.draw_rect(x-8*k,y-2*k,16*k,4*k,1,0.77,0.22,1)
-                ui.draw_rect(x-2*k,y-8*k,4*k,16*k,1,0.77,0.22,1)
-            end
-            budget-=1
-        end
-    end
-    return screen,blue,red,selected,totals
+    local cars={}
+    for _,v in r.vehicles do if v.ready and v.box then table.insert(cars,v.box) end end
+    return screen,blue,red,selected,totals,cars
 end
 
 return Battle

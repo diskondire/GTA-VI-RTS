@@ -90,28 +90,26 @@ do
     local r=modules.rts_roster.new()
     r.automatic,r.sides=true,4
     r.units[1]={ready=true,pos={},side=1,role=1,gun=4,advance=true,selected=true}
-    for _,screen in {{1280,720},{1024,768},{3440,1440}} do
+    local C=modules.rts_carbon
+    for _,screen in {{1280,720},{1024,768},{1920,1080},{3440,1440}} do
         local w,h=screen[1],screen[2]
-        local k=math.min(h/1080,w/1520)
+        local k=math.min(h/720,w/1100)
         local s={u=0.5,v=0.5}
         Hud.init(s)
         s.catalog.side=4
         s.kits[4]={gun=4,armor=100,role=1}
-        local icons,labels={},{[0]={},[1]={},[2]={}}
-        local ui={draw_rect=function() end,budget=function() return 80 end}
-        function ui.badge(key,x,y,size)
-            -- Vehicles and More use separate copies of the same chevron.
-            icons[key]=icons[key] or {}
-            table.insert(icons[key],{x=x,y=y,edge=x+size/2})
+        local tiles,labels={},{[0]={},[1]={},[2]={}}
+        local ui={draw_rect=function() end,budget=function() return 80 end,badge=function() return true end}
+        function ui.tile(key,x,y,width,height)
+            assert(symbols[key],key)
+            tiles[key]={x=x,y=y,w=width,h=height}
             return true
         end
-        function ui.draw_text_px(x,y,label,size,_,_,_,_,_,align)
-            local word=symbols[label]
-            if not word then return end
-            local width=word[3]*size/29
+        function ui.draw_text_px(x,y,label,size,_,_,_,_,weight,align)
+            local width=C.measure(label,size,weight==1)
             local left=x-align*width/2
-            local key=if label=="Duke 556" and x<w/2 then "inspector" else label
-            labels[align][key]={left=left,right=left+width,y=(y+size/2)/h}
+            assert(left>0 and left+width<=w and y>=0 and y+size<h,label)
+            labels[align][label]={left=left,right=left+width,y=(y+size/2)/h}
         end
         Hud.draw(ui,s,r,{},w,h,1,0,1)
         local function hit(label,id)
@@ -119,30 +117,29 @@ do
                 assert(Hud.hit(s,x/w,label.y)==id,"label crosses a hit boundary for "..tostring(id))
             end
         end
-        for _,check in {{"MOVE","move",32},{"ATTACK MOVE","target","advance"},{"HOLD","hold","hold"},
-            {"GARRISON","building",19},{"FOLLOW","follow",31},{"VEHICLES","collapse","cars"},{"MORE","collapse","more"}} do
-            local label=labels[1][check[1]]
-            local found=false
-            for _,icon in icons[check[2]] do
-                if Hud.hit(s,icon.x/w,icon.y/h)==check[3] then
-                    assert(label.left>=icon.edge+3*k,"icon overlap for "..check[1])
-                    found=true
-                end
+        local origin=tiles.cmd_advance_idle
+        for i,check in {{"advance_idle","advance"},{"stop_idle","stop"},{"hold_idle","hold"},{"patrol_idle","patrol"},
+            {"garrison_idle",19},{"seek_off",0},{"follow_idle",31},{"formation_off",0},{"cars_idle","cars"},
+            {"fire_off",0},{"group_idle","assignGroup"},{"split_off",0}} do
+            local rect=assert(tiles["cmd_"..check[1]],check[1])
+            assert(math.abs(rect.w/k-53)<0.001 and math.abs(rect.h/k-36)<0.001)
+            assert(math.abs((rect.x-origin.x)/k-(i-1)%4*55)<0.001)
+            assert(math.abs((rect.y-origin.y)/k-math.floor((i-1)/4)*38)<0.001)
+            for _,f in {0.01,0.5,0.99} do
+                assert(Hud.hit(s,(rect.x+rect.w*f)/w,(rect.y+rect.h*f)/h)==check[2])
             end
-            assert(found,"missing icon for "..check[1])
-            hit(label,check[3])
         end
+        assert(math.abs((s.drawnDrawer[3]-s.drawnDrawer[1])*w/k-310)<0.001)
+        assert(math.abs(s.drawnDrawer[1]*w/k-12)<0.001 and math.abs((1-s.drawnDrawer[4])*h/k-12)<0.001)
         local left=labels[0]
-        assert(left.inspector.right<labels[2]["ATTACK MOVE"].left)
         assert(left["Duke 556"].right<left["100%"].left)
-        assert(left["PLACE ON:"].right<left.VIOLET.left)
         hit(left.VIOLET,"destination")
-        hit(left["M   GTA MAP"],0)
-        s.displayU,s.displayV=887*k/w,30*k/h
+        hit(left.MENU,"menu") hit(left.MAP,"map") hit(left.TEAMS,"teams")
+        s.displayU,s.displayV=242*k/w,30*k/h
         assert(Hud.wheel(s,1))
         s.gps=true
         Hud.draw(ui,s,r,{},w,h,1,0,1)
-        hit(labels[1]["TELEPORT TO WAYPOINT"],21)
+        hit(labels[1].WAYPOINT,21)
         modules.rts_catalogue.browse(s.catalog,2)
         Hud.draw(ui,s,r,{},w,h,1,0,1)
         hit(labels[1].PRESETS,"presets") hit(labels[1].BUILD,"build")
@@ -158,5 +155,5 @@ do
         hit(labels[1].SAVE,"saveSquad")
         assert(Hud.hit(s,0.05,0.05)=="closeEdit" and not s.drawnDrawer)
     end
-    print("PASS compact dock and catalogue text bounds, GTA map hint consumes input, GPS remains clickable")
+    print("PASS Carbon anchors, 4x3 order cells, disabled regions, catalogue text bounds, GPS and editor hit targets")
 end

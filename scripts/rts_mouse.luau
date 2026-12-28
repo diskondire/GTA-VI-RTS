@@ -16,14 +16,29 @@ local Catalogue=require("rts_catalogue")
 local Editor=require("rts_editor")
 local Hud = require("rts_hud")
 local field = Roster.new()
--- The overlay only accepts whole image paths, while game sprites use UVs.
--- Generate both from the same 60px cells. Leave the shared VISE API alone.
-local overlay = setmetatable({}, {__index=vise.ui})
+-- The VISE overlay takes whole paths. Only the game renderer accepts
+-- atlas UVs. Both paths use the same Inter glyphs, art and coordinates.
+local Carbon=require("rts_carbon")
+local overlay=setmetatable({}, {__index=vise.ui})
+local untinted={255,255,255,1}
+local function color(r,g,b,a) return {r*255,g*255,b*255,a} end
 if vise.ui.draw_image then
-    function overlay.badge(key,x,y,size,tint)
-        local c=tint or {255,255,255,1}
-        return vise.ui.draw_image("lib/rts_icons/"..key..".png",x-size/2,y-size/2,size,size,
+    local function image(key,x,y,w,h,tint)
+        local c=tint or untinted
+        return vise.ui.draw_image("lib/rts_icons/"..key..".png",x,y,w,h,
             c[1]/255,c[2]/255,c[3]/255,c[4])==true
+    end
+    overlay.tile=image
+    function overlay.badge(key,x,y,size,tint)
+        return image(key,x-size/2,y-size/2,size,size,tint)
+    end
+    function overlay.draw_text_px(x,y,label,size,r,g,b,a,weight,align)
+        return Carbon.inter(image,false,x,y,label,size,color(r,g,b,a),weight,align)
+    end
+    function overlay.draw_text(x,y,label,r,g,b,a)
+        if not overlay.draw_text_px(x,y,label,17,r,g,b,a,1,0) then
+            vise.ui.draw_text(x,y,label,r,g,b,a)
+        end
     end
 end
 local ui = overlay
@@ -32,7 +47,7 @@ local ui = overlay
 local hasKit,kit=pcall(require,"ui_kit_draw")
 local sprites={}
 local symbols=require("rts_symbols")
-local atlas,chart
+local atlas,chart,panels
 function sprites.chart(x,y,w,h,uv)
     if not chart then return false end
     kit.image(chart,x,y,w,h,{255,255,255,1},uv)
@@ -40,9 +55,10 @@ function sprites.chart(x,y,w,h,uv)
 end
 local function symbol(key,x,y,width,height,tint)
     local e=symbols[key]
-    if not e or not atlas then return false end
+    local texture=if key:sub(1,2)=="p_" then panels else atlas
+    if not e or not texture then return false end
     if not e.uv then e.uv={e[1]/2048,e[2]/2048,(e[1]+e[3])/2048,(e[2]+e[4])/2048} end
-    kit.image(atlas,x,y,width,height,tint,e.uv)
+    kit.image(texture,x,y,width,height,tint or untinted,e.uv)
     return true
 end
 function sprites.badge(key,x,y,size,tint)
@@ -51,7 +67,8 @@ end
 function sprites.budget()
     return if atlas then sprites.markerLimit or 118 else 42
 end
-local function color(r,g,b,a) return {r*255,g*255,b*255,a} end
+sprites.tile=symbol
+sprites.plate=symbol
 function sprites.viewport_size() return kit.width(),kit.height() end
 function sprites.draw_rect(x,y,w,h,r,g,b,a)
     kit.rect(x,y,w,h,color(r,g,b,a))
@@ -62,19 +79,14 @@ end
 function sprites.draw_line(x,y,x2,y2,r,g,b,a,weight)
     kit.line(x,y,x2,y2,weight,color(r,g,b,a))
 end
-function sprites.draw_text(x,y,label,r,g,b,a)
-    kit.text(label,x,y,{size=17,color=color(r,g,b,a),max_width=398})
-end
 function sprites.draw_text_px(x,y,label,size,r,g,b,a,weight,align)
-    local word=symbols[label]
-    if word and atlas then
-        local width=word[3]*size/29
-        return symbol(label,x-(align or 0)*width/2,y+4*size/29,width,word[4]*size/29,color(r,g,b,a))
+    if not atlas then return false end
+    return Carbon.inter(symbol,true,x,y,label,size,color(r,g,b,a),weight,align)
+end
+function sprites.draw_text(x,y,label,r,g,b,a)
+    if not sprites.draw_text_px(x,y,label,17,r,g,b,a,1,0) then
+        kit.text(label,x,y,{size=17,color=color(r,g,b,a),max_width=398})
     end
-    kit.text(label,x,y,{size=size,color=color(r,g,b,a),
-        face=if weight==2 then "bold" else "plain",
-        align=if align==1 then "center" elseif align==2 then "right" else "left"})
-    return true
 end
 local function spriteScreen()
     local w,h=buffer.create(8),buffer.create(8)
@@ -89,7 +101,8 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts03_catalogue5")
+        atlas=kit.picture("lib/rts_symbols.png","rts05_carbon1")
+        panels=kit.picture("lib/rts_panels.png","rts05_panels1")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
     kit.begin_frame(0)
@@ -111,7 +124,7 @@ local savedSquads=Catalogue.open(vise.storage)
 -- physically released. F2 and End are deliberately outside this gate.
 local function down(key)
     local s=session
-    if s and key>=8 and key~=0x71 and key~=0x23 and ((s.popup and key~=27) or s.typing or (s.edit and key~=27) or (s.keys and s.keys[key])) then return false end
+    if s and key>=8 and key~=0x71 and key~=0x23 and (((s.menu or s.help) and key~=27 and key~=0x48 and key~=0x10) or (s.popup and key~=27) or s.typing or (s.edit and key~=27) or (s.keys and s.keys[key])) then return false end
     return physical(key)
 end
 local pending = nil
@@ -638,6 +651,8 @@ local function clicks(s)
     if s.typing and button==nil then button="blur" end
     if left and not s.left then
         s.button=button
+        if s.lastBadge and button~=s.lastBadge.refs then s.lastBadge=nil end
+        s.badgeCtrl=type(button)=="table" and down(0x11)
         if not button then
             s.dragU,s.dragV=s.displayU or s.u,s.displayV or s.v
             s.dragSide,s.dragAdd=s.spawn,down(0x10)
@@ -661,6 +676,9 @@ local function clicks(s)
     end
     if right and not s.right and s.popup then
         s.action="dismiss"
+        s.click,s.pickLeft,s.button,s.dragU=nil,nil,nil,nil
+    elseif right and not s.right and (s.menu or s.help) then
+        s.action="closeMenu"
         s.click,s.pickLeft,s.button,s.dragU=nil,nil,nil,nil
     elseif right and not s.right and (s.spawn or s.pointOrder or s.edit or s.typing) then
         s.action=if s.edit then "closeEdit" elseif s.spawn or s.pointOrder then 3 else "blur"
@@ -748,6 +766,7 @@ local function placeNext(s)
         if not made then return end
         s.layout=nil
         local tag=if #made>=2 then Battle.group(field,false,made) else made[1]
+        if tag and tag.isTeam then tag.name=plan.name end
         if not plan.repeatPlace then
             Battle.roster(field,tag)
             s.spawn,s.placeIndex,s.menu,s.fromDrawer=nil,nil,nil,nil
@@ -864,7 +883,7 @@ local function keyboard(s)
         blockMenu(escapeControls)
         s.escHeld=physical(27)
     end
-    if s.debug or s.typing or s.edit or s.popup or (s.keys and s.keys[0x4D]) then
+    if s.debug or s.typing or s.edit or s.popup or s.menu or s.help or (s.keys and s.keys[0x4D]) then
         blockMenu(mapControls)
     end
     if s.typing or s.keys then
@@ -887,12 +906,12 @@ local function keyboard(s)
         elseif next(keys)==nil then s.keys=nil end
     end
     if pressed(27) and capture then
-        s.action=if s.popup then "dismiss" elseif s.map then "closeMap" elseif s.edit then "closeEdit" elseif s.spawn or s.pointOrder then 3
-            elseif s.menu or s.help then "closeMenu" else "deselect"
+        s.action=if s.popup then "dismiss" elseif s.map then "closeMap" elseif s.edit then "closeEdit"
+            elseif s.menu or s.help then "closeMenu" elseif s.spawn or s.pointOrder then 3 else "deselect"
     end
     if not physical(4) then s.blockMiddle=nil
     elseif s.blockMiddle==nil then
-        s.blockMiddle=s.typing or s.map~=nil or s.edit~=nil or (not s.debug and Hud.hit(s,s.displayU,s.displayV)~=nil)
+        s.blockMiddle=s.typing or s.map~=nil or s.edit~=nil or s.menu~=nil or s.help or (not s.debug and Hud.hit(s,s.displayU,s.displayV)~=nil)
     end
 end
 
@@ -988,28 +1007,108 @@ local function fieldKeys(s)
     end
 end
 
+local function shortcut(s,a)
+    local q=Hud.selection(field)
+    local side=q.side or s.commandSide
+    if field.cleaning or s.layout or not field.automatic then return end
+    if a=="assignGroup" or a=="splitGroup" then
+        if not q.side or #q.troops==0 then return end
+        local _,message
+        if a=="splitGroup" then _,message=Groups.split(field,side)
+        else
+            local slot=Groups.free(field,side)
+            if not slot then Roster.note(field,"No free control groups") return end
+            _,message=Groups.assign(field,side,slot)
+        end
+        Roster.note(field,message)
+        return
+    end
+    local bank=field.controlGroups and field.controlGroups[side]
+    if not bank then return end
+    for i,refs in bank do
+        if refs~=a then continue end
+        local save=s.badgeCtrl
+        local ok,message=(if save then Groups.assign else Groups.recall)(field,side,i)
+        local previous=s.lastBadge
+        s.lastBadge=nil
+        if ok and not save then
+            modeChange(s)
+            s.commandSide=side
+            s.rosterBank=if side>2 then 3 else 1
+            if previous and previous.refs==refs and s.age-previous.time<0.5 then
+                s.tracking,s.focus=nil,true
+            else s.lastBadge={refs=refs,time=s.age} end
+        end
+        Roster.note(field,message)
+        return
+    end
+end
+
+local function configureBattle(s,a)
+    local c=s.catalog
+    if s.layout or c.tab~=3 then return end
+    if a=="configure" then
+        local _,item=Catalogue.modules(c)
+        if not item then return end
+        modeChange(s)
+        s.menu=if item.module==1 then "quick" else "custom"
+        s.battleSides=if s.menu=="custom" then field.sides else 2
+        if item.size then c.index=item.size end
+    elseif s.menu=="custom" and a~="deploy" then
+        s.battleSides=tonumber(a:sub(-1))
+    elseif a=="deploy" and (s.menu=="custom" or s.menu=="quick") then
+        local custom=s.menu=="custom"
+        local sides=if custom then s.battleSides else 2
+        local template=Catalogue.template(c,c.index)
+        if not template or not template[5] or (sides>2 and template[4]>10) then return end
+        if field.cleaning or field.fighting or #field.units+#field.vehicles>0 or Roster.busy(field) then
+            Roster.note(field,"Clear field first")
+            return
+        end
+        modeChange(s)
+        Scout.resume(s)
+        if custom and field.sides~=sides then
+            field.sides,field.result,field.policyChanged=sides,nil,true
+            c.side,s.commandSide=math.min(c.side,sides),math.min(s.commandSide,sides)
+            s.rosterBank=1
+        end
+        s.menu=nil
+        stage(s,template[4],sides,if custom then c else nil)
+        return
+    end
+    if s.battleSides and s.battleSides>2 and c.index>7 then c.index=5 end
+end
+
 local function uiAction(s,a)
     local c=s.catalog
     s.popup=nil
     if a~="search" then s.typing=nil end
     if a=="units" then
         s.drawer=not s.drawer
+        s.menu,s.help=nil,false
     elseif a=="dismiss" then releasePress(s)
-    elseif a=="army1" or a=="army2" then
+    elseif a=="assignGroup" or a=="splitGroup" or (type(a)=="table" and a[1] and a[1].unit) then
+        shortcut(s,a)
+    elseif a=="module1" or a=="module2" then
         if s.layout or c.tab~=3 then return end
-        modeChange(s)
+        for _,row in Catalogue.modules(c) do
+            if row.action==a then c.module=row.module break end
+        end
+    elseif a=="configure" or a=="deploy" or (type(a)=="string" and a:match("^battleSides[234]$")) then
+        configureBattle(s,a)
+    elseif type(a)=="string" and a:match("^army[1234]$") then
+        if s.layout or s.menu~="custom" or tonumber(a:sub(5))>s.battleSides then return end
         s.popup=a
-    elseif type(a)=="string" and a:match("^lineup[12]_%d+$") then
-        if s.layout or c.tab~=3 then return end
-        local side,index=a:match("^lineup([12])_(%d+)$")
+    elseif type(a)=="string" and a:match("^lineup[1234]_%d+$") then
+        local side,index=a:match("^lineup([1234])_(%d+)$")
+        if s.layout or s.menu~="custom" or tonumber(side)>s.battleSides then return end
         for _,choice in Catalogue.lineups(c,tonumber(side)) do
             if a==choice[1] then
-                modeChange(s)
                 c.matchup[tonumber(side)]=tonumber(index)
                 break
             end
         end
-    elseif a=="cars" or a=="more" or a=="collection" then
+    elseif a=="cars" then
         if s.layout then return end
         modeChange(s)
         s.popup=a
@@ -1027,7 +1126,7 @@ local function uiAction(s,a)
         if c.tab==2 and not field.cleaning and not Factions.locked(field) then editSelection(s,"builder") end
     elseif a=="clearSearch" then c.query,c.offset,c.scroll="",0,0
     elseif a=="blur" then releasePress(s)
-    elseif a=="up" or a=="down" then c.offset+=if a=="up" then -1 else 1
+    elseif a=="up" or a=="down" then c.offset+=if a=="up" then -2 else 2
     elseif a=="cycle" or type(a)=="string" and a:match("^side[1234]$") then
         local current=Hud.selection(field).side or s.commandSide
         switchTeam(s,if a=="cycle" then current%field.sides+1 else tonumber(a:sub(5)))
@@ -1045,6 +1144,15 @@ local function uiAction(s,a)
         Catalogue.browse(c,tab,collection,vehicles)
     elseif type(a)=="string" and (a:match("^role%d+$") or a:match("^pick%d+$")) then
         if s.layout then return end
+        if c.tab==3 then
+            if s.menu~="quick" and s.menu~="custom" then return end
+            -- The module search selected a workflow. It must not hide sizes
+            -- inside the resulting dialog (for example after typing QUICK).
+            local index=tonumber(a:match("^pick(%d+)$"))
+            local item=index and Catalogue.template(c,index)
+            if item and item[5] and (s.battleSides==2 or item[4]<=10) then c.index=index end
+            return
+        end
         for _,item in Catalogue.rows(c,s.kits[c.side]) do
             if item.action==a then
                 modeChange(s)
@@ -1052,24 +1160,12 @@ local function uiAction(s,a)
                 break
             end
         end
-    elseif a=="placeChoice" or a=="deploy" then
-        if s.layout or field.cleaning or Factions.locked(field) then return end
+    elseif a=="placeChoice" then
+        if s.layout or field.cleaning or Factions.locked(field) or c.tab==3 then return end
         local _,item=Catalogue.rows(c,s.kits[c.side])
         if not item then return end
-        local template=Catalogue.template(c,item.index)
-        if a=="deploy" and template[5] then
-            if #field.units+#field.vehicles==0 and not Roster.busy(field) then
-                modeChange(s)
-                Scout.resume(s)
-                s.menu=nil
-                stage(s,template[4],2,c)
-                return
-            end
-            Roster.note(field,"Clear field first")
-        elseif a=="placeChoice" and not template[5] then
-            if c.index<=3 then s.kits[c.side].role=c.role end
-            place(s,c.index,c.side,true)
-        end
+        if c.index<=3 then s.kits[c.side].role=c.role end
+        place(s,c.index,c.side,true)
     elseif a=="hold" or a=="stop" then
         if not s.layout and not field.cleaning then
             modeChange(s)
@@ -1087,16 +1183,22 @@ local function uiAction(s,a)
         local side=tonumber(a:sub(5))
         s.pages[side]=s.pages[side]%math.max(1,math.ceil(#Hud.list(field,side)/Hud.pageSize))+1
     elseif a=="teamNext" then s.teamPage=(s.teamPage or 1)%math.max(1,s.teamPages or 1)+1
-    elseif a=="menu" then s.minimal=not s.minimal s.menu,s.help=nil,false
-    elseif a=="sites" or a=="battles" or a=="roster" then
+    elseif a=="menu" or a=="teams" or a=="developer" then
         s.menu=if s.menu==a then nil else a
         s.help=false
+    elseif a=="roster" then s.menu="teams"
+    elseif a=="diagnostics" then
+        modeChange(s)
+        s.menu,s.hide,s.debug,s.regions=nil,false,true,nil
     elseif a=="home" then s.home,s.menu=true,nil
     elseif a=="closeMenu" then s.help,s.menu=false,nil
     elseif a=="exit" then stop("menu") return "exited"
     elseif a=="cancelStage" then s.layout=nil modeChange(s)
     elseif a=="edit" then editSelection(s)
-    elseif a=="deselect" then modeChange(s) Battle.roster(field,nil)
+    elseif a=="deselect" then
+        s.commandSide=Hud.selection(field).side or s.commandSide
+        if not s.spawn and not s.layout then modeChange(s) end
+        Battle.roster(field,nil)
     elseif a==3 then modeChange(s)
     elseif a=="crew" then
         local q=Hud.selection(field)
@@ -1168,12 +1270,25 @@ local function travel(s,action,dt)
         return
     end
     if action=="selectGPS" then s.map.mark=nil return end
+    if action=="mapSave" then
+        s.map.notice,s.map.untilTime=Scout.pin(s),s.age+2
+        Roster.note(field,s.map.notice)
+        return
+    end
+    if action=="mapScout" and not (field.cleaning or Roster.busy(field)) then
+        if s.scout then Roster.note(field,if Scout.anchor(s) then "Field set" else "Find loaded dry ground")
+        else
+            local reason=Scout.start(s,false)
+            if reason then s.map.notice,s.map.untilTime=reason,s.age+2 return end
+        end
+        action="closeMap"
+    end
     local waypoint=action=="mapWaypoint"
     local site=if waypoint then s.map.mark else Map.site(s,action)
     if site or waypoint then
         if field.cleaning or Roster.busy(field) then return end
         local reason=Scout.start(s,waypoint and not site,site)
-        if reason then Roster.note(field,reason) Map.navigation(s,true) return end
+        if reason then s.map.notice,s.map.untilTime=reason,s.age+2 Roster.note(field,reason) Map.navigation(s,true) return end
     elseif action~="closeMap" then return end
     s.map,s.drawnMap,s.redrawUnits=nil,nil,true
     modeChange(s)
@@ -1194,16 +1309,18 @@ local function commands(s,dt)
         s.click,s.pickLeft=event,nil
         event.explicit="MOVE"
     end
+    local preserve=action=="units" or (action=="deselect" and s.spawn)
+        or action=="assignGroup" or action=="splitGroup" or action=="menu" or action=="closeMenu"
     if not s.layout and (s.awaitGround or (probe and (probe.side or (probe.squad and #probe.squad>0))))
-        and ((event and not extending) or (action~=nil and action~="units") or down(0x24)) then
+        and ((event and not extending) or (action~=nil and not preserve) or down(0x24)) then
         s.awaitGround=nil
         Terrain.clear(terrain)
     end
     if field.search and field.search.order and (s.pickLeft or s.click
-        or (action~=nil and action~=19)) then Entry.clear(field) end
+        or (action~=nil and action~=19 and not preserve)) then Entry.clear(field) end
     if action~=nil then
         releasePress(s)
-        if s.popup or s.typing then latchHeld(s) end
+        if s.popup or s.typing or s.menu or s.help then latchHeld(s) end
     end
     if s.edit then
         local updated=s.edit.kind=="kit" and action=="apply"
@@ -1233,10 +1350,10 @@ local function commands(s,dt)
     local van,unload=s.digit==0,pressed(0x55) or action==24
     local group=pressed(0x47)
     local enter=(group and down(0x11)) or action==19
-    if (group and not enter) or action=="group" or action=="split" then
+    if group and not enter then
         if not s.layout then
             modeChange(s)
-            Battle.group(field,action=="split" or (group and down(0x10)))
+            Battle.group(field,down(0x10))
             s.teamPage=nil
         end
         return
@@ -1248,6 +1365,7 @@ local function commands(s,dt)
     if van then place(s,4,s.catalog.side) end
     if action==9 then modeChange(s) s.hide=not s.hide s.menu=nil end
     if action==16 then s.help=not s.help s.menu=nil end
+    if action==15 or action==31 then s.menu=nil end
     if action==15 then s.focus=true end
     if action==31 then modeChange(s) s.toggleTrack=true end
     if action==13 or action==14 then
@@ -1274,6 +1392,7 @@ local function commands(s,dt)
         end
         if s.spawn or s.pointOrder then modeChange(s) end
         Battle.roster(field,choice)
+        s.menu=nil
         log("Roster selected "..#Battle.squad(field))
     end
     if reset or field.cleaning then
@@ -1568,11 +1687,7 @@ local function tick(dt)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
     if s.action=="map" or not (s.tracking and s.hide and not s.debug) then commands(s,dt) end
     if not session then return end
-    if s.popup=="cars" or s.popup=="more" then
-        local q=Hud.selection(field)
-        local drive=s.popup=="more" and q.vans==1 and q.van.seats[-1] and not q.van.unload
-        if not q.side or (q.foot==0 and not drive) then latchHeld(s) s.popup=nil end
-    end
+    if s.popup=="cars" and not Hud.selection(field).side then latchHeld(s) s.popup=nil end
     if s.carSearch then nearbyOrder(s) end
     if s.crewVan then
         if not s.crewVan.ready or s.crewVan.gone or not table.find(field.vehicles,s.crewVan) then modeChange(s) end
@@ -1634,7 +1749,7 @@ local function tick(dt)
             Terrain.clear(terrain)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
-                s.layout={group=true,clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
+                s.layout={group=true,name=item[2],clicked=s.groupClick,side=s.side,recipe=point.recipe,members=item.composition and item.composition.members,
                     formation=item.composition and item.composition.formation,
                     n=item[4],base=#field.units,x=point.x,y=point.y,
                     z=point.z+0.8,yaw=s.yaw,index=1,tries=0,settle=s.age,repeatPlace=point.add}
@@ -1653,12 +1768,16 @@ local function tick(dt)
         s.layout=nil
         modeChange(s)
     end
+    if field.controlGroups and (not s.pruneAt or s.age>=s.pruneAt) then
+        Groups.prune(field)
+        s.pruneAt=s.age+0.25
+    end
     Motor.tick(field,s,Roster.note)
     Entry.survey(field,s)
     Entry.tick(field,s,Roster.note)
     local moved=pan(s, dt)
     local template=s.spawn and s.placeIndex and Catalogue.template(s.catalog,s.placeIndex)
-    local preview=template and not (s.debug or s.map or s.edit or s.hide or s.typing or s.layout or s.dragU or Hud.hit(s,s.u,s.v))
+    local preview=template and not (s.debug or s.map or s.edit or s.menu or s.help or s.hide or s.typing or s.layout or s.dragU or Hud.hit(s,s.u,s.v))
     Preview.tick(s,terrain,dt,if preview then template[4] else 0,s.placeIndex==4,
         template and template.composition and template.composition.formation)
     local clean=s.map or (s.tracking and s.hide and not s.debug)
@@ -1708,9 +1827,9 @@ local function drawDestination(t,w,h)
         ui.draw_line(x,y+r,x-r,y,red,green,blue,1,weight)
         ui.draw_line(x-r,y,x,y-r,red,green,blue,1,weight)
     end
-    diamond(0.01,0.08,0.06,5)
-    diamond(0.48,1,0.43,2)
-    ui.draw_rect(x-2,y-2,4,4,0.48,1,0.43,1)
+    diamond(0.047,0.051,0.055,5)
+    diamond(0.45,0.79,0.55,2)
+    ui.draw_rect(x-2,y-2,4,4,0.45,0.79,0.55,1)
 end
 
 -- Overlay callbacks draw only. The game-sprite path calls this on script ticks.
@@ -1724,15 +1843,16 @@ local function draw(s)
     local row=function() end
     if s.debug then
     local a, b = math.floor(w*0.026), math.floor(h*0.065)
-    ui.draw_rect(a, b, 422, if ui==sprites then 121 else 211, 0.023, 0.047, 0.058, 0.91, 5)
-    ui.draw_rect(a, b+7, 3, 22, 0.4, 1, 0.77, 1)
+    ui.draw_rect(a, b, 422, if ui==sprites then 121 else 211, 0.106, 0.114, 0.125, 0.97, 5)
+    ui.draw_rect(a, b+7, 3, 22, 0.82, 0.85, 0.87, 1)
     row=function(i, label, highlight)
         -- Each sprite glyph consumes part of the shared game draw budget.
         if ui==sprites then
             if i>=2 and i<=6 then return end
             if i>=7 then i-=5 end
         end
-        ui.draw_text(a+14, b+9+i*18, label, if highlight then 0.48 else 0.88, 1, 0.88, 1)
+        local tint=if highlight then Carbon.white else Carbon.dim
+        ui.draw_text(a+14,b+9+i*18,label,tint[1],tint[2],tint[3],1)
     end
     row(0, string.format("RTS / INFANTRY 03    %dm    F2 / END  Exit", math.floor(s.height)), true)
     row(1, string.format("M  %-7s   Last %-7s  %.3gx  Y %s", sources[mode], s.source, gain,
@@ -1751,49 +1871,35 @@ local function draw(s)
     if not clean and (s.debug or not terrain.point or not terrain.point.side) then drawDestination(terrain,w,h) end
     local blues,reds,selected,totals
     if ui==sprites then
-        -- Reserve the panel cost before spending extra sprites on damaged
-        -- units. A full 40v40 always retains at least one badge per fighter.
-        local panelOpen=s.drawer and (s.menu~=nil or s.help or s.edit~=nil or field.sides>2
-            or s.popup~=nil or s.catalog.library)
-        sprites.markerLimit=if s.debug or s.hide or not s.drawer then 118
-            elseif panelOpen or #field.vehicles>2 then 80 else 94
+        sprites.markerLimit=if s.debug or s.hide or not s.drawer then 118 elseif #field.units>50 then 88 else 98
     end
-    s.screen,blues,reds,selected,totals=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean)
-    s.vehicleScreen={}
-    if not clean then
-        for _,v in field.vehicles do
-            if v.ready and v.box then table.insert(s.vehicleScreen,v.box) end
-        end
-    end
+    s.screen,blues,reds,selected,totals,s.vehicleScreen=Battle.draw(field,s.spawn,row,w,h,ui,s.debug,clean,s.height)
+    s.vehicleScreen=s.vehicleScreen or {}
     if not s.debug then Hud.draw(ui,s,field,terrain,w,h,blues,reds,selected,totals) end
     if clean and not s.map then s.hudGap=0 return end
     if s.dragU then
         local x0, y0 = s.dragU*w, s.dragV*h
         local l, t, width, height = math.min(x0,x), math.min(y0,y), math.abs(x0-x), math.abs(y0-y)
-        ui.draw_rect(l,t,width,height, 0.25,1,0.7,0.12)
-        ui.draw_rect_outline(l,t,width,height, 0.4,1,0.76,1,0,1.5)
+        ui.draw_rect(l,t,width,height, 0.82,0.85,0.87,0.12)
+        ui.draw_rect_outline(l,t,width,height, 0.82,0.85,0.87,1,0,1.5)
     end
     if s.ping > 0 then
         local r = 7 + (0.7-s.ping)*26
-        ui.draw_rect_outline(s.pingU*w-r,s.pingV*h-r,2*r,2*r, 1,0.73,0.27,s.ping/0.7,r,2)
+        ui.draw_rect_outline(s.pingU*w-r,s.pingV*h-r,2*r,2*r, 0.47,0.75,1,s.ping/0.7,r,2)
     end
     local size = math.clamp(h/90, 9, 24)
     local function cross(r,g,blue,thickness)
         ui.draw_line(x-size,y,x+size,y,r,g,blue,1,thickness)
         ui.draw_line(x,y-size,x,y+size,r,g,blue,1,thickness)
     end
-    cross(0.02,0.05,0.06,5)
+    cross(0.047,0.051,0.055,5)
     if (s.spawn or s.pointOrder) and not s.debug and not Hud.hit(s,s.u,s.v) then
-        if ui.badge then ui.badge(if s.spawn then "placecursor" else "target",x,y,size*3.4,{255,198,67,1})
-        else ui.draw_rect_outline(x-size*1.4,y-size*1.4,size*2.8,size*2.8,1,0.78,0.26,1,1,2) end
+        local c=if s.spawn then Carbon.marks[s.side] else Carbon.accent
+        if ui.badge then ui.badge(if s.spawn then "placecursor" else "target",x,y,size*3.4,{c[1]*255,c[2]*255,c[3]*255,1})
+        else ui.draw_rect_outline(x-size*1.4,y-size*1.4,size*2.8,size*2.8,c[1],c[2],c[3],1,1,2) end
     end
-    if s.right then cross(1,0.73,0.27,2)
-    elseif s.left then cross(0.4,1,0.76,2)
-    elseif s.spawn and s.side==1 then cross(0.3,0.8,1,3)
-    elseif s.spawn and s.side==2 then cross(1,0.37,0.3,3)
-    elseif s.spawn and s.side==3 then cross(0.4,1,0.5,3)
-    elseif s.spawn and s.side==4 then cross(0.75,0.5,1,3)
-    else cross(1,1,1,2) end
+    local c=if s.right then Carbon.warning elseif s.left then Carbon.health elseif s.spawn then Carbon.marks[s.side] else Carbon.white
+    cross(c[1],c[2],c[3],if s.spawn and not (s.right or s.left) then 3 else 2)
     s.hudGap = 0
 end
 

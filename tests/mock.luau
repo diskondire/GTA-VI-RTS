@@ -128,7 +128,22 @@ end
 local Terrain = require("rts_terrain")
 do
 local pictures={}
-for name,uv in modules.rts_symbols do pictures[uv[1]+uv[2]*2048]=name end
+-- Observe the complete caption as well as counting every underlying glyph.
+-- An Inter string can span several sprites on one backend and one on the other.
+local printing=false
+local inter=modules.rts_carbon.inter
+modules.rts_carbon.inter=function(cell,atlas,x,y,label,...)
+    printing=true
+    local ok=inter(cell,atlas,x,y,label,...)
+    printing=false
+    if ok then table.insert(rows,label) end
+    return ok
+end
+for name,uv in modules.rts_symbols do
+    local key=uv[1]+uv[2]*2048+(if name:sub(1,2)=="p_" then 2048^2 else 0)
+    assert(not pictures[key] and uv[1]>=0 and uv[2]>=0 and uv[1]+uv[3]<=2048 and uv[2]+uv[4]<=2048)
+    pictures[key]=name
+end
 function kit.picture(name) return name end
 function kit.image(name,_,_,_,_,_,uv)
     assert(not inHud)
@@ -138,9 +153,15 @@ function kit.image(name,_,_,_,_,_,uv)
         table.insert(rows,"survey")
         return
     end
-    local word=pictures[uv[1]*2048+uv[2]*2048*2048]
+    local word=pictures[uv[1]*2048+uv[2]*2048*2048+(if name=="lib/rts_panels.png" then 2048^2 else 0)]
     assert(word)
-    table.insert(rows,word)
+    if not printing then table.insert(rows,word) end
+end
+function vise.ui.draw_image(path,x,y,width,height)
+    local name=assert(path:match("^lib/rts_icons/([a-z0-9_]+)%.png$"),path)
+    assert(modules.rts_symbols[name] and name:sub(1,2)~="p_" and width>0 and height>0)
+    if not printing then table.insert(rows,name) end
+    return true
 end
 -- A distinct backing store survives F2, like the script's VISE store.
 local stored={unrelated="keep"}
