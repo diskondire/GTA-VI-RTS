@@ -212,7 +212,8 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
     elseif case=="rise" then a.down=true
     elseif case=="entering" then a.entering=true
     elseif case=="injured" then a.wounded=true
-    elseif case=="step" then fake.elevation=function() return 6.2 end
+    elseif case=="step" then fake.elevation=function(x) return if x==0 then 5 else 6.2 end
+    elseif case=="arrive" then fake.ground=4 -- actor origin at 5, pavement at 4
     elseif case=="ped" then fake.occupied=1
     elseif case=="car" then fake.occupied=2
     elseif case=="snap" then fake.snap=1.9
@@ -250,7 +251,7 @@ for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replac
             b.dying,b.hp,v.outSince=true,if case=="dying" then 89 else 0,r.now
         elseif case=="block" then fake.route=2
         elseif case=="sight" then b.hidden=false
-        elseif case=="arrive" then a.x,a.y=a.goal.x,a.goal.y end
+        elseif case=="arrive" then assert(a.goal.z==4) a.x,a.y=a.goal.x,a.goal.y end
         step(if case=="sight" or case=="arrive" then 6 elseif case=="block" then 16 else 37)
         fake.route=nil
         if case=="move" then assert(a.order=="move" and a.goal.x<0 and not u.target)

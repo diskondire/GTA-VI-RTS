@@ -998,36 +998,45 @@ local function readyToRespond(u,v,active,blind,p)
         -- empty reads may release a hidden focus. Never infer emptiness
         -- from nil, a read error or a different native target.
         if native~=v.handle then
-            if not blind or native~=string.rep("\0",16) then return false end
+            if not blind or native~=string.rep("\0",16) then return "target" end
             if not p.empty then return "empty" end
         end
     end
     local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",h,u.ammo)
-    if not reserve or reserve<=0 or reserve~=u.fire.reserve
-        or call("PED::IS_PED_SHOOTING","h->b",h)~=false
-        or call("PED::IS_PED_RELOADING","h->b",h)~=false
-        or call("PED::IS_PED_RAGDOLL","h->b",h)~=false then return false end
-    return call("PED::IS_PED_ON_FOOT","h->b",h)==true
-        and call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)==string.rep("\0",16)
-        and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)==false
-        and call("PED::IS_PED_INCAPACITATED","h->b",h)==false
-        and call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)==false
-        and call("PED::_IS_PED_DYING","h->b",h)==false
+    if not reserve or reserve<=0 or reserve~=u.fire.reserve then return "ammo" end
+    if call("PED::IS_PED_SHOOTING","h->b",h)~=false or call("PED::IS_PED_RELOADING","h->b",h)~=false
+        or call("PED::IS_PED_RAGDOLL","h->b",h)~=false then return "busy" end
+    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true then return "footing" end
+    if call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)~=string.rep("\0",16)
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false then return "vehicle" end
+    if call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
+        or call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)~=false
+        or call("PED::_IS_PED_DYING","h->b",h)~=false then return "injury" end
+    return true
 end
 
 -- A repeated pursuit can leave two armed pedestrians rooted behind
 -- cover. Try one short, verified change of angle per contact. Do not pull
 -- collision focus, cross a floor or let the two opponents walk together.
 local function lateralPoint(u,v,distance)
+    -- Ped coordinates are around a metre above the pavement. Measure
+    -- elevation change between two verified surfaces, not from the torso.
+    local here=I.loaded(nil,u.pos) and I.ground(u.pos,1.5)
+    if not here then return nil,"source" end
     local dx,dy=(v.pos.x-u.pos.x)/distance,(v.pos.y-u.pos.y)/distance
     local side=if u.id%2==0 then 3.6 else -3.6
+    local reason
     for _,offset in {side,-side} do
-        local p={x=u.pos.x+dx*0.6-dy*offset,y=u.pos.y+dy*0.6+dx*offset,z=u.pos.z}
+        local p={x=here.x+dx*0.6-dy*offset,y=here.y+dy*0.6+dx*offset,z=here.z}
         local floor=I.loaded(nil,p) and I.ground(p,0.85)
-        local q=floor and I.destination(nil,floor,false,true)
-        if q and math.abs(q.z-u.pos.z)<=1 and I.distance2(u.pos,q)<=4.5^2
-            and not I.near(q,1,1.3) and not I.near(q,2,1.8) then return q end
+        if not floor then reason="surface" continue end
+        local q=I.destination(nil,floor,false,true)
+        if not q then reason="nav" continue end
+        if math.abs(q.z-here.z)>1 or I.distance2(here,q)>4.5^2 then reason="offset" continue end
+        if I.near(q,1,1.3) or I.near(q,2,1.8) then reason="occupied" continue end
+        return q
     end
+    return nil,reason
 end
 
 local function changeAngle(r,u,v,f,p,distance)
@@ -1044,9 +1053,9 @@ local function changeAngle(r,u,v,f,p,distance)
     end
     r.nextApproach=r.now+0.25
     f.triedAngle=true
-    local ok,q=pcall(lateralPoint,u,v,math.sqrt(distance))
+    local ok,q,reason=pcall(lateralPoint,u,v,math.sqrt(distance))
     if not ok or not q then
-        if f.gun then trace(r,u,"sidestep unavailable") end
+        if f.gun then trace(r,u,"sidestep unavailable "..(reason or "read")) end
         return
     end
     I.walk(u,q,false)
@@ -1157,7 +1166,15 @@ local function response(r,u)
         or not f.reserve or f.reserve<=0 then f.response=nil return end
     local ok,ready=pcall(readyToRespond,u,v,active,blind,p)
     if ok and ready=="empty" then p.empty=true return end
-    if not ok or ready~=true then f.response=nil return end
+    if not ok or ready~=true then
+        if r.trace and recover and not f.blockedResponse then
+            f.blockedResponse=true
+            vise.log(string.format("[RTS AI] Response blocked #%d -> #%d t=%.2f active=%s check=%s",
+                u.id,v.id,now,tostring(active),if ok then tostring(ready) else "read"))
+        end
+        f.response=nil
+        return
+    end
     if blind or angle then
         local other=contact(r,u,range,v)
         if other then
