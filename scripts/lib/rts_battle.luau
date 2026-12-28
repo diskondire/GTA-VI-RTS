@@ -366,6 +366,7 @@ local function attack(r,u,v,sight)
     f.separation,f.progress=math.sqrt(I.distance2(u.pos,v.pos)),r.now
     if r.automatic and sight and f.separation<=10 and not (u.responder or v.responder or u.inside or u.holding) then
         f.probe=r.now+0.65
+        if u.advance and u.order and u.order.kind=="Attack Move" then f.opening=u.advance end
     end
     if not r.automatic or #r.units>10 or u.responder or v.responder then return end
     local gun=Loadout.guns[u.gun or 1]
@@ -1220,6 +1221,28 @@ local function observe(r,u)
     if u.order and u.order.area then Area.step(r,u.order.area,contact,attack) end
 end
 
+-- A late Attack Move can coast past a visible peer while both native
+-- combat tasks are still active. Wait only on the original task and leg
+-- while actually facing away. No turn, shot, pursuit or retry is issued.
+local function turning(u,v)
+    if call("PED::GET_CURRENT_TARGET_FOR_PED","h->h",u.handle)~=v.handle
+        or call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,v.handle)~=true or not I.drawn(u) then return false end
+    local x,y=call("ENTITY::GET_ENTITY_FORWARD_VECTOR","h->v3",u.handle)
+    local n=x*x+y*y
+    return n>=0.64 and n<=1.11 and x*(v.pos.x-u.pos.x)+y*(v.pos.y-u.pos.y)<0
+end
+
+local function allowTurn(r,u,v,a,f)
+    if f.opening~=a or f.issued~=f.start or r.now-f.start>=3.5 or f.last or f.spent or f.fired
+        or not r.automatic or not r.fighting or u.discipline or u.rampage or u.manual or u.inside
+        or u.move or u.holding or not Orders.valid(u) or u.order.kind~="Attack Move"
+        or deferred(r,u,v) or not table.find(r.units,v) or math.abs(u.pos.z-v.pos.z)>2.5 then return false end
+    local d=I.distance2(u.pos,v.pos)
+    if d<1 or d>10^2 then return false end
+    local ok,away=pcall(turning,u,v)
+    return ok and away
+end
+
 -- Attack move owns a formation slot even when Rockstar replaces the
 -- navigation task with combat. Check visibility only on staggered actor
 -- updates. A short grace period lets targets duck behind cover.
@@ -1235,20 +1258,32 @@ local function advance(r,u)
         -- Let rifle users cover the advance from their longer stand-off
         -- distance. Retain another 10 m for an existing engagement.
         local range=contactRange(u)
+        local opening
         if nearby(u.target,range+10) then
-            if visible(u,u.target) then a.seen=r.now end
+            local sight=call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,u.target.handle,false,false)
+            if sight==true then a.seen=r.now end
             if a.seen and r.now-a.seen<1.5 then return end
             -- Recheck even in dense fights without per-contact traces.
             -- Recent activity delays breaking contact, never authorizes
             -- shooting at a hidden unit or extending a cancelled order.
-            if u.fire and u.fire.handle==u.target.handle and I.live(u) and I.live(u.target)
-                and I.fireBusy(u,r.now) then return end
+            if u.fire and u.fire.handle==u.target.handle and I.live(u) and I.live(u.target) then
+                if I.fireBusy(u,r.now) then return end
+                if sight==false and u.fire.opening==a then opening=u.fire end
+            end
         end
         local target=contact(r,u,range)
         if target and I.live(u) then
             a.seen,u.retries,u.manual=r.now,0,nil
             attack(r,u,target,true)
             vise.log(string.format("[RTS Units] Attack move #%d engage #%d",u.id,target.id))
+            return
+        end
+        -- A visible replacement still takes priority over a lost contact.
+        if opening and allowTurn(r,u,u.target,a,opening) then
+            if r.trace and opening.gun and not opening.turnLogged then
+                opening.turnLogged=true
+                trace(r,u,"turn-wait")
+            end
             return
         end
     end

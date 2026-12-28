@@ -118,6 +118,42 @@ incident("dry")
 print("PASS six candidate incidents from timed real sampler inputs, with duplicate suppression")
 
 restart()
+-- Recreate the close contact with real snapshot reads. Transient sight
+-- loss and stale or contradictory observations must not assert a pass.
+for _,case in {"lost","no sight","short","restored","weapon","no match","shot","unknown","gap","ammo","moved","hold","patrol","first","drop"} do
+    restart()
+    O.replace(u,if case=="patrol" then "Patrol" else "Attack Move")
+    u.advance,u.target,a.target,a.order={},v,v.handle,"attack"
+    a.observed=v.handle
+    if case=="hold" then u.discipline="holdfire" end
+    b.hidden=case=="no sight"
+    if case=="first" then a.fx=-1 end
+    sample(0.22)
+    a.fx,b.hidden=-1,true
+    for i=1,(if case=="short" then 5 else 7) do
+        if case=="restored" and i==4 then b.hidden=false end
+        if case=="weapon" and i==4 then u.weapon+=1 end
+        if case=="no match" then a.observed=alt.handle end
+        if case=="shot" and i==4 then a.firing=true end
+        if case=="unknown" and i==4 then fault="PED::GET_CURRENT_TARGET_FOR_PED" end
+        if case=="ammo" and i==4 then a.ammo-=1 end
+        if case=="moved" then u.move={} end
+        if case=="drop" and i==4 then a.order=nil end
+        sample(if case=="gap" and i==4 then 0.8 elseif case=="hold" then 0.44 else 0.22)
+        fault=""
+        a.order,a.firing="attack",nil
+    end
+    if case=="lost" then
+        assert(r.trace.incidents==1 and r.trace.tracks[u].cooldown.turnaway,case)
+    else
+        assert(r.trace.incidents==0,case)
+    end
+    if case=="weapon" then u.weapon-=1 end
+    u.discipline=nil
+end
+print("PASS close assigned facing loss needs continuous native target, combat, earlier sight and no weapon activity")
+
+restart()
 local first={point={x=30,y=20,z=5},attack=true}
 local second={point={x=40,y=20,z=5},attack=true}
 assert(O.route(u,first,false))

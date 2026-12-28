@@ -172,6 +172,26 @@ local function crossed(a,b)
     local dx,dy=b.q.x-b.p.x,b.q.y-b.p.y
     return x*x+y*y>=1 and dx*dx+dy*dy>=1 and x*dx+y*dy<0
 end
+-- A close native engagement can lose both sight and facing before
+-- either side fires. This is a diagnostic candidate, not proof of a miss.
+local function turnedAway(a)
+    return a.los==false and a.face and a.face<0 and a.target==a.peer and a.native==a.peer
+        and a.combat==true and not a.moving
+end
+local function facingLoss(history,s)
+    if not s.advance or s.kind~="AttackMove" or s.mode~="W" or s.d>10 or not turnedAway(s) then return end
+    local start=s.t
+    for i=#history,1,-1 do
+        local a=history[i]
+        if not quiet(a) or a.peer~=s.peer or not a.advance or a.d>10 or a.ammo~=s.ammo
+            or start-a.t>0.55 or s.t-a.t>3.5 then return end
+        if a.los==true and a.face and a.face>=0 and s.t-start>=1
+            and (a.target==s.peer or (a.moving and a.target==0)) then return start end
+        if not turnedAway(a) then return end
+        start=a.t
+    end
+end
+
 local function detect(history,s)
     local prev=history[#history]
     if not prev or not s.watch or not prev.watch then return end
@@ -181,6 +201,8 @@ local function detect(history,s)
         return "interruption",prev.t
     end
     if not quiet(s) then return end
+    local lost=facingLoss(history,s)
+    if lost then return "turnaway",lost end
     local silent=s.los and s.combat==false
     local dry=s.los and s.combat==true and s.target==s.peer
     local facing=s.face and s.face>=0.5

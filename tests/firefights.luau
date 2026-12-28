@@ -1,4 +1,86 @@
 -- Shared field helpers in combat_field.luau.
+-- At a late visible contact both soldiers can coast past, face away
+-- and lose sight while each still reports combat with the assigned peer.
+-- Only the original opening gets time to turn. Do not simulate a shot.
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,4)
+    issue(u,30,"Attack Move") issue(u,40,"Move",true)
+    issue(v,-18,"Attack Move")
+    for _=1,math.ceil(hz*1.5) do
+        step(1,1/hz)
+        if u.target==v and v.target==u then break end
+    end
+    assert(u.target==v and v.target==u and u.advance and v.advance,"initial contacts at "..hz)
+    local first,second,attacks,moves=u.fire,v.fire,fake.attacks,fake.moves
+    a.observed,b.observed=v.handle,u.handle
+    a.fx,a.fy,b.fx,b.fy=1,0,-1,0
+    place(u,5) place(v,0)
+    a.hidden,b.hidden=true,true
+    step(math.ceil(hz*2.1),1/hz)
+    check("turn window "..hz,u.fire==first and v.fire==second and not u.move and not v.move,true)
+    check("turn task writes "..hz,fake.moves+fake.attacks,moves+attacks)
+    assert(#u.order.legs==2)
+    a.fx,b.fx=-1,1
+    a.hidden,b.hidden=false,false
+    step(math.ceil(hz*1.5),1/hz)
+    assert(u.target==v and v.target==u and fake.attacks==attacks)
+    b.hp=0
+    step(hz,1/hz)
+    assert(u.move and u.move.point.x==30 and u.advance)
+    a.x=30
+    step(hz,1/hz)
+    assert(u.move and u.move.point.x==40)
+    clear()
+end
+print("PASS a verified close Attack Move turn can recover without new tasks or losing its queue at 10, 30 and 60 Hz")
+
+for _,case in {"expiry","cancel","replace","neutral","death","fault","unknown","wrong","dropped","forward",
+    "invalid","far","high","patrol","other","redraw","cycle","reissue","new-leg","old-shot","far-start"} do
+    local u,v,a,b=field(if case=="other" then 3 else 2,if case=="other" then 2 else 1)
+    local alt=r.units[3]
+    place(u,0) place(v,if case=="far-start" then 12 else 4)
+    if alt then place(alt,14) actor(alt.handle).hidden=true end
+    issue(u,30,if case=="patrol" then "Patrol" else "Attack Move")
+    for _=1,14 do step(1) if u.target==v then break end end
+    assert(u.target==v and u.advance,case)
+    local f=u.fire
+    a.observed,a.fx,a.fy=v.handle,-1,0
+    b.hidden=true
+    if case=="expiry" or case=="cancel" or case=="replace" or case=="cycle" or case=="neutral" or case=="death" then
+        step(22)
+        assert(u.target==v and not u.move and u.fire==f,case)
+        if case=="cancel" then assert(B.stop(r)==1)
+        elseif case=="replace" then issue(u,45,"Move")
+        elseif case=="cycle" then assert(require("rts_tactics").cycle(r,{u}))
+        elseif case=="neutral" then assert(F.set(r,1,2,3)) r.policyChanged=true
+        elseif case=="death" then b.hp=0 end
+    elseif case=="fault" then a.targetFault=true
+    elseif case=="unknown" then a.observed=nil
+    elseif case=="wrong" then a.observed=u.handle
+    elseif case=="dropped" then a.order=nil
+    elseif case=="forward" then a.fx=1
+    elseif case=="invalid" then a.fx=0
+    elseif case=="far" then place(v,12)
+    elseif case=="high" then b.z=8.5
+    elseif case=="other" then actor(alt.handle).hidden=false
+    elseif case=="redraw" then a.gun=0
+    elseif case=="reissue" then f.issued=f.start+0.1
+    elseif case=="new-leg" then u.advance=table.clone(u.advance)
+    elseif case=="old-shot" then f.fired=true
+    elseif case=="far-start" then place(v,4) end
+    step(if case=="expiry" then 21 elseif case=="cancel" or case=="replace" or case=="neutral"
+        or case=="cycle" or case=="death" then 8 else 24)
+    if case=="cancel" then assert(not u.target and u.order.kind=="Stop" and not u.move)
+    elseif case=="replace" then assert(not u.target and u.move.point.x==45 and not u.advance)
+    elseif case=="other" then assert(u.target==alt and u.advance)
+    elseif case=="cycle" then assert(u.discipline=="holdfire" and not u.target)
+    elseif case=="neutral" or case=="death" then assert(not u.target)
+    else assert(not u.target and u.move and u.move.point.x==30,case) end
+    clear()
+end
+print("PASS the opening turn expires and yields to evidence changes, replacements, other contacts and safety gates")
+
 -- Three occluded contacts on each side outrank the front soldier.
 -- Only supply forward progress while the real controller requests a walk.
 for _,hz in {10,30,60} do
