@@ -2,6 +2,8 @@
 
 28 December 2026 · Single-player · 2560 × 1440 · Carbon sprites · `develop/phase-4-scenarios`
 
+See the [later close Attack Move trials](attack-move-live.md) for the timing changes and verified limits following this checkpoint.
+
 These are focused field checks. No branch was merged. The scenario editor modules remain offline. The [prior endurance run](integrated-milestone.md) applies to its own build.
 
 ## Fire discipline and search

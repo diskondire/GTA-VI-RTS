@@ -2,7 +2,7 @@
 
 28 December 2026 · `develop/experiment-03`
 
-[Focused live checks on `d0af7ad` and follow-up crossings](area-live.md) supplement the original offline report. The late-contact failure reproduced on the isolated Phase 4 branch. The incident and a successful P2B engagement are distinct results.
+[Focused live checks on `d0af7ad` and follow-up crossings](area-live.md) supplement the original offline report. The late-contact failure reproduced on the isolated Phase 4 branch. The incident and a successful P2B engagement are distinct results. See the [follow-up comparisons](attack-move-live.md) for the timing change, detector and remaining failure on that branch.
 
 **Original offline checkpoint.** The P2B runtime tree is `c99695ae6f78f1c17f6551d263651af3cc04058c`. It includes [combat recovery and private telemetry](combat-telemetry.md) from `3877027`. Later experiments leave that runtime tree unchanged. Reference `e25def5` has both buttons disabled. This original checkpoint included no live trial.
 

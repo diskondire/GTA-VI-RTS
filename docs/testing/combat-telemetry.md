@@ -36,10 +36,13 @@ These are candidates for review. The detector keeps up to 32 snapshots per soldi
 | `overrun` | The same crossing while walking on Attack Move with at least 2 m of forward progress towards the peer's earlier position. |
 | `inactive` | At least 2 s facing an unobstructed opponent within the contact band with no observed combat. |
 | `dry` | At least 4.5 s facing a visible assigned opponent in native combat with no observed shooting or ammo decrease. |
+| `turnaway` | A close Attack Move soldier had forward sight, then faced away with lost sight for at least one second. The active native target still matched during that second. Requires an eligible opponent, unchanged ammunition and no sampled shot, reload or knockdown. This can precede either recovery or a missed exchange. |
 | `interruption` | An advancing route went from combat, shooting or reload to movement against the same peer within 0.75 s. Review the visibility transition. |
 | `oscillation` | At least three alternating assignments between the same two opponents within five seconds without observed fire. |
 
 The recorder uses the field clock, which clamps long frames. Sensor failure does not grant targeting authority or initiate cleanup. A capture can be incomplete if VISE drops log lines, a reader is unavailable, or the user exits mid-incident. The earlier play session did not contain these new records and cannot be reconstructed retroactively.
+
+On the [follow-up builds](attack-move-live.md), `turn-wait` in an armed small-engagement combat trace records a timing decision. It is separate from a `turnaway` incident. One can occur without the other. Neither confirms a shot. The original combat trace reader accepts the new incident kind.
 
 ## Offline results · 28 December 2026
 

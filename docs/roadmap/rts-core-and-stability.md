@@ -24,7 +24,8 @@ Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 base
 - [x] Integrate Fire at will, Hold fire and Return fire with the local combat improvements, diplomacy, incident detection and the existing Carbon controls. Verify the controller offline.
 - [x] Exercise a bounded Seek sweep with visible targets, terrain checks, cancellation, deadlines and final Stop. See [offline results](../testing/p2b-orders.md).
 - [x] Observe firing, withholding, target readback, interrupted sweeps, resume, Stop and cleanup on `d0af7ad`. A Return fire window also expired without a shot.
-- [ ] Address the close Attack Move walk-past reproduced on `0eb2e80` and its missing alert. Verify movement and ammunition in both directions. Owner acceptance remains open. Stay Mounted remains separate.
+- [x] On the isolated Phase 4 branch, detect sustained loss of facing and sight during close Attack Move combat and bound the wait for the original target. [Matched trials](../testing/attack-move-live.md) show both close firing and a detected walk-past on `082dbd8`.
+- [ ] Resolve the remaining close walk-past. In the failed trial, sight stayed false through the turn. Both soldiers arrived before spending ammunition. Owner acceptance remains open. Stay Mounted remains separate.
 - Keep contextual controls compact and reuse the existing artwork. Verify the documented shortcuts when changing input handling.
 
 ## Phase 3 — Vehicle expansion
