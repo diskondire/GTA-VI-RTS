@@ -114,7 +114,7 @@ local function down(key)
 end
 local pending = nil
 local pitch = math.rad(-72)
-local terrain = Terrain.new(pitch)
+local terrain = Terrain.new(pitch,Scout.retryRay)
 local function projectUnit(p)
     return Terrain.unit(terrain,p)
 end
@@ -1534,7 +1534,7 @@ local function tick(dt)
     end
     if s.click or field.cleaning then s.awaitGround=nil end
     local checking=terrain.probe or s.click
-    local point=Terrain.tick(terrain, s.ped, s.click, dt)
+    local point=Terrain.tick(terrain, s.ped, s.click, dt, s)
     if checking and not terrain.probe and not terrain.queued then
         s.pickNotice=if not point and terrain.status~="RMB mark   Delete clear" then s.age+2.25 else nil
         if s.pickNotice and not s.layout then log("Pick rejected - "..terrain.status) end

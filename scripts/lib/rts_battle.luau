@@ -408,7 +408,7 @@ function Battle.point(r,origin,p)
     if p.side then R.enqueue(r,p.side,p) return end
     local batch=p.moveBatch or moveBatch(r,origin,p)
     if not batch then return end
-    local pending,cold={},nil
+    local pending={}
     local pace=batch.pace
     for _,task in batch.pending do
         local u=task.unit
@@ -421,7 +421,7 @@ function Battle.point(r,origin,p)
         local q,why,missing=destination(origin,task,batch.assigned,p.reform)
         if not q then
             if not p.reform and origin.ownsFocus and Scout.transient(why) then
-                cold=cold or missing or task.slot
+                task.cold=missing or task.slot
                 table.insert(pending,task)
             else
                 batch.reason=batch.reason or why or "No valid ground"
@@ -429,13 +429,20 @@ function Battle.point(r,origin,p)
             continue
         end
         local prior=u.move
-        if not prior or prior.entry or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
+        if not prior or prior.entry or r.now-prior.changed>=1.5 or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
             I.move(u,q,r.now,pace)
         end
         u.advance=if p.attackMove then {point=q,pace=pace,next=r.now+0.04*(task.index%5)} else nil
         table.insert(batch.assigned,q)
     end
     local n,total=#batch.assigned,batch.total
+    -- There is one global collision request. Rotate across cold slots
+    -- without changing formation order or extending the shared deadline.
+    local cold
+    if #pending>0 then
+        batch.nextCold=(batch.nextCold or 0)%#pending+1
+        cold=pending[batch.nextCold].cold
+    end
     if cold and Scout.retryMove(origin,p,cold) then
         if not p.moveBatch then
             vise.log(string.format("[RTS Orders] Waiting on %d/%d slots at %.1f %.1f %.1f",#pending,total,cold.x,cold.y,cold.z))
@@ -518,7 +525,7 @@ local function progress(r,u)
         else
             m.blocked=nil
         end
-        if m.blocked and r.now-m.blocked>=1 then why="No route"
+        if m.blocked and r.now-m.blocked>=1 and r.now-m.changed>=1 then why="No route"
         elseif r.now-m.changed>=5 then why="Stalled"
         elseif r.now-m.start>=(m.limit or 35) then why="Timed out" end
     end
@@ -808,13 +815,15 @@ local function observe(r,u)
     end
     -- Wounded peds can stop fighting long before the engine reports death.
     -- Use the game's state. Keep the handle for reset and never apply damage.
-    if u.hp<u.maxHp and r.now>=(u.checkInjury or 0) then
+    if (u.hp<u.maxHp or u.outSince) and r.now>=(u.checkInjury or 0) then
         u.checkInjury=r.now+0.5
         if r.automatic then
             -- IS_PED_INCAPACITATED also fires for brief knockdowns above
             -- 100 HP. Keep the unit on the field and targetable until the
             -- engine confirms death. Suppress retasking only while dying.
-            u.outSince=if call("PED::_IS_PED_DYING","h->b",h) then u.outSince or r.now else nil
+            local dying=call("PED::_IS_PED_DYING","h->b",h)
+            if dying==true then u.outSince=u.outSince or r.now
+            elseif dying==false then u.outSince=nil end
         else
             local reason=unable(h)
             if reason then

@@ -624,6 +624,98 @@ do
         print("PASS oblique order focus lost or superseded during stationary hold")
     end
     do
+        local ground="MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD"
+        local old=actorNatives[ground]
+        local oldFloor,oldZ,oldLoaded=fake.ground,world.z,fake.loaded
+        fake.loaded=true
+        fake.ground,world.z=1.22,1.22
+        tap(0x4F) frames(25)
+        tap(0x31) frames(12)
+        assert(math.abs(fake.focus.z-2.12)<0.05)
+        actorNatives[ground]=function(sig,x,y,z,b,n)
+            signature(sig,"v3,buf,buf->b")
+            local i=math.min(6,math.floor((z-1.22)/3.2))
+            if i<0 then return false end
+            buffer.writef32(b,0,1.22+i*3.2)
+            write3(n,0,0,1)
+            return true
+        end
+        keys[0x44]=true frames(18) keys[0x44]=nil frames(14)
+        local ok=math.abs(fake.focus.z-2.12)<0.05
+        assert(ok)
+        actorNatives[ground]=old
+        reset() tap(HOME) frames(5)
+        fake.ground,world.z,fake.loaded=oldFloor,oldZ,oldLoaded
+    end
+    do
+        local ground="MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD"
+        local old=actorNatives[ground]
+        local oldFloor,oldZ,oldLoaded=fake.ground,world.z,fake.loaded
+        fake.loaded=true
+        fake.ground,world.z=1.22,1.22
+        tap(0x4F) frames(25)
+        tap(0x31) frames(12)
+        assert(math.abs(fake.focus.z-2.12)<0.05)
+        local loaded=false
+        actorNatives[ground]=function(sig,x,y,z,b,n)
+            signature(sig,"v3,buf,buf->b")
+            if z<=70 and not loaded then return false end
+            buffer.writef32(b,0,if z>70 then 70 else 1.22)
+            write3(n,0,0,1)
+            return true
+        end
+        keys[0x44]=true frames(5) keys[0x44]=nil
+        loaded=true frames(24)
+        local ok=math.abs(fake.focus.z-2.12)<0.05
+        assert(ok)
+        actorNatives[ground]=old
+        reset() tap(HOME) frames(5)
+        fake.ground,world.z,fake.loaded=oldFloor,oldZ,oldLoaded
+    end
+    print("PASS street focus below multiple garage decks and a temporarily unloaded road beneath a roof")
+    do
+        local loaded,floor=fake.loaded,fake.ground
+        fake.loaded,fake.ground=true,world.z
+        tap(0x4F) frames(25)
+        tap(0x31) frames(12)
+        keys[4]=true motion({dx=0,dy=-289})
+        frames(3) keys[4]=false frames(10)
+        local before=fake.issued
+        local function miss()
+            world.miss,fake.loaded=true,false
+            click(0.5,0.5)
+            if t.probe and not t.probe.attempts then frames(1) end
+            assert(t.queued and t.queued.attempts==1 and fake.issued==before,
+                t.status.." / "..tostring(session.spawn).." / "..tostring(session.age))
+        end
+        miss()
+        local ray=t.queued
+        local x,y=world.result.x,world.result.y
+        world.miss,fake.loaded=nil,true
+        keys[0x44]=true frames(4) keys[0x44]=nil frames(20)
+        assert(#r.units==1 and fake.issued==before+1 and r.units[1].ready)
+        assert(math.abs(r.units[1].pos.x-x)<0.1 and math.abs(r.units[1].pos.y-y)<0.1)
+        assert(ray.attempts==1 and not t.probe and not t.queued)
+        reset()
+        tap(0x31) frames(4)
+        before=fake.issued
+        miss()
+        frames(35)
+        assert(not t.probe and not t.queued and fake.issued==before and not session.orderFocus)
+        fake.loaded=true frames(7)
+        miss()
+        tap(27) world.miss,fake.loaded=nil,true frames(10)
+        assert(not t.probe and not t.queued and fake.issued==before)
+        tap(0x31) frames(5)
+        miss()
+        world.miss,fake.loaded,world.wall=nil,true,true frames(10)
+        assert(fake.issued==before and not t.point and not session.orderFocus)
+        world.wall=nil
+        reset() tap(HOME) frames(5)
+        fake.loaded,fake.ground=loaded,floor
+        print("PASS missing distant surfaces recast the exact ray with bounded expiry, cancellation and full hit validation")
+    end
+    do
         -- Only the cold half should dispatch on refresh. Replacing the
         -- order or resetting the field must invalidate the pending slots.
         local check="ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION"

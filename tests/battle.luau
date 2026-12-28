@@ -950,6 +950,40 @@ do
     print("PASS automatic skirmish retains selection across knockdowns until confirmed native death")
 
     do
+        local u=field(2)[1]
+        r.automatic=true
+        local a=actor(u.handle)
+        a.hp,a.dying=105,true
+        step(8)
+        assert(u.outSince)
+        local key="PED::_IS_PED_DYING"
+        local dying=actorNatives[key]
+        actorNatives[key]=function() return nil end
+        a.hp,a.dying=150,false
+        step(12)
+        assert(u.outSince)
+        actorNatives[key]=dying
+        step(10)
+        assert(not u.outSince)
+        local g={x=27,y=22,z=5,squad={u}}
+        assert(B.point(r,origin,g)==1)
+        local before=fake.moves
+        assert(B.point(r,origin,g)==1 and fake.moves==before)
+        a.order="interrupted"
+        step(26)
+        assert(B.point(r,origin,g)==1 and fake.moves==before+1 and a.order=="move")
+        fake.route=2
+        for i=1,20 do a.x+=0.3 step(1) end
+        assert(u.move and a.order=="move")
+        fake.route=nil
+        a.x,a.y=u.move.point.x,u.move.point.y
+        step(4)
+        assert(not u.move)
+        clear()
+        print("PASS positive recovery at full HP, stale Move replacement and real progress during route errors")
+    end
+
+    do
         units=field(2)
         r.automatic=true
         local waiting,other=units[1],units[2]

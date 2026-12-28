@@ -110,8 +110,9 @@ local function validate(t, ray)
     return {x=x,y=y,z=z,parked=ray.parked,vehicle=vehicle}, "Marked"
 end
 
-function Terrain.new(pitch)
+function Terrain.new(pitch,retryRay)
     return {
+        retryRay=retryRay,
         pitch=pitch, status="RMB mark   Delete clear",
         bx=buffer.create(8), by=buffer.create(8), hit=buffer.create(16),
         position=buffer.create(16), normal=buffer.create(16),
@@ -127,7 +128,7 @@ function Terrain.clear(t)
     t.status = "RMB mark   Delete clear"
 end
 
-local function poll(t, dt)
+local function poll(t, dt, s)
     local p = t.probe
     p.age += dt
     buffer.fill(t.entity,0,0)
@@ -144,14 +145,19 @@ local function poll(t, dt)
         return
     end
     t.point,t.status = validate(t,p)
+    if not t.point and t.status=="No surface" and t.retryRay and t.retryRay(s,p) then
+        t.queued,t.status=p,"Loading destination"
+        return
+    end
     if t.point then
+        t.point.started=p.started
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
         t.point.attackMove,t.point.hijack=p.attackMove,p.hijack
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
 
-local function update(t, ped, click, dt)
+local function update(t, ped, click, dt, s)
     if click then
         Terrain.clear(t)
         -- The initial mouse ray already chose a floor. Group members use a
@@ -171,9 +177,10 @@ local function update(t, ped, click, dt)
         end
         t.status = if t.queued then "Checking surface" else "Projection unavailable"
     end
-    if t.probe then poll(t,dt) end
+    if t.probe then poll(t,dt,s) end
     if not t.probe and t.queued then
         local r = t.queued
+        if r.retryAt and s and s.age<r.retryAt then return end
         t.queued = nil
         local distance=r.range or RANGE
         local id = call("SHAPETEST::START_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32",
@@ -188,10 +195,10 @@ local function update(t, ped, click, dt)
     end
 end
 
-function Terrain.tick(t, ped, click, dt)
+function Terrain.tick(t, ped, click, dt, s)
     if not click and not t.probe and not t.queued then return end
     local prior=t.point
-    local ok, err = pcall(update,t,ped,click,dt)
+    local ok, err = pcall(update,t,ped,click,dt,s)
     if not ok then
         Terrain.clear(t)
         t.probe = nil

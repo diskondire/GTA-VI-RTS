@@ -121,8 +121,16 @@ end
 local function localGround(s,x,y)
     local p=s.floorHint
     if p and (x-p.x)^2+(y-p.y)^2<=55^2 then
-        local z,n=ground(x,y,p.z+4)
+        -- A four metre probe alone can climb one deck of a multistorey
+        -- garage on every pan. Search just above the street first.
+        local z,n=ground(x,y,p.z+1.4)
+        if z and math.abs(z-p.z)<=2 then return z,n end
+        z,n=ground(x,y,p.z+4)
         if z and math.abs(z-p.z)<=4 then return z,n end
+        if not z then
+            p.missing=p.missing or s.age
+            if s.age-p.missing<0.7 then return end
+        end
     end
     return ground(x,y)
 end
@@ -149,10 +157,34 @@ local function refresh(s,p)
     s.orderFocus=nil
     focus(p.x,p.y,p.z+0.9)
     s.retryFocus,s.requestAt=true,s.age+0.14
+    return true
 end
 
 function Scout.transient(why)
     return why=="Terrain still loading" or why=="Ground not loaded"
+end
+
+-- A distant street may have no shape at all yet. The intersection with
+-- the last known elevation is ONLY a streaming hint. A fresh native ray
+-- must still pass every check, including world position and occupancy.
+function Scout.retryRay(s,ray)
+    if not s or not s.ownsFocus or ray.floor or ray.parked or ray.dz> -0.1 or
+        not (ray.side or (ray.squad and #ray.squad>0)) or (ray.attempts or 0)>=2 then return false end
+    local z=if s.floorHint then s.floorHint.z elseif s.surfaceZ then s.surfaceZ-0.9 else nil
+    if not z then return false end
+    local along=(z-ray.z)/ray.dz
+    if not (along>0.25 and along<=800) then return false end
+    local p={x=ray.x+along*ray.dx,y=ray.y+along*ray.dy,z=z}
+    if (s.x+s.east-p.x)^2+(s.y+s.north-p.y)^2<55^2
+        or call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,z+0.9)==true then return false end
+    ray.started=ray.started or s.age
+    if s.age-ray.started>retrySeconds-0.4 then return false end
+    if not refresh(s,p) then return false end
+    ray.attempts=(ray.attempts or 0)+1
+    ray.retryAt=s.age+0.2
+    s.requestAt=s.age+0.35
+    log(string.format("Surface retry %d at estimated %.1f %.1f %.1f",ray.attempts,p.x,p.y,p.z))
+    return true
 end
 
 -- The centre and its formation slots share one deadline. A successful
@@ -173,7 +205,7 @@ function Scout.confirm(s,p,recovered)
     if not s.ownsFocus then return end
     local x,y=s.x+s.east,s.y+s.north
     local d=(x-p.x)^2+(y-p.y)^2
-    if d<=55^2 and s.streamZ and math.abs(s.streamZ-p.z-0.9)>4 then
+    if d<=55^2 and s.streamZ and math.abs(s.streamZ-p.z-0.9)>2 then
         s.streamX,s.streamZ,s.streamAt=nil,p.z+0.9,0
     end
     if s.orderFocus and (s.orderFocus.x-p.x)^2+(s.orderFocus.y-p.y)^2>55^2 then
