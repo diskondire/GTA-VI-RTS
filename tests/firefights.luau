@@ -327,6 +327,61 @@ for _,case in {"matched","foreign","ammo"} do
 end
 print("PASS Return fire observes a matched shot during a sidestep and ignores unmatched shots and ammo alone")
 
+-- Both lines can report a matched native target while standing in the
+-- open after a long walk. Preserve the whole route across one dry retry.
+for _,hz in {10,30,60} do
+    for _,case in {"dry","fire","ammo","close","moving","foreign","down","stop","replace","late"} do
+        local u,v,a,b=field(2,1)
+        place(u,-100) place(v,110)
+        O.replace(v,"Stop")
+        issue(u,105,"Attack Move") issue(u,122,"Move",true)
+        a.upright=true
+        for i=1,15 do
+            place(u,-100+5*i) place(v,110-5*i)
+            step(hz,1/hz)
+        end
+        assert(u.move and u.advance and not u.target)
+        place(u,-15) place(v,if case=="close" then -6 else 23)
+        step(hz,1/hz)
+        assert(u.target==v and not u.move and u.advance)
+        local f,order,advance,attacks=u.fire,u.order,u.advance,fake.attacks
+        a.observed=if case=="foreign" then string.rep("Z",16) else v.handle
+        if case=="down" then a.down=true end
+        for i=1,7*hz do
+            if i==3*hz then
+                if case=="stop" then assert(B.stop(r)==1)
+                elseif case=="replace" then issue(u,-52,"Move")
+                elseif case=="ammo" then a.ammo-=1
+                elseif case=="fire" then a.firing=true end
+            end
+            if case=="moving" then a.y+=1.15/hz end
+            if case=="late" then b.hidden=i>=3*hz and i<4*hz end
+            step(1,1/hz)
+            if r.now-f.start<6 then assert(fake.attacks==attacks) end
+        end
+        if case=="stop" or case=="replace" then
+            assert(not u.target and not u.advance and not f.recovered)
+        else
+            assert(u.fire==f and u.target==v and u.order==order and #order.legs==2 and u.advance==advance,case)
+            check("dry opening "..case.." "..hz,f.recovered~=nil,case=="dry")
+            if case=="dry" then
+                assert(f.recovered-f.start>=6 and f.recovered-f.start<8)
+                assert(fake.attacks==attacks+1 and a.target==v.handle)
+                step(4*hz,1/hz)
+                assert(fake.attacks==attacks+1)
+                b.hp=0
+                step(hz,1/hz)
+                assert(u.move and u.move.point.x==105 and u.advance)
+                place(u,105) step(hz,1/hz)
+                assert(u.move and u.move.point.x==122)
+            end
+        end
+        a.firing=false
+        clear()
+    end
+end
+print("PASS a long Attack Move dry opening gets one guarded response and keeps its queue at 10/30/60 Hz")
+
 -- Saturate the response scheduler. Every officer sees a verified backup
 -- after the original long pursuit, even with a low-frequency field tick.
 for _,hz in {10,30,60} do
