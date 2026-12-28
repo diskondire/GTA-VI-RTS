@@ -55,6 +55,12 @@ If a distant deliberate ground order hits no surface and the estimated street la
 
 From (1493, 156, 68), a missed ray triggered a retry near (1801, 143). The new hit was (1800.53, 142.83), ready in 0.23 s. The selected soldier reached it. A separate retry refused a placement blocked by an entity. Another click recovered in 0.25 s at (1812.43, 158.69). All three Patrol members were visible by 0.874 s and all kits verified by 1.427 s. The field cleared and RTS shut down normally. The read-only collision survey was removed. The patch passed 197 groups and strict validation of all 17 scripts.
 
+## Combined verification on `e1d0dea`
+
+Two Security FRA teams of three fought at the same junction in each view. After victory both remaining soldiers reached the overhead Move. In the distant test, one Red soldier fell after the result. The two remaining soldiers reached a new street destination in 6.65 s after the initial ray hit a steep surface. A Security soldier and a further group of three equipped in each trial. After each reset the field cleared. See [matched placements, collision and ambient movement](../research/player-streaming.md).
+
+The same build had a separate quiet Patrol detail trial at these positions. The two Police/SWAT groups deployed, but no shot or ammunition drop was confirmed during the roughly 75 s observation. Some units registered as fleeing. Each side had one vehicle check pending at Move time. The four other troops all arrived. One unit remained in the ledger after reset. An End retry released focus and Field clear followed 2.2 s later. This is a distinct combat and cleanup observation. It does not establish the original incident's cause.
+
 ## Issue status
 
-Keep #1 open for integrated regression and owner confirmation of the original route. A real collision rejection now has a controlled reproduction and recovery. The original recording lacks the precise camera pose and per-slot Move reasons. The earlier vehicle error occurred in another session. Rooftops, vehicles and unavailable terrain can still block individual orders.
+Keep #1 open for owner confirmation of the original route and final mixed-session checks. A real collision rejection now has a controlled reproduction and recovery. The original recording lacks the precise camera pose and per-slot Move reasons. The earlier vehicle error occurred in another session. Rooftops, vehicles and unavailable terrain can still block individual orders.

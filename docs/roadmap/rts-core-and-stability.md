@@ -55,7 +55,8 @@ Unconfirmed / very high: naval and aerial units.
 
 * `03a0c48` addressed idle focus loss, placement waits, combat retries and transport readbacks. A matched 90.7 m test confirmed that both rifle users fired after closing to 56.4 m. See [field measurements](../testing/field-measurements.md).
 * `783bdbd` recovered a distant street failure in the live game. All nine post-fight survivors reached new destinations across two squads. Individual and group placement and interrupted cleanup passed. `e1d0dea` recovered a separate missing surface by repeating the original ray. [Issue #1 remains open](../testing/city-recovery.md) pending integrated checks and confirmation of the original route.
-* The latest city checkpoint passed 197 offline groups and strict validation on 17 scripts. Controls, persistence, remaining vehicle checks and the uninterrupted mixed trial are pending.
+* The combined city build `e1d0dea` passed 197 offline groups and strict validation of 17 scripts. Both views passed post-fight Moves and reinforcement checks. [Moving the player](../research/player-streaming.md) introduced a player collision failure at distance. The trial was removed and the development architecture remains unchanged.
+* Phase 1 takes priority. Preserve the separate Phase 2 work and pause order-system expansion pending a clear Phase 1 checkpoint. Combat, vehicle checks and the uninterrupted mixed trial still need their final evidence.
 
 - [ ] Investigate and address city/streaming and combat reliability; report residual unknowns.
 - [ ] Unified order lifecycle with Stop, Patrol and waypoint queue.

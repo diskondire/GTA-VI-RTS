@@ -2,7 +2,13 @@
 
 ## RTS Core & Stability · 28 December 2026, Singapore
 
-Development runtime `e1d0dea` was installed and matched all 65 files. Strict VISE validation passed on the 17 scripts and 197 regression groups passed. See [city recovery](docs/testing/city-recovery.md) for a live failure followed by successful recovery, nine post-fight arrivals and verified reinforcements. [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. The original camera path is unknown. The latest targeted city test ended at 08:04 SGT with Field clear, streaming focus released and RTS off. The pre-existing game stayed open.
+At 08:53 SGT the installed combined stability build was restored to `e1d0dea`. All 65 files matched. Strict VISE validation passed on the 17 scripts and 197 regression groups passed. The pre-existing game stayed open, Field clear, player back at the original position, focus released and RTS off.
+
+**Keep the actual player at home.** [The focused comparison](docs/research/player-streaming.md) found no extra successful placements from moving the player. Both variants failed player safety checks with the distant camera. The local experimental branch `experiment/issue-1-player-streaming` ends at `d45f25b` (202 groups, 18 strict). Its module and the independent observer were removed. Any integration requires owner approval.
+
+[Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. The original camera path is unknown. On `e1d0dea` the two overhead and two distant survivors all reached fresh street orders. Individuals and groups deployed after both battles. See [city recovery](docs/testing/city-recovery.md).
+
+The owner prioritized Phase 1. Preserve the uncommitted Phase 2 work separately and leave it out of builds. Outstanding Phase 1 checks include matched rifle range and cover, the quiet Police/SWAT trial, Parked Car and shuttle acceptance, and the uninterrupted mixed run against the `112e73c` baseline.
 
 Use the private `rollback-112e73c` with its SHA-256 manifest for this session. It includes the 65 original files and the unchanged pointer. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
 
