@@ -1,8 +1,8 @@
 # Compact faction catalogue
 
-The black-and-gold catalogue and combined squad dock first appeared in development checkpoint `c004209`. The image below is the selected design reference. See the [controls and installation guide](../../../README.md) and [handoff](../../../HANDOFF.md) for the current build and gameplay evidence.
+The black-and-gold catalogue and combined squad dock first appeared in development checkpoint `c004209`. The image below documents that earlier runtime design. For the owner's latest Phase 5 selection, use the [310px bottom-left catalogue and compact bottom-right squad dock](../phase-5-bottom-left/README.md). That future UI pass supersedes the older panel positions and gold-heavy styling; it is not yet evidence of native integration. See the [controls and installation guide](../../../README.md) and [handoff](../../../HANDOFF.md) for the current build and gameplay evidence.
 
-![Selected design showing the right-hand catalogue and bottom-left squad dock](compact-faction-catalogue.webp)
+![Earlier runtime design showing the right-hand catalogue and bottom-left squad dock](compact-faction-catalogue.webp)
 
 ## Using the catalogue
 

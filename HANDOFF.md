@@ -1,5 +1,11 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Owner-selected Phase 5 UI · 28 December 2026, Singapore
+
+Use the [bottom-left UI integration brief and approved HTML](docs/ui-preview/phase-5-bottom-left/README.md) for the Phase 5 UI pass. The selected catalogue is 310 CSS px wide, opens upward from the bottom left and combines a faction sidebar with two-column cards. Command teams stay upper right; squad information and orders stay bottom right, with information to the left and visible only for a valid battlefield selection. Map and Locations are approved as one workspace. Battles moves into Modules only after feature parity is verified.
+
+The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence) now carries this selection, superseding earlier right-hand catalogue / lower-left dock references for the future UI pass. This is an approved design and integration plan, not an implemented or live-tested runtime change. Keep the Phase 1 stability gate and the separately backed-up Phase 2 work as recorded below.
+
 ## RTS Core & Stability · 28 December 2026, Singapore
 
 **[Phase 1 checkpoint](docs/testing/phase-1.md) · runtime `04e53fd`** installed on 28 December. The tested Git index matched all 65 installed files. All 201 regression groups and strict validation of 17 scripts passed. At 09:27 SGT the original game remained open and responsive, with Field clear, player at home, focus released and RTS off. The original session-only Alpha recipe was restored and checked. No temporary probes remain installed.
@@ -31,7 +37,7 @@ See [RTS Core & Stability roadmap](docs/roadmap/rts-core-and-stability.md). Prio
 
 ## Changes
 
-* The [compact catalogue](docs/ui-preview/compact-catalogue/README.md) implements Units, Groups, Modules, roster filters, search, kit details, a separate destination and an explicit placement button. Choosing Police or Mafia filters available roles. Blue, Red, Green and Violet determine ownership and diplomacy. The lower-left dock combines selection, status and supported orders. The alternative minimap and large command grid remain cancelled.
+* The [compact catalogue](docs/ui-preview/compact-catalogue/README.md) implements Units, Groups, Modules, roster filters, search, kit details, a separate destination and an explicit placement button. Choosing Police or Mafia filters available roles. Blue, Red, Green and Violet determine ownership and diplomacy. The lower-left dock combines selection, status and supported orders in this earlier runtime. The alternative minimap and older large command grid remain cancelled; the later compact bottom-right Phase 5 dock is separately selected above.
 * Seven faction collections plus All factions cover 12 roles and 15 built-in groups. Build edits a copy with two to five members, individual kits and four formations. Saving or replacing Alpha, Bravo or Charlie leaves deployed actors unchanged. Ordinary deployment reports the verified kit count when it falls short. Modules can fill Blue and Red with independent repeating preset or saved rosters. The number keys and Battles menu still use team loadouts.
 * Team selection uses comma and period. Alt and Tab already have runner bindings. Use T for the RTS chart, M for GTA's native map and O to fly to a mark or GPS waypoint. R returns from the native map on the tested layout. Keyboard search, menus, held keys, pointer wheel and cancelled picks have separate checks. Restore the panels or release follow before attempting a reset in score-only view.
 * Move and deployment can request collision at the original remote destination for up to 2.4 seconds. Home, a replacement order or reset cancels the wait. Ground and identity checks remain mandatory. Manual groups keep fixed slots, sequential ground checks and up to five overlapping tracked requests with separate kit work. Presets still stage sequentially on a clear field.

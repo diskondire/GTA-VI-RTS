@@ -4,7 +4,7 @@ Baseline runtime: 112e73c; previous documentation checkpoint: c9b9c7d.
 Read [HANDOFF.md](../../HANDOFF.md) for current evidence and rollback, [README](../../README.md) for controls, and [issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) for city recovery.
 
 ## Priority and scope
-Finish RTS Core & Stability before expanding the roster significantly. Preserve the selected compact black-and-gold interface and original icon assets. The cancelled alternative HUD remains out of scope. This roadmap approves the direction, not simultaneous implementation of every later phase or unverified native capability.
+Finish RTS Core & Stability before expanding the roster significantly. Preserve the installed interface during core work and keep the original icon assets. The owner-selected bottom-left catalogue and compact bottom-right squad dock are the Phase 5 reference; earlier catalogue/dock positions are superseded for that future UI pass. Other discarded HUD alternatives remain out of scope. This roadmap approves the direction, not simultaneous implementation of every later phase or unverified native capability.
 
 ## Phase 1 — Stability and reliability (critical)
 - Revisit original city camera route and post-firefight lockout. Existing bounded collision recovery passed three city trials, but the original streaming trigger and Move rejection cause are not established. Keep issue #1 open until acceptance evidence supports closure.
@@ -28,18 +28,37 @@ Research mounted combat, convoys, automatic crew assignment and vehicle formatio
 Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Reinforcements (conditional triggers), Convoy, Deployment Zone, Scenario Save/Load. Define completion and cancellation, bounded activity, cleanup and compatibility with existing battle staging. No decorative nonfunctional controls.
 
 ## Phase 5 — UI refinement and persistence
-Simplify the split Battles/Teams and Map/Locations navigation without reviving the cancelled layout. Keep compact squad dock, separate roster faction and ownership team, original icons and explicit placement. Improve feedback and discoverability.
+**Selected design updated 28 December 2026:** use the [approved bottom-left UI reference and integration brief](../ui-preview/phase-5-bottom-left/README.md). The owner selected the smaller bottom-left version after comparing upper-left and bottom-left catalogues. This updates Phase 5 scope and supersedes the earlier right-hand catalogue / lower-left squad-dock arrangement. Native integration and acceptance remain pending; Phase 1 stability work retains priority.
+
+### Owner-selected layout
+- Bottom-left, toggleable catalogue, **310 CSS px** wide in the HTML reference. Its header stays at the bottom and its content opens upward. Combine the visible faction sidebar from catalogue experiment 04 with the two-column cards from experiment 02.
+- Retain **Units / Groups / Modules**, search, Personnel / Vehicles, selected-entry details, separate placement team and explicit placement action. Units and Groups use faction filtering; Modules uses the full card area with the faction sidebar hidden.
+- Keep command teams and the roster at the **upper right**. Keep the compact selected-squad information and orders at the **bottom right**, with squad information to the left of orders.
+- Show squad information only for a valid selected world unit or squad. With no valid selection, hide the information area and retain disabled orders at the same right edge. Selecting a catalogue card is not battlefield selection.
+- Catalogue visibility changes preserve the current tab, faction, query, entry, placement team, selected units, drafts and armed action. An actual faction change retains the existing cancellation semantics for armed placement. Faction appearance and team ownership remain independent.
+- Remove the top-right coordinates and battlefield Zoom/Step buttons. Preserve existing camera controls and supported input bindings. Catalogue, squad dock and notifications must not overlap at supported game resolutions.
+
 ### Owner-approved navigation consolidation (deferred)
 - Remove the top-level Battles tab only after migrating its functionality into Modules.
 - Modules → Quick Battle: standard battle presets. Modules → Custom Battle: custom lineups and three/four-team battle configuration.
 - Keep team diplomacy under Teams; move development-only stress tests and combat diagnostics under Menu → Developer Tools.
 - Preserve existing staging guards and supported battle sizes; verify parity, hotkey compatibility, and input capture before removing the old entry point.
-- Map/Locations consolidation remains a later proposal, not part of this specific approval.
+- Merge **Map and Locations** into one Map workspace with saved locations, waypoints, camera travel and supported deployment-zone access. Preserve all currently supported actions and location data. This consolidation is now included in the owner's Phase 5 selection.
+- Target top navigation: **Menu / Units / Map / Teams**. Preserve the existing native-map and RTS-chart bindings until the dedicated input conflict review approves a change; do not copy the HTML's illustrative hotkeys directly.
 
 ### Owner-approved visual direction (deferred; 28 December)
-Use the latest squared-off, bold military/RTS sans-serif typography mockup as the visual reference for the entire editor. Standardize charcoal panels, subtle borders, compact consistent spacing, original GTA icon assets, restrained team-color accents (Blue, Red, Green, Violet), and clear active/hover/disabled/focus states. Use dark team-tinted cards and a slim comma/period switch hint rather than a gold-filled selected card. Keep the compact lower-left command dock and right-hand faction catalogue; do not revive the cancelled large HUD. Use a single component/token system across navigation, roster, catalogue tabs, filters, dropdowns, buttons, tooltips, editors, squad builder, battle setup, diplomacy, map/location controls, notifications, confirmations, progress and empty/error states. Font candidate: Rajdhani or a comparable squared sans-serif with verified license and legibility; the generated mockup does not identify an exact font. Validate the actual Windows/VISE renderer and rebuild matching text/icon atlas metadata when necessary.
+Use the approved bottom-left HTML as the layout reference and the squared-off, bold military/RTS sans-serif direction for typography. Standardize charcoal panels, subtle borders, compact consistent spacing, original GTA icon assets, restrained team-color accents (Blue, Red, Green, Violet), and clear active/hover/disabled/focus states. Use dark team-tinted cards and a slim comma/period switch hint rather than a gold-filled selected card. Use a single component/token system across navigation, roster, catalogue tabs, filters, dropdowns, buttons, tooltips, editors, squad builder, battle setup, diplomacy, map/location controls, notifications, confirmations, progress and empty/error states. Font candidate: Rajdhani or a comparable squared sans-serif with verified license and legibility; the HTML's font fallbacks and SVGs are illustrative. Validate the actual Windows/VISE renderer and rebuild matching text/icon atlas metadata when necessary. The compact bottom-right command grid is the selected replacement; unrelated discarded large-HUD designs remain cancelled.
 World markers: approved minimalist design with small dark badge, team-color dot, unpadded headcount, thin selection brackets, health bar only on damage/selection, zoom-aware sizing, stable overlap handling and distinct vehicle symbols. Preserve accurate world hit targets, visible ownership and existing sprite budget. Defer marker and visual overhaul until after the core milestone; no immediate runtime implementation. The selected visual direction supersedes the old gold-heavy styling only for this future UI pass.
 
+### Phase 5 UI integration and acceptance
+- Implement shared layout and component tokens, then catalogue placement and selection-aware squad dock, then navigation consolidation. Keep the currently verified handlers and guards behind the new controls.
+- Treat HTML dimensions as reference values, not unverified native pixel guarantees. Verify scaling, text clipping, scroll access, hit regions, focus, world-click suppression, collapsed state, HUD hiding and restoration in both rendering paths.
+- Complete a focused live path: switch faction, choose a placement team, place a group, select it, issue a supported order, clear selection, collapse/reopen the catalogue, switch teams, then use the merged Map workspace. Check both empty and populated catalogues, long names and at least two supported game resolutions.
+- Verify battle configuration parity before removing Battles, including supported sizes, custom rosters and three/four-team setup. A renamed menu is not parity evidence.
+- Preserve cleanup, ownership, identity, seat and staging guards. Candidate vehicles, advanced orders, scenario modules and mounted behaviours in the HTML do not become implemented through this UI pass; gate them on their own phase and native verification.
+- Reuse the original icon pack and matching runtime atlas/metadata. Record native input, clipping and sprite-budget results separately from HTML checks. Publish a coherent checkpoint with handoff and rollback; mark design approval, implementation, offline tests and live acceptance separately.
+
+### Persistence
 Persistent squad templates are an immediate milestone item despite broader UI polish being later: replace session-only Alpha/Bravo/Charlie limitation with safe disk persistence, custom names and human-readable versioned JSON. Preserve existing templates and settings; handle invalid data and migration. Later consider saved battle configurations, custom locations, scenario import/export.
 
 ## Feasibility estimates (not native acceptance)
