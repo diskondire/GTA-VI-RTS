@@ -10,6 +10,7 @@ local Factions=require("rts_factions")
 local Response=require("rts_response")
 local Loadout=require("rts_loadout")
 local Markers=require("rts_markers")
+local Trace=require("rts_telemetry")
 local Battle={}
 local call=vise.native.call
 
@@ -1254,6 +1255,7 @@ function Battle.tick(r,project,moved,bodies)
     end
     if r.rampage or (r.responders and #r.responders>0) then Response.tick(r) end
     if r.fighting then auto(r) end
+    if r.trace then Trace.tick(r) end
 end
 
 -- Reuse the observed unit positions for the camera. No extra actor queries.

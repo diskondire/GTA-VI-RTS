@@ -6,6 +6,7 @@ local Roster = require("rts_roster")
 local Motor=require("rts_transport")
 local Entry = require("rts_entry")
 local Battle = require("rts_battle")
+local Trace=require("rts_telemetry")
 local Groups=require("rts_groups")
 local Orders=require("rts_orders")
 local Scout = require("rts_scout")
@@ -1647,7 +1648,15 @@ local function tick(dt)
     end
     suppress(controls)
     keyboard(s)
-    if not s.map and not s.edit and pressed(0x42) then modeChange(s) s.debug=not s.debug s.regions=nil end
+    if not s.map and not s.edit and pressed(0x42) then
+        if down(0x11) and down(0x10) then
+            if not (s.help or s.menu or s.popup or s.typing or s.debug) then Trace.toggle(field) end
+        else
+            modeChange(s)
+            s.debug=not s.debug
+            s.regions=nil
+        end
+    end
     -- M remains native. Offer the GPS action on return, without opening
     -- another screen or moving the camera when a destination changes.
     if not (s.map or s.debug or s.edit or s.typing or s.hide) then Map.navigation(s) end

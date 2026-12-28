@@ -263,6 +263,23 @@ do
     use("search") click(0.45,0.43) assert(not session.typing and not t.point and not next(fake.actors))
     print("PASS search, held-key release, category filtering, panel-only scrolling and world zoom")
 
+    do
+        assert(not r.trace)
+        keys[0x11],keys[0x10],keys[0x42]=true,true,true
+        frames(3)
+        assert(r.trace and not session.debug and not session.layout)
+        keys[0x42]=nil frame()
+        tap(0x42)
+        assert(not r.trace and not session.debug)
+        use("search") tap(0x42)
+        assert(c.query=="B" and not r.trace and not session.debug)
+        keys[0x11],keys[0x10]=nil,nil
+        tap(13) use("clearSearch")
+        tap(0x42) assert(session.debug and not r.trace)
+        tap(0x42) assert(not session.debug and not r.trace)
+        print("PASS combat trace chord is opt-in, edge triggered, captured during typing and independent of B diagnostics")
+    end
+
     -- UI-originated drags (including blocking area zero) must stay captured.
     local start=fake.issued
     local d=session.drawnDrawer

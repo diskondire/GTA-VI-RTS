@@ -8,6 +8,7 @@ local Entry=require("rts_entry")
 local Motor=require("rts_transport")
 local Loadout=require("rts_loadout")
 local Scout=require("rts_scout")
+local Trace=require("rts_telemetry")
 local Roster = {}
 local maxGroup=5 -- the largest formation supported by the placement preview
 
@@ -392,6 +393,7 @@ local function advance(r,origin,j)
 end
 
 function Roster.reset(r,manualRetry)
+    if r.trace then Trace.stop(r,"reset") end
     r.controlGroups=nil
     for _,u in r.units do Orders.clear(u) end
     local retryExits=manualRetry==true and r.cleaning and r.attempts>=5
