@@ -44,7 +44,7 @@ The bottom-right **Squad Info** panel appears beside **Orders** when you select 
 | Hold | Stops eligible selected infantry and defends against visible enemies. Other troops keep fighting. Move, Attack Move or a manual attack replaces Hold. Boarding, equipment changes and doorway crossings take priority. |
 | Garrison | Uses a verified entrance. Occupants defend visible contacts from inside. |
 
-Outdoor contact checks use **42 m for K17**, **50 m for PD-90** and **65 m for FRA, Duke 556, M350 and Goodwin**. Garrison uses 45 m. Attack Move allows an existing contact another 10 m and 1.5 seconds behind cover. Mobile fighters can approach more distant targets. GTA controls aiming, shooting and damage. A soldier may close the distance before firing. If GTA drops an automatic pursuit and the soldier has stopped firing and closing the distance, the editor can try up to three short approaches over checked ground. Hold, Garrison, explicit attacks and movement orders keep their own rules.
+Outdoor contact checks use **42 m for K17**, **50 m for PD-90** and **65 m for FRA, Duke 556, M350 and Goodwin**. Garrison uses 45 m. Attack Move allows an existing contact another 10 m and 1.5 seconds behind cover. In the offline candidate, recent shots, ammunition use, reloads or knockdowns can delay resuming the route. Mobile fighters can approach more distant targets. GTA controls aiming, shooting and damage. A soldier may close the distance before firing. If GTA drops an automatic pursuit and the soldier has stopped firing and closing the distance, the editor can try up to three short approaches over checked ground. Hold, Garrison, explicit attacks and movement orders keep their own rules.
 
 Hostile teams engage automatically. Use **Edit → Engagement** to change the rules for a selection.
 
@@ -133,7 +133,9 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 
 ## Installation
 
-When RTS is off and cleanup is complete, copy the [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The development set contains **22 Luau files and 417 PNGs**. Install `rts_mouse.luau`, its 21 libraries, `lib/rts_symbols.png`, `lib/rts_panels.png`, `lib/rts_chart.png` and all 414 files in `lib/rts_icons/` together. Preserve the squad data, other scripts and the bundled VISE UI kit and atlas. There is no RydeME runtime dependency.
+**Local offline candidate.** The installed Carbon build is `e25def5`. Installation and live testing of this candidate remain on hold. See the [combat diagnostics and test record](docs/testing/combat-telemetry.md) for the new opt-in recorder, incident reader and firefight behaviour.
+
+When RTS is off and cleanup is complete, copy the [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The development set contains **23 Luau files and 417 PNGs**. Install `rts_mouse.luau`, its 22 libraries including `lib/rts_telemetry.luau`, `lib/rts_symbols.png`, `lib/rts_panels.png`, `lib/rts_chart.png` and all 414 files in `lib/rts_icons/` together. Preserve the squad data, other scripts and the bundled VISE UI kit and atlas. There is no RydeME runtime dependency.
 
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel zoom and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 
@@ -154,5 +156,7 @@ If no HUD appears, use **End**. The script also requests exit after about two se
 Camera cleanup checks which camera is rendering before switching back to gameplay. An unknown result defers cleanup. After four unsuccessful attempts, the script blocks new sessions and requests a manual retry. Release the mouse buttons and **tap End** again. The script cannot retry once unloaded or while native calls are unavailable. The editor never hides, freezes or teleports the player. Streaming focus follows the camera during travel. Home on an empty field and RTS exit clear the editor's focus.
 
 ## Offline checks
+
+Run `python -B -m unittest discover -s tests -p 'test_combat_trace.py'` for the standalone trace reader. It uses synthetic captures and requires only Python's standard library.
 
 With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. The [Phase 5 test record](docs/testing/phase-5-carbon.md) covers the updated HUD, controls and renderer limits. The earlier [integrated test record](docs/testing/integrated-milestone.md) covers live orders, city recovery, transport limitations and the 40v40 comparison. See [HANDOFF.md](HANDOFF.md) for the installed revision and rollback.

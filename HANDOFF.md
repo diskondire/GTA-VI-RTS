@@ -1,12 +1,21 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Development hold · 28 December 2026
+## Offline combat work · 28 December 2026
 
-**Paused by the owner for RydeME Partner testing. Resume only with explicit owner authorization.** Leave the game running. Do not reload scripts, change the installation or conduct further tests during the hold.
+**The owner authorized local combat telemetry, incident detection and offline firefight improvements only.** Keep game changes, live testing and publication on hold. Leave RydeME Partner, saves, settings, squads, unrelated mods and rollback packages untouched.
+
+* The last installed runtime remains `e25def53a70fe42a0ac7eb6b295418726ebe9382`. The published hold checkpoint was [`04ef1d7`](https://github.com/diskondire/GTA-VI-RTS/commit/04ef1d726f846b0aee75e02e70bf172cc125a906). There was no installation, live state check, reload, push or game input in this pass.
+* Local recorder checkpoint `cfb8b7b` and [offline combat results](docs/testing/combat-telemetry.md) cover the optional Ctrl+Shift+B capture and the local reader. Candidate **`38770275e416777f417671322621c7eee8392fc3`** includes the combat changes and refined sampling. The exact offline export passed 263 Luau groups, seven reader tests and strict VISE checks of 23 scripts.
+* The candidate searches beyond blocked contacts, keeps firing and reload activity through brief occlusion, preserves attacking routes during an active fight and checks for dropped close-range tasks. The simulated crossing improved. Live firing, damage, pathing, frame time and owner acceptance remain unverified. Fire Cycle and Seek & Destroy remain disabled.
+* A later log review showed focus released and RTS off for a subsequent owner session. That exit had no corresponding Field clear entry. Entity cleanup for that later exit is unconfirmed. Verify it separately before any future authorized reload. No live rollback is needed for local-only work.
+
+## Original development hold · 28 December 2026
+
+**The owner paused development for RydeME Partner testing.** The original closeout is recorded below. The limited offline authorization above leaves the live hold in effect.
 
 * **Installed runtime** is `e25def53a70fe42a0ac7eb6b295418726ebe9382`. All 439 installed files matched its verified export at closeout.
 * **Published Phase 5 checkpoint** is [`d85a0b35d5ffcb621f15b047d8bbef05d35c920c`](https://github.com/diskondire/GTA-VI-RTS/commit/d85a0b35d5ffcb621f15b047d8bbef05d35c920c). The hold adds only this handoff. No uncommitted development work or temporary RTS diagnostic scripts remained.
-* **Last RTS exit** confirmed Field clear, gameplay camera restored after two cleanup checks, streaming focus released and RTS off. The game was responsive at closeout.
+* **Exit at the original hold checkpoint** confirmed Field clear, gameplay camera restored after two cleanup checks, streaming focus released and RTS off. The game was responsive at closeout.
 * **Open items** include owner acceptance, native coverage beyond the 2560 × 1440 sprite path, the 92.5 ms opening hitch and damage attribution for directed Attack. Issue #1, Police/SWAT friendliness, long-range consistency and vehicle limitations remain open as documented below.
 * **Rollback after authorization only.** With Field clear, RTS off and the game closed, verify the private `rollback-b6deb32` checksums and restore its 68 runtime files. Remove only the 371 matching additions listed in `phase5-e25def5-additions.sha256`. Preserve the pointer, saved squads, settings, saves, backup sets and all other mods.
 
