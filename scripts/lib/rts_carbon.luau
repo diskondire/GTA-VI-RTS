@@ -93,7 +93,7 @@ function Carbon.wrap(t,size,width,regular)
 end
 
 function Carbon.canvas(ui,s,w,h,large,drawer)
-    local k=if drawer then math.min(h*0.36/416,w/1100) elseif large then math.min(h/1080,w/1520) else math.min(h/720,w/1100)
+    local k=if drawer then math.min(h*0.396/416,w/1100) elseif large then math.min(h/1080,w/1520) else math.min(h/720,w/1100)
     local W,H=w/k,h/k
     local g={k=k,w=W,h=H,areas={},ui=ui}
     local mx,my=s.u*W,s.v*H

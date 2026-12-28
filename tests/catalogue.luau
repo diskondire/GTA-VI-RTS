@@ -145,7 +145,7 @@ do
         end
         first.discipline,r.units[2]=nil,nil
         Hud.draw(ui,s,r,{},w,h,1,0,1)
-        k=h*0.36/416
+        k=h*0.396/416
         assert(math.abs((s.drawnDrawer[3]-s.drawnDrawer[1])*w/k-310)<0.001)
         assert(math.abs(s.drawnDrawer[1]*w/k-12)<0.001 and math.abs((1-s.drawnDrawer[4])*h/k-12)<0.001)
         local left=labels[0]
