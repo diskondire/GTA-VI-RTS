@@ -2,6 +2,8 @@
 
 Owner selected on 28 December 2026, Singapore. **Design approved; native implementation and live acceptance pending.** This reference belongs to the existing [Phase 5 UI refinement and persistence scope](../../roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence). It does not change the Phase 1 stability priority in [HANDOFF.md](../../../HANDOFF.md).
 
+**Codex startup:** [read the checksum-verified Phase 5 handoff](CODEX_PHASE5_HANDOFF.md). The final HTML remains an owner-provided Library/conversation attachment and is not yet in this GitHub directory. Do not substitute the historical HTML below for final visual implementation.
+
 ## Final owner-approved baseline — Carbon Compact Orders (28 December 2026)
 
 The final approved artifact is **GTA_RTS_Carbon_Compact_Orders.html** (owner-approved conversation attachment). The earlier bottom-left HTML in this directory is historical, not the final visual reference. The exact final attachment must be copied from the owner-provided file into this directory; this documentation publication does not include its bytes.
