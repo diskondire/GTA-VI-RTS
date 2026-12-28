@@ -4,7 +4,7 @@
 
 Use the [bottom-left UI integration brief and approved HTML](docs/ui-preview/phase-5-bottom-left/README.md) for the Phase 5 UI pass. The selected catalogue is 310 CSS px wide, opens upward from the bottom left and combines a faction sidebar with two-column cards. Command teams stay upper right; squad information and orders stay bottom right, with information to the left and visible only for a valid battlefield selection. Map and Locations are approved as one workspace. Battles moves into Modules only after feature parity is verified.
 
-The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence) now carries this selection, superseding earlier right-hand catalogue / lower-left dock references for the future UI pass. This is an approved design and integration plan, not an implemented or live-tested runtime change. Keep the Phase 1 stability gate and the separately backed-up Phase 2 work as recorded below.
+The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence) now carries this selection, superseding earlier right-hand catalogue / lower-left dock references for the future UI pass. This is an approved design and integration plan, not an implemented or live-tested runtime change. The parallel UI chat owns visual design, typography, layouts and artwork. Reconcile overlapping HUD and input files before applying that work. The runtime coordinator owns installation and gameplay verification. Keep the redesign outside the stability build.
 
 ## RTS Core & Stability · 28 December 2026, Singapore
 
@@ -16,9 +16,11 @@ The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinem
 
 [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. The original camera path is unknown. On `e1d0dea` the two overhead and two distant survivors all reached fresh street orders. Individuals and groups deployed after both battles. See [city recovery](docs/testing/city-recovery.md).
 
-The owner paused further order work. The local Phase 2 files remain uncommitted and backed up separately. Keep them out of Phase 1 builds. Next, verify a suitable Parked Car, blocked passengers, overflow and movement after unloading. Recheck long-range reliability and the city route, then run the uninterrupted 30-minute mixed session and matched 40v40 comparison against `112e73c`. See the [status and remaining actions](docs/testing/phase-1.md).
+**Revised priorities and essential retest.** At 09:53 SGT the [essential checks on `04e53fd`](docs/testing/phase-1.md) passed. U cancelled a queued drive. After a stuck passenger retried a spare seat and split off, the confirmed driver departed once. Both arrived on individual orders. Shallow city placement recovered in 0.15 s and a Move in 0.25 s with 3/3 arrivals. Field clear, focus released, RTS off, game running.
 
-Use the private `rollback-112e73c` with its SHA-256 manifest for this session. It includes the 65 original files and the unchanged pointer. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
+Resume the preserved Phase 2 work on this baseline. Integrate orders, Stop, Patrol, waypoints, groups, interruptions and persistent templates. Reserve the remaining transport regressions, uninterrupted mixed 30 minutes and matched 40v40 comparison against `112e73c` for the integrated build. Defer the original camera path, law-only firing, long-range tuning and broader Parked Car work. Their outstanding results remain in the status table.
+
+Use the private `rollback-04e53fd` as the stability rollback. Keep the original `rollback-112e73c` too. Both include 65 files and the unchanged pointer with SHA-256 manifests. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
 
 ## Earlier development checkpoint · 28 December 2026, Singapore
 
