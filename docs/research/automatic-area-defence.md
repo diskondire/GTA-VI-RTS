@@ -2,7 +2,7 @@
 
 **Research baseline · 28 December 2026**
 
-**Subsequent decision.** The owner authorized Stages A–C offline. See the [implementation and test record](../testing/area-orders.md) for current behaviour, measured costs and remaining limitations. This document retains the original design considerations. Stage D and live verification remain on hold.
+**Subsequent decision.** The owner authorized Stages A–C offline. See the [implementation and test record](../testing/area-orders.md) for current behaviour, measured costs and remaining limitations. This document retains the original design considerations. The owner subsequently authorized Stage D offline. The [Stage D record](../testing/area-posts.md) documents the typed heading setter, optional stationary movement, automatic Garrison gates and current limitations. Live verification remains on hold.
 
 Reviewed [Phase 4 at 4851b61](https://github.com/diskondire/GTA-VI-RTS/tree/4851b61d9dc7600fafc05f7c246515b98950af50), based on P2B `d0af7ad`. No implementation, installed changes or live trials. All new thresholds below are proposed experiment settings.
 
@@ -121,4 +121,4 @@ Record exact revisions and matched scenes against the same runtime with the feat
 | Cancellation and recovery | Cancel during aim, probe, ingress, contact, return and doorway handoff. Replace a subset with Move, Patrol, Stop or boarding. Verify no stale writes, no resumed superseded route and no loss of unrelated orders, groups or templates. |
 | Scaling and cleanup | Match camera and traffic for one squad, four squads, then 40v40 with simultaneous commands and casualties. Compare median, p95 and p99 frame time, task churn, input latency, probes, stale reads, reservation leaks and HUD peak at compact and ultrawide sizes. Require responsive orders, no starvation and ≤360 pieces. Agree a frame-time tolerance before testing. Confirm Field clear, RTS off, camera restored and focus released. Never reload during an encounter or pending cleanup. |
 
-The scenario experiment and published P2B remain independent. Automatic building entry, deliberate facing and new native guard or cover tasks remain deferred.
+The scenario experiment and published P2B remain independent. The Stage D offline pilots cover a conditional entrance, deliberate facing and stationary combat movement. Dedicated native guard and cover tasks remain deferred.

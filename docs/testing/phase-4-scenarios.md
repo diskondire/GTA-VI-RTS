@@ -4,7 +4,7 @@
 
 ## Separate tactical commands
 
-[Establish Defence and Secure Area](area-orders.md) are implemented in this branch for offline testing. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
+[Establish Defence and Secure Area](area-orders.md) are implemented in this branch for offline testing. The [Stage D options](area-posts.md) remain part of player orders only. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
 
 ## Working rules
 

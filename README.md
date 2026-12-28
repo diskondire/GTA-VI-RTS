@@ -164,7 +164,9 @@ Camera cleanup checks which camera is rendering before switching back to gamepla
 
 Select one to five ready outdoor infantry on one command team and choose **Area** next to **Edit** in Squad Info. Choose **Establish Defence** or **Secure Area**, then click the centre and a second ground point 10–25 m away. The dotted preview estimates the radius on level terrain. Right-click or Escape cancels aiming. **X** stops an active order. Replace an area order before queuing waypoints.
 
-Defence assigns posts and returns soldiers after contact. Secure requires Fire at will and hands off to defence after the checked sweep and quiet period. A sweep can finish while hidden opposition still contests a scenario. Garrison remains a separate command.
+Defence assigns posts and returns soldiers after contact. Secure requires Fire at will and hands off to defence after the checked sweep and quiet period. A sweep can finish while hidden opposition still contests a scenario. Manual Garrison remains available.
+
+[Stage D options](docs/testing/area-posts.md) start off each time you open Area. **Face Outward** requests a single turn toward the assigned sector. **Fixed Post** requests stationary combat movement after arrival. **Auto Garrison** may send one of two to five soldiers through a verified entrance after the group settles. Select that soldier alone and use Garrison at the same entrance to exit before moving outside. If a crossing stops with uncertain room evidence, check the doorway. All three options await live testing.
 
 ## Offline checks
 

@@ -1,13 +1,22 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Phase 4 · Area orders A–C · Offline checkpoint
+## Phase 4 · Stage D · Offline checkpoint
+
+The tested scripts and tests are [`38d2068ee6023761de67fc859a7ad1fc48ca3e79`](https://github.com/diskondire/GTA-VI-RTS/commit/38d2068ee6023761de67fc859a7ad1fc48ca3e79) on `develop/phase-4-scenarios`. This handoff accompanies the documentation checkpoint above it. The [Stage D record](docs/testing/area-posts.md) includes controls, SDK findings, costs and the native acceptance checklist. The candidate adds `rts_posts.luau` for a total of 26 runtime scripts. It changes no assets or file formats.
+
+* **Implemented offline.** Area offers Face Outward, Fixed Post and Auto Garrison independently. All reset to off on opening. Auto Garrison attempts one verified entrance for one member of a settled group of two to five. Select the occupant alone for manual Exit through the original door. Stop cancels an automatic approach. Inspect any uncertain crossing.
+* **Tested offline.** 330 Luau groups and eight Python tests passed. Strict VISE checked 29 files with zero errors or warnings. Peak mocked HUD use was 335/360. The quiet 40-soldier comparison rose from 29.98 to 32.62 mocked actor calls/tick with all options enabled. No native performance or behaviour acceptance.
+* **Deferred.** Native guard tasks and persistent defensive areas lack verified task, target and restoration contracts. The pilot uses existing stationary movement. Actual orientation, path success, combat from rooms, interruption, frame times and cleanup remain pending owner authorization.
+* **Hold and rollback.** The last verified installation `e25def53a70fe42a0ac7eb6b295418726ebe9382` was neither inspected nor changed. Leave RydeME testing undisturbed. No live work, merge or release. For an offline rollback use a separate worktree at `630d4944db5c9cacc5a2dc38a56ad71726bb0383`. No installed rollback is needed. P2B `d0af7ad`, Phase 3 `b29c548` and the separate scenario prototype remain independent.
+
+## Phase 4 · Area orders A–C · Earlier offline checkpoint
 
 On `develop/phase-4-scenarios` the owner authorized Stages A–C offline. The tested script and regression commit is [`d6eb6995328efa048e16a5a80169f3c702e28cd9`](https://github.com/diskondire/GTA-VI-RTS/commit/d6eb6995328efa048e16a5a80169f3c702e28cd9). Its parent `f8fc69a46983861f0b43a72cbe2abc3d48642fd1` is the research checkpoint before runtime changes. The [area test record](docs/testing/area-orders.md) covers controls, limitations, observed offline cost and native acceptance. The 25-script candidate adds `rts_area.luau` to this branch only. No asset or save format changes.
 
 * **Implemented offline.** Squad Info → Area issues Establish Defence or Secure Area for one to five eligible soldiers. Two ground clicks set the centre and 10–25 m radius. Search uses alternating checkpoints and observed arrivals. It transitions to defence after a quiet watch. Cover ranking is a geometry heuristic. Garrison remains explicit.
 * **Tested.** 315 Luau groups, eight Python tests, strict VISE on 25 runtime scripts and three experimental modules with zero errors or warnings. In the matched 40v40 fixture, area defence averaged 66.89 mocked actor calls/tick versus 51.57 for Hold. The popup and preview used 293 and 311 HUD pieces. These figures do not measure in-game performance.
 * **Still isolated.** The [scenario prototype](docs/testing/phase-4-scenarios.md) at `4851b61d9dc7600fafc05f7c246515b98950af50` remains test-only. No objective control over tactical orders. No Phase 3 integration. P2B stays at `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`.
-* **Hold.** Last verified installation `e25def53a70fe42a0ac7eb6b295418726ebe9382` was left untouched and uninspected. No live acceptance, install, merge or Stage D authorization. Preserve RydeME priority. No installed rollback is needed. For an offline comparison use a separate worktree at `f8fc69a`. Before any future authorized install verify the actual installation, backups, idle state and Field clear. Never reload during an encounter or pending cleanup.
+* **Hold.** Last verified installation `e25def53a70fe42a0ac7eb6b295418726ebe9382` was left untouched and uninspected. At the A–C checkpoint, live acceptance, installation, merging and Stage D were pending. Preserve RydeME priority. No installed rollback is needed. For an offline comparison use a separate worktree at `f8fc69a`. Before any future authorized install verify the actual installation, backups, idle state and Field clear. Never reload during an encounter or pending cleanup.
 
 The following P2B handoff records the original baseline.
 

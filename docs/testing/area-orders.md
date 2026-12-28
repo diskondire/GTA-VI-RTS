@@ -2,6 +2,8 @@
 
 **Offline candidate, 28 December 2026.** Tested [`d6eb6995328efa048e16a5a80169f3c702e28cd9`](https://github.com/diskondire/GTA-VI-RTS/commit/d6eb6995328efa048e16a5a80169f3c702e28cd9) on `develop/phase-4-scenarios`. The pre-change checkpoint is [`f8fc69a`](https://github.com/diskondire/GTA-VI-RTS/commit/f8fc69a46983861f0b43a72cbe2abc3d48642fd1). No installation, game input, VISE reload, live observation or changes to saved data. The last verified installation remains `e25def5`.
 
+The [Stage D follow-up](area-posts.md) adds three optional controls. The results below refer to the original A–C checkpoint with manual Garrison.
+
 ## Using the candidate
 
 Select one to five ready, armed outdoor infantry on one command team. Open **Area** beside **Edit** in Squad Info. Choose an order, click the centre on dry ground, then click a second point 10–25 m away. The dotted ring estimates radius on a level plane. The second terrain hit determines the actual horizontal radius. Right-click or Escape cancels aiming. The two-click operation retains the original selection and order references. Stale input or failure to find an initial layout leaves the previous orders in place.
@@ -46,4 +48,4 @@ Area defence cost about **30% more actor calls per tick** and about three times 
 
 ## Pending native acceptance
 
-Only after authorization, verify the actual installed files, rollback and Field clear. Preserve the separate P2B acceptance plan. Use the [research acceptance matrix](../research/automatic-area-defence.md) with matched Hold controls. Prioritize observed arrivals and post return, exposure during ingress, interruption and Stop, urban obstructions, actual shots and cover use, casualty shifts, HUD scaling and frame-time percentiles during simultaneous orders. Confirm cleanup, camera recovery and released focus. Keep traces private and never reload during an encounter or pending cleanup. Stage D requires separate approval.
+Only after authorization, verify the actual installed files, rollback and Field clear. Preserve the separate P2B acceptance plan. Use the [research acceptance matrix](../research/automatic-area-defence.md) with matched Hold controls. Prioritize observed arrivals and post return, exposure during ingress, interruption and Stop, urban obstructions, actual shots and cover use, casualty shifts, HUD scaling and frame-time percentiles during simultaneous orders. Confirm cleanup, camera recovery and released focus. Keep traces private and never reload during an encounter or pending cleanup. Stage D live acceptance still requires separate approval.
