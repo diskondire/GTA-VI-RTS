@@ -1,5 +1,7 @@
 # Field measurements · 28 December 2026
 
+The [integrated results on `b6deb32`](integrated-milestone.md) include the mixed session, a matched Meadow 40v40 and the failed borrowed-car route with successful dismount. The measurements below belong to earlier builds.
+
 ## Group placement
 
 Local build `c004209` at the city waypoint. Times in seconds from the accepted world click in the RTS simulation clock. Visibility requires the entity to be visible and on screen at a sample. These are observations by the script. Rendering latency and human perception were not measured.

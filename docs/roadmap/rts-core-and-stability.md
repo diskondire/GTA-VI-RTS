@@ -1,5 +1,5 @@
 # GTA-RTS — Owner-approved development roadmap
-Approved 28 December 2026. Planning document, not a claim of implementation.
+Approved 28 December 2026. The checklist below records development verification. Owner acceptance is separate.
 The verified stability baseline is `04e53fd`. `112e73c` supplies the original matched performance sample.
 Read [HANDOFF.md](../../HANDOFF.md) for current evidence and rollback, [README](../../README.md) for controls, and [issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) for city recovery.
 
@@ -7,19 +7,21 @@ Read [HANDOFF.md](../../HANDOFF.md) for current evidence and rollback, [README](
 Finish RTS Core & Stability before expanding the roster significantly. Preserve the installed interface during core work and keep the original icon assets. The owner-selected bottom-left catalogue and compact bottom-right squad dock are the Phase 5 reference; earlier catalogue/dock positions are superseded for that future UI pass. Other discarded HUD alternatives remain out of scope. This roadmap approves the direction, not simultaneous implementation of every later phase or unverified native capability.
 
 ## Phase 1 — Stability and reliability (critical)
-**Revised priorities, 28 December.** The [essential checks](../testing/phase-1.md) passed on `04e53fd`. Resume Phase 2 against that runtime. Retain the Police/SWAT conflict guard and the existing camera focus, collision and ray recovery. The isolated player experiment is complete.
+**Revised priorities, 28 December.** The [essential checks](../testing/phase-1.md) passed on `04e53fd`. [Integrated runtime `b6deb32`](../testing/integrated-milestone.md) combines that baseline with the immediate Phase 2 work. Retain the Police/SWAT conflict guard and the existing camera focus, collision and ray recovery. The isolated player experiment is complete.
 - **Passed within scope.** Cancel a queued drive, recover a blocked reservation, move after unloading, recover missing ground for placement and Move, verify command ownership and clear the field.
 - **Deferred.** Keep the law-only firing limitation, inconsistent long-range performance and failed Parked Car result visible. Reconstruction of the original camera path is deferred. Leave issue #1 open.
-- **Integrated acceptance still pending.** Run the remaining transport regressions, the 40v40 comparison and one continuous 30-minute mixed session on the milestone build. Include travel, city encounters, reinforcement, command interruptions, streaming, queues and cleanup. Preserve strict identity, seat and ownership checks throughout.
+- **Integrated checks completed with limits.** The uninterrupted session lasted 31 min 18 s. A separate matched 40v40 produced 15/15 post-fight arrivals. Overflow, seat recovery and cleanup passed. One borrowed car failed to reach its goal and unloaded automatically. Native stationary retry remains unconfirmed. The wider transport matrix is deferred.
 
 ## Phase 2 — Advanced RTS controls (high)
-Use a unified order lifecycle rather than disconnected command handlers. Preserve Move, Attack, Attack Move, Hold and Garrison. Keep Follow as camera behaviour.
-- Immediate milestone: explicit Stop (cancel active and queued orders), Patrol (repeatable route with cancellation), Shift-click waypoint queue, keyboard control groups, conflict-free team switching and feedback.
-- Define clear order replacement, interruption, completion and cancellation semantics. Validate dead/stale selections and team isolation; retain existing orders on other teams.
-- Persist custom squad templates and verify their contents after restart. Coordinate HUD and input changes with the parallel Phase 5 UI chat. That chat owns visual design, layouts, typography and artwork. This branch owns runtime integration, installation and gameplay verification. Preserve the current visual design during these controls changes.
+**Implemented and exercised on `b6deb32`.** The [control guide](../../README.md#command-selected-troops) and [test record](../testing/integrated-milestone.md) cover the following behaviours.
+
+- Infantry use a shared order lifecycle with cancellation, replacement, completion and combat interruption. Stop, Patrol and Shift-click queues coexist with Move, Attack, Attack Move, Hold and Garrison. Follow remains camera behaviour. Vehicle routes retain separate driver, seat and speed checks.
+- Each command team has nine keyboard shortcuts. Ctrl assigns, Shift recalls and Ctrl+Shift clears a number. Unmodified numbers, comma and period remain available. Dead, stale or newly mounted soldiers cannot grant control of another crew.
+- Nine named squad slots use versioned VISE storage. A fresh script instance reloaded a saved mixed Wedge and deployed its exact kits. The game process stayed open.
+- The parallel Phase 5 UI chat owns visual design, layouts, typography and artwork. Runtime integration, installation and gameplay verification remain here. Before merging UI work reconcile `rts_mouse.luau`, `rts_hud.luau`, `rts_catalogue.luau` and `rts_editor.luau` with this build. Keep the placement team, world selection, faction filter and input capture independent.
 - Later: bounded Seek & Destroy, persistent Stay Mounted (explicit unloading overrides automatic dismount restriction; does not imply mounted combat).
 - Investigate Defend Area and separate Fire at Will / Hold Fire / Return Fire behaviours; respect diplomacy and existing engagement rules. Do not claim native support without evidence.
-- Keep contextual controls compact; use existing artwork. Current comma/period and number-key bindings require a conflict review before changes.
+- Keep contextual controls compact and reuse the existing artwork. Verify the documented shortcuts when changing input handling.
 
 ## Phase 3 — Vehicle expansion (high, later)
 Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; SWAT tactical vans/armoured transport; Mafia sedans/SUVs; Cartel pickups/off-road; Security SUVs/vans; Rangers utility/off-road; Kingfishers pickups and eventually boats. These are candidate categories, not verified models. Current catalogue has a shared Vapid Shuttle.
@@ -65,7 +67,7 @@ World markers: approved minimalist design with small dark badge, team-color dot,
 - Reuse the original icon pack and matching runtime atlas/metadata. Record native input, clipping and sprite-budget results separately from HTML checks. Publish a coherent checkpoint with handoff and rollback; mark design approval, implementation, offline tests and live acceptance separately.
 
 ### Persistence
-Persistent squad templates are an immediate milestone item despite broader UI polish being later: replace session-only Alpha/Bravo/Charlie limitation with safe disk persistence, custom names and human-readable versioned JSON. Preserve existing templates and settings; handle invalid data and migration. Later consider saved battle configurations, custom locations, scenario import/export.
+Retain the implemented squad library, custom names, migration and protection against overwriting unrecognised records. Saved battle configurations, custom locations and scenario import/export remain backlog.
 
 ## Feasibility estimates (not native acceptance)
 Very high / low: persistent squad templates, control groups, Stop.
@@ -75,22 +77,24 @@ Medium / high: convoys, advanced building defence.
 Unconfirmed / high: mounted combat.
 Unconfirmed / very high: naval and aerial units.
 
-## Next milestone acceptance — RTS Core & Stability
+## Milestone acceptance — RTS Core & Stability
 ### Development progress · 28 December
 
 * `03a0c48` addressed idle focus loss, placement waits, combat retries and transport readbacks. A matched 90.7 m test confirmed that both rifle users fired after closing to 56.4 m. See [field measurements](../testing/field-measurements.md).
-* `783bdbd` recovered a distant street failure in the live game. All nine post-fight survivors reached new destinations across two squads. Individual and group placement and interrupted cleanup passed. `e1d0dea` recovered a separate missing surface by repeating the original ray. [Issue #1 remains open](../testing/city-recovery.md) pending integrated checks and confirmation of the original route.
+* `783bdbd` recovered a distant street failure in the live game. All nine post-fight survivors reached new destinations across two squads. Individual and group placement and interrupted cleanup passed. `e1d0dea` recovered a separate missing surface by repeating the original ray. [Issue #1 remains open](../testing/city-recovery.md) because the original camera path and ambient NPC behaviour are still unconfirmed.
 * The combined city build `e1d0dea` passed 197 offline groups and strict validation of 17 scripts. Both views passed post-fight Moves and reinforcement checks. [Moving the player](../research/player-streaming.md) introduced a player collision failure at distance. The trial was removed and the development architecture remains unchanged.
 * [Phase 1 checkpoint `04e53fd`](../testing/phase-1.md) handles the Police/SWAT combat conflict. All six Patrol members reached fresh destinations and engaged eligible Security opponents. Police-only firing remains blocked. Four shuttle riders boarded, completed a queued drive and disembarked. Parked Car and long-range consistency failed their focused checks. The runtime passed 201 groups and 17 strict scripts.
-* The essential retest on `04e53fd` confirmed one alternate seat, a safe passenger split, one queued dispatch and independent arrivals. Cancellation, post-unload movement and shallow city recovery also passed. Reconcile the preserved Phase 2 implementation and run the full acceptance checks once integrated.
+* The essential retest on `04e53fd` confirmed one alternate seat, a safe passenger split, one queued dispatch and independent arrivals. Cancellation, post-unload movement and shallow city recovery also passed. The [integrated checks on `b6deb32`](../testing/integrated-milestone.md) confirmed post-fight orders and reinforcement in both views. One overhead soldier stalled and was unavailable for two orders before dying. That cause remains unknown.
 
-- [ ] Investigate and address city/streaming and combat reliability; report residual unknowns.
-- [ ] Unified order lifecycle with Stop, Patrol and waypoint queue.
-- [ ] Keyboard control groups and documented conflict-free bindings.
-- [ ] Persistent custom squad templates, including restart verification.
-- [ ] Extended mixed gameplay, transport verification and performance checks.
-- [ ] Offline regression, strict VISE validation and focused live acceptance; document installed and pushed revisions and rollback.
-Later phase items remain backlog unless separately selected for implementation. Owner playtesting of the overnight build is recommended before major runtime changes; do not treat Codex test records as owner acceptance.
+- [x] Complete the revised essential Phase 1 checks and document remaining city and combat limitations.
+- [x] Integrate Stop, Patrol, waypoint queues and order interruption and replacement.
+- [x] Exercise keyboard control groups, team switching and unmodified battle keys.
+- [x] Verify disk-backed custom squads after a VISE script restart.
+- [x] Run a continuous 30-minute mixed session, focused transport regressions and a separate 40v40 comparison. See the failed drive and unconfirmed retry above.
+- [x] Verify 233 regression groups, 20 strict scripts, installed files, rollback and final cleanup.
+- [ ] Owner playtesting and acceptance.
+
+Deferred items remain open with their last measured status. Later phases remain backlog unless separately authorised.
 
 ## Development constraints
-Work on develop/experiment-03 only. Preserve local changes, saves, settings and unrelated mods; no main/release changes. Use existing dependencies and development install workflow; no unnecessary rebuilds or release packages. Never hot-reload during active encounters or pending cleanup. Keep raw logs and gameplay captures private. Publish coherent checkpoints and update handoff and issue evidence; distinguish implemented, offline tested, live tested, owner accepted, and blocked. No game launch or runtime changes are made by this documentation commit.
+Work on develop/experiment-03 only. Preserve local changes, saves, settings and unrelated mods; no main/release changes. Use existing dependencies and development install workflow; no unnecessary rebuilds or release packages. Never hot-reload during active encounters or pending cleanup. Keep raw logs and gameplay captures private. Publish coherent checkpoints and update handoff and issue evidence; distinguish implemented, offline tested, live tested, owner accepted, and blocked. The [handoff](../../HANDOFF.md) identifies the installed runtime separately from documentation commits.

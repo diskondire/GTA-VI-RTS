@@ -129,7 +129,7 @@ GTA must confirm the interior and room. Select an occupant or squad and press **
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | Minus and equals | Adjust gain. In diagnostics M / T / Y change source / timing / invert Y |
 
-There is no fixed battlefield radius. The engine must provide ground, collision, pathing and a valid environment for each action. Distant areas may stop simulating until the camera returns. Free flight can zoom to 0.65 m at the default pitch. There is no automatic ground clearance. The camera can intersect walls, trees or roofs. Home restores the overview. Right-click terrain tests the visible surface. A subsequent click replaces an unfinished pick.
+There is no fixed battlefield radius. The engine must provide ground, collision, pathing and a valid environment for each action. Distant areas may stop simulating until the camera returns. Free flight can zoom to 0.65 m at the default pitch. There is no automatic ground clearance. The camera can intersect walls, trees or roofs. Home restores the overview. Right-clicking terrain tests the visible surface. A new ordinary order replaces an unfinished pick. Shift-clicking open ground queues the next destination while the previous check finishes. A right-click on a shuttle can still board it with Shift held.
 
 ## Installation
 
@@ -155,4 +155,4 @@ Camera cleanup checks which camera is rendering before switching back to gamepla
 
 ## Offline checks
 
-With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. Native acceptance requires a separate in-game run. See [HANDOFF.md](HANDOFF.md).
+With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. The [integrated test record](docs/testing/integrated-milestone.md) covers live orders, city recovery, transport limitations and the 40v40 comparison. See [HANDOFF.md](HANDOFF.md) for the installed revision and rollback.

@@ -1,12 +1,28 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Installed development build · 28 December 2026, Singapore
+
+**[`b6deb32`](https://github.com/diskondire/GTA-VI-RTS/commit/b6deb327afb1b2a60b88ccb3cfcd36f39fe3fe6b) on `develop/experiment-03`** integrates the Phase 2 controls with stability baseline `04e53fd`. The [integrated test record](docs/testing/integrated-milestone.md) separates live results, offline coverage and failed checks. All 68 installed files matched the tested Git index. The final export passed 233 regression groups and strict validation of 20 scripts.
+
+* **Controls.** X stops. Z starts Patrol. Shift-click ground to append up to eight destinations including the active one. Ctrl+1–9 assigns a selection for the command team, Shift+1–9 recalls it and Ctrl+Shift+1–9 clears it. See [controls and order behaviour](README.md#command-selected-troops). Keep the placement team, catalogue filter and field selection separate.
+* **Persistence.** The builder supports nine named slots. Alpha's original Wedge and three individual kits were saved, read from disk after a VISE script restart and deployed twice. Keep `scripts/.data/rts_mouse.json` through upgrades and rollback. The game process stayed open.
+* **Live results.** One uninterrupted 31 min 18 s run included four battles, reinforcements, transport and eight field cleanups. The separate Meadow 40v40 finished with 15/15 fresh arrivals. Median sampled frame time in combat was 24.1 ms versus 25.0 ms on `112e73c`. Sampled p95 was 32.1 versus 31.1 ms. Neither run reported dropped HUD pieces.
+* **Open results.** [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. One overhead soldier stalled, was unavailable for two orders and then fell. Both remaining troops reached a fresh Move. In the shallow view all six survivors reached both queued points. The [borrowed-car drive](docs/testing/integrated-milestone.md#transport) failed after a safe passenger split. Both soldiers recovered on foot. There was no observed stationary retry.
+* **Exit.** At 10:48:34 SGT the field was clear, streaming focus released and RTS off after two camera checks. The original game remained running. The private observer was stopped. No diagnostic scripts remain installed.
+
+**Rollback.** The private `rollback-04e53fd` and original `rollback-112e73c` each passed all 66 SHA-256 checks including the unchanged pointer. Wait for Field clear and RTS off. With the game closed, restore the matching 65 files and remove only the three added libraries `rts_groups.luau`, `rts_orders.luau` and `rts_templates.luau` from `scripts/lib` after verifying their identities. Keep the squad data, pointer, UI kit, unrelated mods, settings and saves intact.
+
+**Scope.** Owner playtesting is pending. The [roadmap](docs/roadmap/rts-core-and-stability.md) defers wider transport cases, positive Parked Car, native law-only combat, long-range tuning and the original camera path. Keep the existing player and streaming architecture.
+
 ## Final owner-approved Phase 5 UI · 28 December 2026, Singapore
 
 Use the [final Carbon Compact Orders integration brief](docs/ui-preview/phase-5-bottom-left/README.md) for the Phase 5 UI pass. Final reference attachment: `GTA_RTS_Carbon_Compact_Orders.html` (exact file still needs to be copied into the repository; older HTML is historical). Use Carbon and Inter throughout, a 416px combined squad dock, 4 × 3 colour-coded order grid, Fire cycle, GOH-style active-team control groups at bottom centre and roster inside Teams. Remove dedicated Move/Attack/Queue buttons only after input parity. The selected catalogue is 310 CSS px wide, opens upward from the bottom left and combines a faction sidebar with two-column cards. Command teams stay upper right; squad information and orders stay bottom right, with information to the left and visible only for a valid battlefield selection. Map and Locations are approved as one workspace. Battles moves into Modules only after feature parity is verified.
 
-The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence) now carries this selection, superseding earlier right-hand catalogue / lower-left dock references for the future UI pass. This is an approved design and integration plan, not an implemented or live-tested runtime change. The parallel UI chat owns visual design, typography, layouts and artwork. Reconcile overlapping HUD and input files before applying that work. The runtime coordinator owns installation and gameplay verification. Keep the redesign outside the stability build.
+The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinement-and-persistence) now carries this selection, superseding earlier right-hand catalogue / lower-left dock references for the future UI pass. This is an approved design and integration plan, not an implemented or live-tested runtime change. The parallel UI chat owns visual design, typography, layouts and artwork. Reconcile `scripts/rts_mouse.luau` and `scripts/lib/rts_hud.luau`, `rts_catalogue.luau` and `rts_editor.luau` against `b6deb32` before integration. Preserve modal text input, one action per keypress, pending click cancellation and the versioned squad library. The runtime coordinator owns installation and gameplay verification. Keep the redesign outside the stability build.
 
-## RTS Core & Stability · 28 December 2026, Singapore
+**Input reconciliation for Carbon Compact Orders.** On the installed build, 1–9 already handle placement, command mode and staging. Ctrl+number assigns a control group and Shift+number recalls it. G and Shift+G change the underlying squad. Keep those live paths until the UI pass provides tested replacements. The proposed Group and Split actions refer to shortcut assignment and removal. Use the control-group API for those actions. The proposed fire-mode cycle and Seek & Destroy remain outside this build.
+
+## Earlier stability baseline · 28 December 2026, Singapore
 
 **[Phase 1 checkpoint](docs/testing/phase-1.md) · runtime `04e53fd`** installed on 28 December. The tested Git index matched all 65 installed files. All 201 regression groups and strict validation of 17 scripts passed. At 09:27 SGT the original game remained open and responsive, with Field clear, player at home, focus released and RTS off. The original session-only Alpha recipe was restored and checked. No temporary probes remain installed.
 
@@ -18,26 +34,13 @@ The [Phase 5 roadmap](docs/roadmap/rts-core-and-stability.md#phase-5--ui-refinem
 
 **Revised priorities and essential retest.** At 09:53 SGT the [essential checks on `04e53fd`](docs/testing/phase-1.md) passed. U cancelled a queued drive. After a stuck passenger retried a spare seat and split off, the confirmed driver departed once. Both arrived on individual orders. Shallow city placement recovered in 0.15 s and a Move in 0.25 s with 3/3 arrivals. Field clear, focus released, RTS off, game running.
 
-Resume the preserved Phase 2 work on this baseline. Integrate orders, Stop, Patrol, waypoints, groups, interruptions and persistent templates. Reserve the remaining transport regressions, uninterrupted mixed 30 minutes and matched 40v40 comparison against `112e73c` for the integrated build. Defer the original camera path, law-only firing, long-range tuning and broader Parked Car work. Their outstanding results remain in the status table.
-
-Use the private `rollback-04e53fd` as the stability rollback. Keep the original `rollback-112e73c` too. Both include 65 files and the unchanged pointer with SHA-256 manifests. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
-
 ## Earlier development checkpoint · 28 December 2026, Singapore
 
 The preceding runtime was [112e73c](https://github.com/diskondire/GTA-VI-RTS/commit/112e73c75f156ce8d938e69a1a375c0cc8744ef3) on the [development branch](https://github.com/diskondire/GTA-VI-RTS/tree/develop/experiment-03). It included the expanded catalogue, squad builder and battle selectors. All 65 installed files matched at intake. See the [controls and installation guide](README.md), [catalogue reference](docs/ui-preview/compact-catalogue/README.md) and [earlier experiments](docs/testing/earlier-experiments.md).
 
-## Next development milestone — owner approved
+The following sections describe the earlier installation. The current controls, on-disk squad library and rollback are recorded at the top.
 
-See [RTS Core & Stability roadmap](docs/roadmap/rts-core-and-stability.md). Prioritize stability, a unified order lifecycle with Stop/Patrol/waypoint queues, keyboard control groups, persistent squad templates and extended regression testing. Later phases remain backlog. This documentation update does not change the installed runtime or establish owner acceptance.
-
-## Review first
-
-1. **City recovery.** At the original waypoint, repeat the owner's camera path and gunfight. After victory command surviving troops, then deploy one individual and an ordinary group. Use Backspace and wait for Field clear. On a recurrence, preserve the first failed Move reason, collision recovery result and placement status privately. [Incident analysis for issue #1](docs/testing/city-recovery.md) distinguishes the confirmed reinforcement failure from the unproven cause of the Move rejections.
-2. **Combat.** Compare open sight and cover after a far approach. Check actual shooting or ammunition, target health and movement. A combat task can be dropped and a retry can still fail. See [paired trials, placement measurements and vehicle tests](docs/testing/field-measurements.md).
-3. **Transport.** Use an empty, parked, unlocked, unclaimed road car with the engine off for a positive Parked Car check. Test Hijack separately. A locked car may stay unlocked after a break-in. Inspect both the crew and any split foot soldier before a fresh order.
-4. **Catalogue.** Try **Groups → Build** with a mixed group, save it and select it for one side in **Modules**. Check the kit count when armor is requested. Stock armor is a useful fallback on unsupported models. Saved squads live in memory through field resets and F2 until a script reload or game exit.
-
-## Changes
+### Changes on the earlier build
 
 * The [compact catalogue](docs/ui-preview/compact-catalogue/README.md) implements Units, Groups, Modules, roster filters, search, kit details, a separate destination and an explicit placement button. Choosing Police or Mafia filters available roles. Blue, Red, Green and Violet determine ownership and diplomacy. The lower-left dock combines selection, status and supported orders in this earlier runtime. The alternative minimap and older large command grid remain cancelled; the later compact bottom-right Phase 5 dock is separately selected above.
 * Seven faction collections plus All factions cover 12 roles and 15 built-in groups. Build edits a copy with two to five members, individual kits and four formations. Saving or replacing Alpha, Bravo or Charlie leaves deployed actors unchanged. Ordinary deployment reports the verified kit count when it falls short. Modules can fill Blue and Red with independent repeating preset or saved rosters. The number keys and Battles menu still use team loadouts.
@@ -47,7 +50,7 @@ See [RTS Core & Stability roadmap](docs/roadmap/rts-core-and-stability.md). Prio
 * Garrison spreads exits across the doorway and checks exterior clearance. Transport waits for the actual driver and exact passenger reads. Verified grouped overflow and a timed-out passenger safely on foot can split once, letting the verified crew use its queued drive. A contradictory vehicle reading suspends the affected unit. Unknown vehicles are never adopted.
 * Every outstanding tracked request retains its own ledger entry. A pending cleanup can outlive camera shutdown. Wait for Field clear. Never hot-reload, switch saves or remove scripts with an encounter or cleanup pending. After a stall, each new End press allows one more normal exit attempt for a verified live rider in a stopped vehicle. The automatic cleanup budget stays bounded. Unverified occupants and identity conflicts stay protected even if cleanup cannot finish.
 
-## Verification
+### Verification on earlier builds
 
 * **Offline.** 174 groups passed with the repository runner and the existing luau-web 1.5.1 installation. The local VISE strict validator checked all 17 Luau files in staging and in the game, with no warnings or errors. The final atlas had 555 non-overlapping cells and 46 matching overlay icons. Cases include collision loss, order cancellation, model reuse, out-of-order and late results, partial failure, repeated exit failure, foreign occupants, route replacement, dropped combat tasks and HUD input. The mock does not establish native AI or graphics behaviour.
 * **Live on `112e73c`.** Meadow 5v5 used a saved Alpha against River crew. Red won. At **40v40**, Trail patrol and River crew filled all 80 slots in the expected order. Blue won. Seven survivors and three new reinforcements completed two new moves. The peak reported in the 40v40 trial was 280 HUD pieces with zero drops. A deliberately unsupported armor request showed two verified kits for three deployed soldiers.
@@ -56,11 +59,11 @@ See [RTS Core & Stability roadmap](docs/roadmap/rts-core-and-stability.md). Prio
 * **Live on earlier builds in this session.** Two post-fight recovery runs at the city waypoint, Attack Move resumption, Hold, ordinary Move and all six primary weapons with and without a shuttle screen on `c004209`. Occupied takeover, a blocked passenger, cancellation, queued drive and fresh foot orders on `ae72e31`. Five confirmed entries and exits and Room View on `eb60f95`. Chart, native map and restored GPS on `24c8ad8`. A truck with two usable seats, manual attack and a four-team truce on `45a620f`. The [measurement record](docs/testing/field-measurements.md) separates these trials.
 * **Limits.** The original streaming fault did not recur. Its trigger, the reason for the earlier Move failures and any impact on ambient NPCs remain unknown. Native fire depends on sight and AI. Some vehicle routes failed and unloaded. The strict Parked Car command rejected the tested candidates. A final read-only survey at three sites found no eligible car. A successful Hijack of a parked car is a distinct case. Foreign occupant changes mid-trip, recovery after three failed exit attempts and transient overflow uncertainty have offline coverage. A persistent ambiguous read can leave a soldier grouped or keep cleanup pending.
 
-## Installation and rollback
+### Historical installation and rollback
 
 The single-player session used GTA VI 1.0.2.1, VISE 1.0.0 with 6,829 verified handlers and the existing RTS Pointer 0.4.0. The game was already running. The pointer and bundled UI kit were kept in place. A private backup of the incoming installation matches `a28f97e` allowing line endings. Restore its complete set of 16 Luau files and two PNGs only with the field clear and RTS off, preferably with the game closed. Keep unrelated files intact. The 46 newer overlay icons were absent in that initial build. The preceding installed runtime was `18d430e` with the builder. For the last build before the roster expansion, use `8fa2b70`. Both have 65 files. Restore a complete matching atlas, metadata, scripts and icons together.
 
-## End state · 03:23 SGT
+### Earlier end state · 03:23 SGT
 
 Input stopped with controls released. Backspace confirmed Field clear. Home cleared streaming focus. End restored the camera and reported RTS OFF on the second cleanup check. The previously running game remained open. No active diagnostic helpers or pending owned entities were reported. All local runtime files were compared with the installed set after testing. The last test left one example squad in Alpha in the running script. It uses Trail ranger with Duke 556, SWAT with PD-90 and 25% armor, and Police with K17. It can be replaced or cleared by the next script reload. No squad was written to disk.
 
