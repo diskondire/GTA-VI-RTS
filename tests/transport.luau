@@ -60,6 +60,137 @@ local function rejectedEdit(v)
 end
 
 fake.ground=5
+do
+    local Crew=require("crew_plan")
+    local one,first=create(3)
+    R.enqueue(r,3,{x=-1,y=20,z=5}) step(10)
+    local two=assert(r.vehicles[2])
+    local vans={one,two}
+    local units={}
+    for i=1,13 do
+        local u=soldier(1,i*2-4,10)
+        u.selected,u.team=true,if i<7 then 1 else 2
+        table.insert(units,u)
+    end
+    local calls=fake.unitsCalls
+    local plan=assert(Crew.plan(r,vans,units))
+    local a,b=plan.cars[1].crew,plan.cars[2].crew
+    assert(#a==6 and #b==6 and #plan.overflow==1 and Crew.current(r,plan))
+    assert(a[1]==units[12] and b[1]==units[1],"driver tie should use the serial")
+    local seen={}
+    for _,car in plan.cars do
+        for _,u in car.crew do
+            assert(not seen[u] and not u.ride and u.team==car.crew[1].team)
+            seen[u]=true
+        end
+    end
+    assert(not seen[plan.overflow[1]] and not plan.overflow[1].ride)
+    assert(not Crew.plan(r,{one,one},units) and not Crew.plan(r,vans,{units[1]}))
+    assert(not Crew.plan(r,vans,{units[1],units[1]}))
+    for _,pair in {{one,"model","unknown"},{two,"borrowed",true},{two,"trip",{}},{one,"capacity",3},
+        {plan.overflow,1,a[1]},{two,"handle",one.handle},{one,"pos",{}},{one,"claimed",false},{a[1],"side",2},{b[1],"selected",false},
+        {units[9],"ride",{}},{a[3],"id",500},{b[2],"team",3},{units[6],"vehicleWait",r.now},
+        {a[4],"order",{kind="Seek"}},{r,"staging",true},{r,"cleaning",true}} do
+        local obj,key,value=table.unpack(pair)
+        local prior=obj[key]
+        obj[key]=value
+        assert(not Crew.current(r,plan),key)
+        obj[key]=prior
+    end
+    assert(Crew.current(r,plan) and fake.unitsCalls==calls)
+    for n=1,15 do
+        one.capacity=n
+        local small=Crew.plan(r,{one},units)
+        assert(#small.cars[1].crew==math.min(n+1,6) and #small.overflow==13-math.min(n+1,6))
+    end
+    one.capacity=plan.cars[1].capacity
+    print("PASS P3 crew proposals check driver priority, squad cohesion, capacity, duplicate references, stale ownership and overflow without native calls")
+
+    -- An occupied extra seat and a changed native owner each veto boarding
+    -- independently of a matching cached proposal.
+    local before=fake.enters
+    first.seats[6]=string.rep("F",16)
+    assert(Crew.current(r,plan) and not M.board(r,one,a,R.note) and fake.enters==before)
+    first.seats[6]=nil first.owned=false
+    assert(not M.board(r,one,a,R.note) and fake.enters==before)
+    first.owned=true
+    local second=actor(two.handle)
+    for _,case in {"ownership","speed","backseat","busy","warp","foot","dead","model"} do
+        local passenger=actor(b[4].handle)
+        if case=="ownership" then second.owned=false
+        elseif case=="speed" then second.speed=0.3
+        elseif case=="backseat" then second.seats[6]=string.rep("F",16)
+        elseif case=="busy" then fake.busySeat=-1
+        elseif case=="warp" then second.warpSeat=3
+        elseif case=="foot" then passenger.entering=true
+        elseif case=="dead" then passenger.hp=0
+        else second.model="unknown" end
+        local writes=fake.writes
+        assert(not Crew.dispatch(r,plan,R.note) and fake.enters==before and fake.writes==writes,case)
+        second.owned,second.speed,second.seats[6],fake.busySeat=true,0,nil,nil
+        second.warpSeat,passenger.entering,passenger.hp,second.model=nil,nil,150,two.model
+    end
+    local original=M.board
+    M.board=function(field,van,squad,note)
+        local result=original(field,van,squad,note)
+        second.speed=1
+        return result
+    end
+    assert(not Crew.dispatch(r,plan,R.note) and fake.enters==before+6)
+    M.board=original
+    second.speed=0 step(7)
+    assert(not next(one.seats) and not next(two.seats))
+    before=fake.enters
+    plan=assert(Crew.plan(r,vans,units))
+    local batch=assert(Crew.dispatch(r,plan,R.note))
+    assert(Crew.status(r,batch)=="boarding" and not Crew.current(r,plan))
+    print("PASS P3 fleet preflight rejects changed second vehicle before the first write and drains a mid-dispatch refusal")
+    assert(fake.enters==before+12 and not M.verifiedCrew(r,one) and not M.verifiedCrew(r,two))
+    for _,car in plan.cars do
+        for _,u in car.crew do enter(u,car.vehicle) end
+    end
+    step(8)
+    assert(M.verifiedCrew(r,one) and M.verifiedCrew(r,two))
+    assert(not plan.overflow[1].ride and plan.overflow[1].team==2)
+    assert(Crew.status(r,batch)=="ready")
+    local rider=a[2]
+    local seat=rider.ride.seat
+    one.seats[seat]=nil
+    assert(Crew.status(r,batch)=="changed")
+    one.seats[seat]=rider
+    local ride=a[1].ride
+    a[1].ride=table.clone(ride)
+    assert(Crew.status(r,batch)=="changed")
+    local exits=fake.exits
+    assert(not Crew.cancel(r,batch,R.note) and not one.unload and two.unload)
+    assert(fake.exits==exits+6 and not Crew.cancel(r,batch,R.note))
+    a[1].ride=ride
+    M.unload(r,one,R.note)
+    step(6)
+    for _,u in units do if u.ride then leave(u) end end
+    step(8)
+    R.reset(r) step(10) empty()
+    assert(not Crew.current(r,plan))
+    r=R.new()
+    print("PASS P3 two mocked shuttles use the transport controller to refuse invalid occupancy and ownership, wait for all 12 confirmations, unload and drain")
+end
+
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,15,14)
+    local n,w=fake.enters,fake.writes
+    fake.busySeat=-1
+    assert(not M.board(r,van,{a,b},R.note) and not a.ride and not b.ride)
+    assert(fake.enters==n and fake.writes==w and not next(van.seats))
+    fake.busySeat=nil body.warpSeat=0
+    assert(M.board(r,van,{a,b},R.note) and a.ride.seat==-1 and b.ride.seat==1)
+    assert(M.stop(r,van)) step(6)
+    assert(not next(van.seats) and not a.ride and not b.ride)
+    R.reset(r) step(5) empty()
+    print("PASS P3 busy driver blocks every boarding write and new shuttle reservations skip warp-only seats")
+end
+
+-- PASSENGER TESTS
 local issued=fake.issued
 for kind=1,3 do
     fake.occupied=kind
@@ -641,6 +772,49 @@ do
         print("PASS Stop brakes through the verified borrowed driver, keeps riders aboard and never claims the vehicle")
     end
 
+    do
+        for _,case in {"still","settle","speed","return","protected","unknown","obstacle","cancel","timeout"} do
+            local loan=assert(M.borrow(r,{d},spawn,R.note))
+            local n=fake.drives
+            enter(d,loan) step(4)
+            assert(M.drive(r,loan,goal,R.note))
+            local trip=loan.trip
+            local start=trip.start
+            if case=="settle" or case=="speed" then street.x+=0.3 end
+            if case=="return" then street.x+=1.2 end
+            if case=="protected" then street.scripted=true end
+            if case=="protected" or case=="speed" then street.speed=0.4 end
+            if case=="unknown" then street.speed=0/0 end
+            step(6)
+            street.speed,street.scripted=0,false
+            if case=="return" then street.x=21 end
+            if case=="obstacle" then fake.occupied=2 end
+            if case=="cancel" then assert(M.stop(r,loan)) end
+            step(88)
+            assert(fake.drives==n+1 and not trip.retried)
+            step(22)
+            fake.occupied=nil
+            local retry=case=="still" or case=="settle" or case=="timeout"
+            assert(fake.drives==n+(if retry then 2 else 1) and trip.start==start,case)
+            if retry then assert(trip.retryResult=="issued")
+            elseif case=="obstacle" then assert(trip.retryResult=="Choose clear road")
+            elseif case=="unknown" then assert(trip.unknownSpeed and not trip.retried)
+            elseif case=="cancel" then assert(not loan.trip and not loan.pending and not trip.retried)
+            else assert(trip.departed and not trip.retried,case) end
+            if case=="protected" then assert(trip.protectedReads>0 and trip.peakSpeed==0.4) end
+            if case=="return" then assert(trip.peakDistance>1) end
+            if case=="timeout" then
+                step(134)
+                assert(loan.unload and not loan.trip and fake.drives==n+2)
+            else M.unload(r,loan,R.note) end
+            step(5) leave(d) step(6)
+            assert(not next(r.vehicles) and not d.ride)
+            street.x=21
+            untouched(street)
+        end
+        print("PASS P3 borrowed drive samples, suspension, lost speed, obstacle, one stationary retry, Stop and original timeout")
+    end
+
     local borrowed=assert(M.borrow(r,{d,p},spawn,R.note),r.status)
     assert(borrowed.borrowed and not borrowed.claimed and borrowed.ready and borrowed.handle==h)
     assert(d.ride.seat==-1 and p.ride.seat==0 and #r.vehicles==1)
@@ -755,7 +929,27 @@ do
         street.speed=0
         print("PASS Stop during a moving takeover releases only our approach and leaves the civilian driver untouched")
     end
-    local start=fake.enters
+    do
+        for _,queued in {true,false} do
+            local car=assert(M.borrow(r,crew,point,R.note))
+            if queued then M.drive(r,car,goal,R.note) end
+            local sent,trips=fake.enters,fake.drives
+            street.seats[-1]=nil
+            enter(d,car)
+            street.speed=1 step(6)
+            assert(p.ride.waiting)
+            -- Let the previous poll see movement, then make the first
+            -- stopped observation coincide with the reservation deadline.
+            if queued then car.pending.untilTime=r.now+0.05 else p.ride.since=r.now-65 end
+            street.speed=0 step(6)
+            assert(not p.ride and not car.pending and car.unload and fake.enters==sent and fake.drives==trips)
+            leave(d) step(6)
+            assert(not next(r.vehicles))
+            street.seats[-1]=foreign
+        end
+        print("PASS P3 takeover passenger wait expires before late entry with or without a queued drive")
+    end
+    local start,priorStops=fake.enters,actor(d.handle).driverStops or 0
     fake.occupied=2 -- direct hit must win even in a packed parking lot
     borrowed=assert(M.borrow(r,crew,point,R.note),r.status)
     fake.occupied=nil
@@ -773,7 +967,7 @@ do
     assert(not borrowed.settling)
     print("PASS front-seat crossover is observed without adopting a driver as a passenger or dispatching early")
     assert(not borrowed.originalDriver and fake.enters==start+2 and not p.ride.waiting and fake.drives==trips)
-    assert(actor(d.handle).driverStops==1)
+    assert(actor(d.handle).driverStops==priorStops+1)
     -- GTA may reserve the passenger seat before either the count or the
     -- actual seated animation agrees. No premature drive or mass ejection.
     street.seats[0]=p.handle
@@ -787,7 +981,7 @@ do
     assert(borrowed.trip and fake.drives==trips+1 and street.goal.x==goal.x)
     street.speed=4
     M.unload(r,borrowed,R.note) step(23)
-    assert(actor(d.handle).driverStops>=3 and not actor(d.handle).leaving)
+    assert(actor(d.handle).driverStops>=priorStops+3 and not actor(d.handle).leaving)
     street.speed=0.04 step(5)
     print("PASS passenger animation and delayed counts retain the crew, driver brakes until safe unload")
     leave(p) leave(d) step(5)

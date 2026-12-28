@@ -1,5 +1,11 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Phase 3 · Isolated offline branch
+
+The owner authorized offline vehicle development on `develop/phase-3-vehicles` from `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. The [vehicle test record](docs/testing/phase-3-vehicles.md) covers the crew planner and boarding adapter, model and preset provenance, borrowed-car safeguards and passive Shuttle observer. All 290 offline groups, eight Python tests and strict VISE validation passed. The added models and passenger fire remain disabled. Only the transport controller differs under `scripts/`. Live behaviour is unverified. No Phase 4 changes are included.
+
+Keep the installed runtime at `e25def5`. P2B live verification, integration and installation are on hold pending owner authorization. The earlier publication record follows.
+
 ## P2B offline publication and development hold · 28 December 2026
 
 **Development is paused for RydeME testing. Resume P2B live verification only with explicit owner authorization.** The published branch is `develop/experiment-03`. No game launch, input, reload, installation or live state check accompanied publication.

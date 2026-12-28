@@ -409,9 +409,19 @@ end
 
 local function board(r,v,squad,note)
     if not Orders.oneSide(squad) then note(r,"Use one team") return end
-    if r.cleaning or Factions.locked(r) or not v.ready or not identity(v,false)
+    if r.cleaning or Factions.locked(r) or v.suspended or v.settling or not v.ready or not identity(v,false)
         or not manifest(v,false) or not slow(v,0.8) or v.unload or v.trip or v.stopping
         or (v.pending and v.pending.continuation) then note(r,"Transport unavailable") return end
+    -- An empty handle alone does not guarantee a reservable driver seat.
+    -- Never add riders to an orphaned or exiting crew.
+    local pilot=v.seats[-1]
+    if next(v.seats) and (not pilot or not pilot.ride or pilot.ride.v~=v or pilot.ride.seat~=-1
+        or pilot.side~=v.side or not pilot.claimed or not Factions.alive(pilot)
+        or not table.find(r.units,pilot) or not I.live(pilot)
+        or (pilot.ride.phase~="boarding" and (pilot.ride.phase~="aboard" or not seated(pilot.ride,pilot)))) then
+        note(r,"Check driver and seats")
+        return
+    end
     local count=0
     for _,u in squad do
         if count>=math.min(6,v.capacity+1) then break end
@@ -420,7 +430,9 @@ local function board(r,v,squad,note)
             or not I.live(u) or not onFoot(u) then continue end
         for slot=1,if v.slots then #v.slots else math.min(6,v.capacity+1) do
             local i=if v.slots then v.slots[slot] else slot-2
-            if v.seats[i] or seat(v,i)~=empty or call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,i)~=true then continue end
+            if i>=0 and not v.seats[-1] then note(r,"Driver seat unavailable") return end
+            if v.seats[i] or seat(v,i)~=empty or call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,i)~=true
+                or (i>=0 and call("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",v.handle,i)~=false) then continue end
             if v.borrowed and (slot~=count+1 or not identity(v,false)
                 or call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS","h->i32",v.handle)~=1
                 or not manifest(v,count==0) or not slow(v,0.1)) then
@@ -449,6 +461,30 @@ local function board(r,v,squad,note)
     if count>0 and count<#squad then rememberOverflow(v,squad) end
     note(r,if count>0 then string.format("Boarding %d / %d",count,#squad) else "Select same-side infantry")
     return count>0
+end
+
+-- Check all proposed groups before committing the first crew. This is
+-- only a snapshot. Actual boarding must repeat its own per-seat checks.
+function Motor.canBoardEmpty(r,v,squad)
+    if r.cleaning or r.staging or r.equip or Factions.locked(r) or not table.find(r.vehicles,v)
+        or v.borrowed or not v.claimed or v.model~=Motor.model or not v.transport or not v.ready
+        or v.gone or v.suspended or v.settling or v.pending or v.trip or v.stopping or v.unload
+        or next(v.seats) or #squad==0 or not identity(v,false)
+        or call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)~=false or not slow(v,0.1)
+        or not manifest(v,true,true) then return false end
+    local available=1
+    for i=0,math.min(4,v.capacity-1) do
+        if call("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",v.handle,i)==false then available+=1 end
+    end
+    if #squad>available then return false end
+    local seen={}
+    for _,u in squad do
+        if seen[u] or not table.find(r.units,u) or not Factions.alive(u) or not u.claimed
+            or u.side~=v.side or u.ride or u.vehicleWait or u.equipping or u.inside or u.outSince
+            or u.move or u.target or u.advance or u.street or not I.live(u) or not onFoot(u) then return false end
+        seen[u]=true
+    end
+    return true
 end
 
 function Motor.board(r,v,squad,note)
@@ -752,6 +788,8 @@ local function drive(r,v,p,note,retry)
     -- Keep stop-for-pedestrians/cars/lights. For short manoeuvres also
     -- allow off-road avoidance and native shortcut links on 1.0.2.1.
     local flags=if length<=60 and not v.cautious then 0x00184183 else 0x00104083
+    local initial=speed(v)
+    if retry and (initial<0 or initial>=0.1) then note(r,"Standstill lost") return end
     call("TASK::TASK_VEHICLE_DRIVE_TO_COORD","h,h,v3,f32,i32,u64,i32,f32,f32->",
         driver.handle,v.handle,dest.x,dest.y,dest.z,pace,0,v.model,
         flags,2.5,if length>60 then 12 else 80)
@@ -765,8 +803,12 @@ local function drive(r,v,p,note,retry)
     if v.overflow and v.overflow.retry then v.overflow=nil end
     v.pending=nil
     v.trip={start=r.now,driver=driver.ride,goal=dest,from=v.pos,best=length,length=length,waypoints=tail,
-        progress=r.now,remaining=length,departed=not slow(v,0.1)}
-    log(string.format("Driving #%d to %.1f %.1f %.1f",v.id,dest.x,dest.y,dest.z))
+        progress=r.now,remaining=length,departed=initial>=0.1,unknownSpeed=initial<0,
+        peakSpeed=initial,peakDistance=0,samples=0,protectedReads=0}
+    -- Requested brake duration is context only. It cannot establish
+    -- whether GTA kept the temporary action after a new drive command.
+    log(string.format("Driving #%d to %.1f %.1f %.1f speed=%.2f brakeWindow=%.2f",
+        v.id,dest.x,dest.y,dest.z,initial,math.max(0,(v.tempUntil or 0)-r.now)))
     note(r,string.format("Driving #%d  %.0f m",v.id,length))
     return true
 end
@@ -784,7 +826,7 @@ local function stopDriver(r,v)
         or not seated(driver.ride,driver) or not I.live(driver) or not manifest(v,false) then return end
     if v.unload and not v.brake then call("TASK::CLEAR_PED_TASKS","h,b,b->",driver.handle,false,false) end
     call("TASK::TASK_VEHICLE_TEMP_ACTION","h,h,i32,i32->",driver.handle,v.handle,27,2500)
-    v.brake,v.holdUntil=true,r.now+1.8
+    v.brake,v.holdUntil,v.tempUntil=true,r.now+1.8,r.now+2.5
 end
 
 local function brake(r,v)
@@ -993,6 +1035,19 @@ local function step(r,v,note)
             if index==-1 then v.trip,v.unload=nil,true end
         end
     end
+    -- A passenger held for takeover has no entry task yet. Bound that
+    -- reservation even without a pending drive. Cancel before dispatch,
+    -- leaving uncertain seats on the usual guarded exit path.
+    if v.hijack and not v.unload then
+        for _,u in v.seats do
+            local ride=u.ride
+            if ride and ride.waiting and (r.now-ride.since>=65 or (v.pending and r.now>=v.pending.untilTime)) then
+                v.pending,v.overflow,v.unload=nil,nil,true
+                note(r,"Passenger wait expired")
+                break
+            end
+        end
+    end
     local travel=v.trip or v.stopping
     local pilot=v.seats[-1]
     if travel and not v.unload and (not pilot or pilot.ride~=travel.driver or not table.find(r.units,pilot)
@@ -1070,7 +1125,8 @@ local function step(r,v,note)
                     continue
                 end
                 if not onFoot(u) then continue end
-                if call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,index)==true then
+                if call("VEHICLE::IS_VEHICLE_SEAT_FREE","h,i32->b",v.handle,index)==true
+                    and call("VEHICLE::IS_SEAT_WARP_ONLY","h,i32->b",v.handle,index)==false then
                     if walkUp(r,v,u,ride) then continue end
                     ride.walkUntil,ride.waiting,ride.since=nil,nil,r.now
                     call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,-1,index,2,0)
@@ -1220,18 +1276,35 @@ local function observeStop(r,v,note)
     end
 end
 
+-- A car may nudge forward and stop close to the origin. Retain evidence
+-- across every sampled movement, even during temporary script protection.
+local function motion(v,protected)
+    local trip=v.trip
+    local moved=math.sqrt(I.distance2(v.pos,trip.from))
+    local rate=speed(v)
+    trip.samples+=1
+    if protected then trip.protectedReads+=1 end
+    trip.peakSpeed=math.max(trip.peakSpeed,rate)
+    trip.peakDistance=math.max(trip.peakDistance,moved)
+    if rate<0 then trip.unknownSpeed=true end
+    if moved>0.8 or rate>=0.1 then trip.departed=true end
+    trip.remaining=math.sqrt(I.distance2(v.pos,trip.goal))
+    return moved
+end
+
 local function route(r,v,note)
     local trip=v.trip
-    if not trip or v.settling or v.unload then return end
-    local moved=math.sqrt(I.distance2(v.pos,trip.from))
-    if moved>0.8 then trip.departed=true end
-    trip.remaining=math.sqrt(I.distance2(v.pos,trip.goal))
+    if not trip or v.unload then return end
+    local moved=motion(v,false)
+    if v.settling then return end
     if trip.remaining<trip.best-0.8 then trip.best,trip.progress=trip.remaining,r.now end
     local detour=trip.remaining>trip.best+math.max(6,trip.length*0.65)
     local near=moved>1 and trip.remaining<4.5 and math.abs(v.pos.z-trip.goal.z)<2.5
     if near or detour or r.now-trip.progress>24 then
         v.trip=nil
-        log(string.format("Drive end #%d moved %.1f remaining %.1f",v.id,moved,trip.remaining))
+        log(string.format("Drive end #%d moved %.1f remaining %.1f maxMove=%.2f maxSpeed=%.2f unknown=%s protected=%d/%d retry=%s",
+            v.id,moved,trip.remaining,trip.peakDistance,trip.peakSpeed,tostring(trip.unknownSpeed),
+            trip.protectedReads,trip.samples,trip.retryResult or "none"))
         if near and crewReady(r,v) then
             v.stopping={start=r.now,trip=trip,driver=trip.driver}
             brake(r,v)
@@ -1242,11 +1315,19 @@ local function route(r,v,note)
             note(r,"Route blocked - unloading")
         end
     elseif not v.pending and not trip.retried and not trip.departed and trip.remaining>=4.5
-        and r.now-trip.start>=10 and slow(v,0.1) then
+        and not trip.unknownSpeed and r.now-trip.start>=10 then
         -- Only recover a car that never set off. Do not interrupt a turn,
         -- queue in traffic or detour. Repeat all dispatch safety checks.
         trip.retried=true
-        drive(r,v,trip.goal,note,true)
+        local function reason(field,message)
+            trip.retryResult=message
+            note(field,message)
+        end
+        if drive(r,v,trip.goal,reason,true) then trip.retryResult="issued"
+        else
+            trip.retryResult=trip.retryResult or "blocked"
+            log(string.format("Retry blocked #%d %s",v.id,trip.retryResult))
+        end
     end
 end
 
@@ -1274,10 +1355,7 @@ function Motor.tick(r,s,note)
                 -- the original, occupied seat may return to a live trip.
                 if waiting(r,v) then
                     track(v)
-                    if v.trip then
-                        v.trip.remaining=math.sqrt(I.distance2(v.pos,v.trip.goal))
-                        if I.distance2(v.pos,v.trip.from)>0.8^2 then v.trip.departed=true end
-                    end
+                    if v.trip then motion(v,true) end
                     if not v.suspended then
                         v.suspended=r.now
                         log("Car #"..v.id.." waiting for "..v.temporary)
