@@ -64,6 +64,8 @@ restart()
 a.observed=string.rep("D",16)
 u.target=v
 local row=sample()
+assert(logs[#logs]:find("role=1 variant=1 personality=3456789123 cop=0",1,true))
+assert(row:find(" r=1 i=1",1,true) and not row:find(u.model,1,true))
 assert(row:find("a=2 n=? b=2",1,true) and row:find("c=1.00 l=1 k=0",1,true),row)
 a.observed=v.handle
 a.hp,a.firing,a.speed,a.ammo=123,true,3.4,97
@@ -72,6 +74,15 @@ assert(row:find("v=3.40 hp=123",1,true) and row:find("a=2 n=2",1,true)
     and row:find("ammo=97 x=1",1,true),row)
 assert(not u.shot and u.hp~=123 and u.fire.reserve~=97)
 a.hp=150
+do
+    restart()
+    a.noPersonality=true
+    assert(sample() and logs[#logs]:find("personality=? cop=0",1,true))
+    a.noPersonality=nil
+    local before=#logs
+    sample()
+    assert(#logs==before+1,"profile must only be observed once")
+end
 print("PASS opt-in observer reads actual positions, target match, speed, facing, shot, ammo and HP without changing gameplay")
 
 restart()
@@ -159,6 +170,184 @@ for _,case in {"lost","no sight","short","restored","weapon","no match","shot","
     u.discipline=nil
 end
 print("PASS close assigned facing loss needs continuous native target, combat, earlier sight and no weapon activity")
+
+-- Two survivors have just received Stop, Move and explicit Attack. Preserve
+-- their earlier lifetime shot flags, but observe this new engagement afresh.
+do
+    local priorSpeed,priorShot,priorSpent=a.speed,u.shot,u.spent
+    local function still()
+        restart()
+        O.replace(u,"Attack")
+        u.target,u.shot,u.spent=v,true,true
+        a.hp,a.speed,a.down,a.wounded,a.dying=150,0,false,false,false
+        a.fx,b.hidden=-1,true
+    end
+    still()
+    for _=1,5 do sample() end
+    assert(r.trace.incidents==0)
+    sample()
+    incident("stationary")
+    for _=1,8 do sample() end
+    assert(r.trace.incidents==1)
+    still()
+    a.fx,b.hidden=1,false
+    for _=1,6 do sample() end
+    incident("stationary")
+    assert(u.shot and u.spent and u.target==v and u.order.kind=="Attack")
+    print("PASS stationary armed nonresponse after an explicit order is observed independently of lifetime shots and sight")
+
+    for _,combat in {true,false} do
+        still()
+        if combat then a.order,a.target,a.observed="attack",v.handle,v.handle end
+        sample()
+        a.hp=122
+        for _=1,4 do sample() end
+        assert(r.trace.incidents==0)
+        sample()
+        incident("hurtquiet")
+        assert(logs[#logs]:find("since="..string.format("%.2f",r.now-4*0.44),1,true))
+    end
+    for _,case in {"stop","move","holdfire","returnfire","paused","order","weapon","peer",
+        "gap","blind hold","unknown sight","unknown combat","unknown target","unknown injury",
+        "unknown hp","unknown speed","shot","ammo","reload","ragdoll","dying","wounded","down",
+        "no ammo","speed","position","height","ally","law","unequipped","holstered","out","controller shot"} do
+        still()
+        sample()
+        a.hp=122
+        local oldLast=u.fire.last
+        for i=1,5 do
+            if i==3 then
+                if case=="stop" then O.replace(u,"Stop")
+                elseif case=="move" then O.replace(u,"Move") u.move={}
+                elseif case=="holdfire" or case=="returnfire" then u.discipline=case
+                elseif case=="paused" then u.order.readyAt=r.now+10
+                elseif case=="order" then O.replace(u,"Attack")
+                elseif case=="weapon" then u.weapon+=1
+                elseif case=="peer" then u.target=alt
+                elseif case=="blind hold" then O.replace(u,"Hold")
+                elseif case=="unknown sight" then fault="ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY"
+                elseif case=="unknown combat" then fault="PED::IS_PED_IN_COMBAT"
+                elseif case=="unknown target" then a.observed=alt.handle
+                elseif case=="unknown injury" then fault="PED::_IS_INCAPACITATED"
+                elseif case=="unknown hp" then fault="ENTITY::GET_ENTITY_HEALTH"
+                elseif case=="unknown speed" then fault="ENTITY::GET_ENTITY_SPEED"
+                elseif case=="shot" then a.firing=true
+                elseif case=="ammo" then a.ammo-=1
+                elseif case=="reload" then a.reloading=true
+                elseif case=="ragdoll" then a.ragdoll=true
+                elseif case=="dying" then a.dying=true
+                elseif case=="wounded" then a.wounded=true
+                elseif case=="down" then a.down=true
+                elseif case=="no ammo" then a.ammo=0
+                elseif case=="speed" then a.speed=1.2
+                elseif case=="position" then a.x+=1
+                elseif case=="height" then a.z+=1
+                elseif case=="ally" then assert(F.set(r,1,2,1))
+                elseif case=="law" then u.role,v.role,a.nativeAlly,b.nativeAlly=2,3,true,true
+                elseif case=="unequipped" then u.equipping=true
+                elseif case=="holstered" then u.holstered=true
+                elseif case=="out" then u.outSince=r.now
+                elseif case=="controller shot" then u.fire.last=r.now+0.1 end
+            end
+            if u.outSince or u.equipping then
+                r.now+=0.18
+                r.trace.cursor=0
+                Trace.tick(r)
+                assert(not r.trace.tracks[u])
+                u.outSince,u.equipping=nil,nil
+                sample(0.26)
+            else
+                sample(if case=="gap" and i==3 then 0.9 else 0.44)
+            end
+            fault=""
+            a.speed,a.firing,a.ragdoll,a.reloading=0,nil,nil,nil
+            a.dying,a.down,a.wounded,a.observed=false,false,false,nil
+        end
+        assert(r.trace.incidents==0,case)
+        if case=="weapon" then u.weapon-=1 end
+        if case=="height" then a.z-=1 end
+        u.role,v.role,a.nativeAlly,b.nativeAlly=nil,nil,nil,nil
+        u.discipline,u.equipping,u.outSince,u.holstered,u.fire.last=nil,nil,nil,nil,oldLast
+        assert(F.set(r,1,2,5))
+    end
+    print("PASS silent damage candidates require a continuous actionable interval after a measured HP drop")
+
+    -- A mobile combat task can be active throughout sight loss and a long
+    -- turn. A later fast casualty is not a second failure to respond.
+    local function active(auto)
+        still()
+        if auto then O.clear(u) end
+        a.fx,a.speed,a.order,a.target,a.observed=1,2.4,"attack",v.handle,v.handle
+        b.hidden=false
+    end
+    for _,case in {"manual","auto","brief","one","shot","ammo","native","gap","switch","damage",
+        "hold","route","unknown","far","no sight","idle","reload","down"} do
+        active(case=="auto")
+        b.x=if case=="auto" then 12 else 19
+        b.hidden=case=="no sight"
+        for _=1,(if case=="one" then 1 else 3) do sample(0.41) end
+        b.hidden=true
+        for i=1,4 do
+            if i==3 then
+                if case=="shot" then a.firing=true
+                elseif case=="ammo" then a.ammo-=1
+                elseif case=="native" then a.observed=alt.handle
+                elseif case=="switch" then O.replace(u,"Attack")
+                elseif case=="damage" then a.hp=130
+                elseif case=="hold" then u.discipline="holdfire"
+                elseif case=="route" then u.move={}
+                elseif case=="unknown" then fault="ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY"
+                elseif case=="idle" then a.order=nil
+                elseif case=="reload" then a.reloading=true
+                elseif case=="down" then a.ragdoll=true end
+            end
+            sample(if case=="gap" and i==3 then 0.9 else 0.41)
+            a.order,a.firing,a.observed,a.reloading,a.ragdoll="attack",nil,v.handle,nil,nil
+            u.discipline,u.move,fault=nil,nil,""
+        end
+        if case=="auto" then
+            b.x=9
+            sample(0.41)
+            for _=1,6 do sample(0.17) end
+        end
+        if case=="far" then b.x=30 end
+        a.fx=-1
+        for _=1,(if case=="brief" then 3 elseif case=="auto" then 8 else 4) do
+            sample(if case=="auto" then 0.17 else 0.41)
+        end
+        if case=="manual" or case=="auto" then
+            assert(r.trace.incidents==1 and r.trace.tracks[u].cooldown.silentturn,case)
+        else
+            assert(r.trace.incidents==0,case)
+        end
+    end
+    print("PASS active silent turns require prior forward sight, continuous native assignment and an extended blind turn")
+
+    for _,case in {"visible","flicker","rapid loss","brief","sprint","shot","reload","blind","injury"} do
+        active(true)
+        sample()
+        a.hp=118
+        for i=1,(if case=="brief" then 5 else 7) do
+            b.hidden=(case=="flicker" and i==3) or (case=="blind" and i>=3 and i<=5)
+            if i==4 then
+                if case=="rapid loss" then a.hp=63
+                elseif case=="sprint" then a.speed=5
+                elseif case=="shot" then a.firing=true
+                elseif case=="reload" then a.reloading=true
+                elseif case=="injury" then a.speed,a.wounded=0,true end
+            end
+            sample(0.41)
+            a.firing,a.reloading=nil,nil
+        end
+        if case=="visible" or case=="flicker" then
+            assert(r.trace.incidents==1 and r.trace.tracks[u].cooldown.hurtquiet,case)
+        else
+            assert(r.trace.incidents==0,case)
+        end
+    end
+    a.hp,a.speed,u.shot,u.spent,a.wounded=150,priorSpeed,priorShot,priorSpent,nil
+    print("PASS moving hurtquiet needs sustained matched combat, stable post-hit HP and repeated unobstructed sight")
+end
 
 restart()
 local first={point={x=30,y=20,z=5},attack=true}

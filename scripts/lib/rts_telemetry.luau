@@ -34,7 +34,7 @@ function Trace.toggle(r)
     if r.trace then Trace.stop(r,"toggle") return end
     if r.cleaning or not r.automatic then return end
     if emit(string.format("start v=1 t=%.2f",r.now)) then
-        r.trace={tracks={},cursor=0,next=r.now,samples=0,incidents=0,skipped=0}
+        r.trace={profiles={},tracks={},cursor=0,next=r.now,samples=0,incidents=0,skipped=0}
     end
 end
 
@@ -101,7 +101,11 @@ local function snapshot(r,u)
     if v and not owned(v) then return end
     local order=u.order
     local kind=if order then order.kind:gsub(" ","") elseif u.inside then "Garrison" else "Auto"
+    -- owned() matched the actual model and relationship group. Use the
+    -- catalogue indices only, never a raw model or actor handle.
+    local role=I.roles[u.role]
     local s={t=r.now,id=u.id,side=u.side,p=pos,kind=kind,moving=u.move~=nil,gun=u.gun or 1,
+        role=role and u.role,variant=role and table.find(role.models,u.model),
         mode=if u.discipline=="holdfire" then "H" elseif u.discipline=="returnfire" then "R" else "W",
         target=if not u.target then 0 elseif u.target==v then v.id else nil,
         hp=number(read("ENTITY::GET_ENTITY_HEALTH","h->i32",h)),
@@ -126,6 +130,8 @@ local function snapshot(r,u)
     if native==empty then s.native=0 elseif v and native==v.handle then s.native=v.id end
     if not v then return s end
     s.peer=v.id
+    -- Compare only locally validated peers, never serialize their handles.
+    s.peerHandle,s.peerSide=v.handle,v.side
     s.q=coord(v)
     if not s.q then return s end
     local dx,dy,dz=s.q.x-pos.x,s.q.y-pos.y,s.q.z-pos.z
@@ -155,10 +161,10 @@ local function dec(n)
     return if n then string.format("%.2f",n) else "?"
 end
 local function write(s)
-    return emit(string.format("sample t=%.2f id=%d s=%d p=%s f=%s v=%s hp=%s o=%s m=%s a=%s n=%s b=%s q=%s d=%s c=%s l=%s k=%s w=%d g=%s ammo=%s x=%s y=%s z=%s e=%s j=%s",
+    return emit(string.format("sample t=%.2f id=%d s=%d p=%s f=%s v=%s hp=%s o=%s m=%s a=%s n=%s b=%s q=%s d=%s c=%s l=%s k=%s w=%d g=%s ammo=%s x=%s y=%s z=%s e=%s j=%s r=%s i=%s",
         s.t,s.id,s.side,xyz(s.p),if s.x then dec(s.x)..","..dec(s.y) else "?",dec(s.speed),tostring(s.hp or "?"),
         s.kind,flag(s.moving),tostring(s.target or "?"),tostring(s.native or "?"),tostring(s.peer or 0),xyz(s.q),dec(s.d),
-        dec(s.face),flag(s.los),flag(s.combat),s.gun,flag(s.drawn),tostring(s.ammo or "?"),flag(s.shot),flag(s.reload),flag(s.down),s.mode,flag(s.permitted)))
+        dec(s.face),flag(s.los),flag(s.combat),s.gun,flag(s.drawn),tostring(s.ammo or "?"),flag(s.shot),flag(s.reload),flag(s.down),s.mode,flag(s.permitted),tostring(s.role or "?"),tostring(s.variant or "?")))
 end
 
 -- Look back through contiguous samples of one order only. No time evidence
@@ -166,6 +172,38 @@ end
 local function quiet(s)
     return s.watch and s.shot==false and s.reload==false and s.down==false
         and s.drawn==true and s.ammo and s.ammo>0
+end
+
+-- A damaged soldier can be alive but incapacitated. Only probe a quiet,
+-- stationary candidate and require known negatives. A held position behind
+-- cover is intentional. A mobile attack stalled without sight is of interest.
+local function standing(u,s)
+    if not quiet(s) or s.moving or s.kind=="Move" or u.holstered
+        or not s.hp or s.hp<=0 or not s.speed or s.speed<0 or s.speed>0.35
+        or s.los==nil or s.combat==nil or s.native==nil then return false end
+    if not s.los and (s.target~=s.peer or (s.kind~="Attack" and not s.advance)) then return false end
+    return read("PED::_IS_PED_DYING","h->b",u.handle)==false
+        and read("PED::IS_PED_INCAPACITATED","h->b",u.handle)==false
+        and read("PED::_IS_INCAPACITATED","h,b,b->b",u.handle,false,false)==false
+end
+
+-- Compare adjacent HP reads, then wait for an observed opportunity to
+-- respond. The peer is a comparison only. HP loss cannot identify an attacker.
+local function response(history,s)
+    if not s.still then return end
+    local newer,since=s,nil
+    local dropped=s.combat==false and s.target==s.peer
+    for i=#history,1,-1 do
+        local a=history[i]
+        if not a.still or a.peer~=s.peer or a.peerHandle~=s.peerHandle or a.peerSide~=s.peerSide
+            or a.target~=s.target or a.ammo~=s.ammo or newer.t-a.t>0.65 or s.t-a.t>5
+            or I.distance2(s.p,a.p)>0.6^2 or math.abs(s.p.z-a.p.z)>0.5 then break end
+        if a.hp>newer.hp and s.t-newer.t>=1.5 then return "hurtquiet",newer.t end
+        if a.combat~=false then dropped=false end
+        if dropped and not since and s.t-a.t>=2 then since=a.t end
+        newer=a
+    end
+    if since then return "stationary",since end
 end
 local function crossed(a,b)
     local x,y=a.q.x-a.p.x,a.q.y-a.p.y
@@ -177,6 +215,48 @@ end
 local function turnedAway(a)
     return a.los==false and a.face and a.face<0 and a.target==a.peer and a.native==a.peer
         and a.combat==true and not a.moving
+end
+
+-- Native combat can remain active through an entire silent turn. Separate
+-- that pre-hit pattern from a surviving actor's opportunity to respond.
+-- Reuse the recorded state, including the injury check on stationary actors.
+local function activeSilence(history,s)
+    if not s.engaged then return end
+    local away=turnedAway(s)
+    if away then
+        if s.d>20 then return end
+    elseif not s.los or s.face<0.5 or s.speed>3.5 then return end
+    local newer,start,turning,clear=s,s.t,true,0
+    local lastSight,mobile=s.t,s.speed>0.35
+    for i=#history,1,-1 do
+        local a=history[i]
+        if not a.engaged or a.peer~=s.peer or a.peerHandle~=s.peerHandle or a.peerSide~=s.peerSide
+            or a.ammo~=s.ammo or newer.t-a.t>0.65 or s.t-a.t>5 then return end
+        if away then
+            if a.d>25 or a.hp~=s.hp then return end
+            if turning and turnedAway(a) then
+                start=a.t
+            else
+                if s.t-start<1 then return end
+                turning=false
+                clear=if a.los and a.face>=0.5 then clear+1 else 0
+                if clear>=2 and s.t-a.t>=2.5 then return "silentturn",a.t end
+            end
+        else
+            -- Allow a brief sight flicker while the body is moving in a
+            -- native fight. Require two seconds after the most recent hit.
+            if a.hp~=s.hp then
+                if a.hp>s.hp and mobile and s.t-newer.t>=2 and newer.los and newer.face>=0.5 then
+                    return "hurtquiet",newer.t
+                end
+                return
+            end
+            if a.speed>3.5 or lastSight-a.t>0.9 then return end
+            if a.los and a.face>=0.5 then lastSight=a.t end
+            mobile=mobile or a.speed>0.35
+        end
+        newer=a
+    end
 end
 local function facingLoss(history,s)
     if not s.advance or s.kind~="AttackMove" or s.mode~="W" or s.d>10 or not turnedAway(s) then return end
@@ -209,6 +289,10 @@ local function detect(history,s)
         return "interruption",prev.t
     end
     if not quiet(s) then return end
+    local kind,since=response(history,s)
+    if kind=="hurtquiet" or (kind and s.kind=="Attack") then return kind,since end
+    local active,opening=activeSilence(history,s)
+    if active then return active,opening end
     local lost=facingLoss(history,s)
     if lost then return "turnaway",lost end
     local silent=s.los and s.combat==false
@@ -246,6 +330,7 @@ local function detect(history,s)
             if facing and s.t-a.t>=2 then return "inactive",a.t end
         end
     end
+    return kind,since
 end
 
 local function track(t,u,s)
@@ -259,6 +344,11 @@ local function track(t,u,s)
     -- A burst or reload may fall between our slower samples. Break the
     -- quiet interval on a newer observation by the normal battle loop.
     if h.time and u.fire and u.fire.last and u.fire.last>h.time then table.clear(rows) end
+    s.still=standing(u,s)
+    s.engaged=quiet(s) and s.mode=="W" and (s.kind=="Attack" or s.kind=="Auto")
+        and not s.moving and not u.holstered and s.target==s.peer and s.native==s.peer
+        and s.combat==true and s.hp and s.hp>0 and s.los~=nil and s.face and s.speed
+        and (s.still or s.speed>0.35)
     local kind,since=detect(rows,s)
     if kind and s.t>=(h.cooldown[kind] or 0) then
         h.cooldown[kind]=s.t+6
@@ -284,7 +374,12 @@ local function choose(r,t,priority)
     for i=1,n do
         local index=(cursor+i-1)%n+1
         local u=r.units[index]
-        if not ready(r,u) then continue end
+        if not ready(r,u) then
+            -- A brief injury or equipment change must break silence even
+            -- when that actor recovers before the next scheduled sample.
+            t.tracks[u]=nil
+            continue
+        end
         local h=t.tracks[u]
         if h and r.now<h.due then continue end
         if not priority or u.selected then return index end
@@ -313,6 +408,17 @@ local function sample(r,t)
     local s=snapshot(r,u)
     if s and write(s) then
         t.samples+=1
+        if not t.profiles[u] then
+            -- Sample the game classification once after the identity check.
+            -- Personality is an opaque number. It never selects a task.
+            t.profiles[u]=true
+            local value=read("PED::_GET_PED_PERSONALITY","h->u32",u.handle)
+            local cop=read("PED::_IS_PED_A_COP","h->b",u.handle)
+            local known=type(value)=="number" and value>=0 and value<=4294967295 and value%1==0
+            emit(string.format("profile t=%.2f id=%d role=%s variant=%s personality=%s cop=%s",
+                r.now,u.id,tostring(s.role or "?"),tostring(s.variant or "?"),
+                if known then string.format("%.0f",value) else "?",flag(cop)))
+        end
         track(t,u,s)
         if #r.units>10 and not t.follow and quiet(s) and (s.los or (s.advance and s.d<=10)) and s.combat==false then
             t.follow,t.untilTime=u,r.now+5

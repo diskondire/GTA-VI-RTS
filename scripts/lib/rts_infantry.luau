@@ -400,13 +400,27 @@ function Infantry.sampleAmmo(u,now)
     local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",u.handle,u.ammo)
     if not reserve or reserve<0 then return end
     if f.reserve and reserve<f.reserve then
-        if not u.spent then
-            vise.log(string.format("[RTS AI] Ammo #%d side %d %d -> %d",u.id,u.side,f.reserve,reserve))
-            u.spent=true
+        if not f.spent then
+            vise.log(string.format("[RTS AI] Ammo #%d side %d %d -> %d peer=%d t=%.2f dt=%.2f",
+                u.id,u.side,f.reserve,reserve,f.peer or 0,now,now-(f.start or now)))
         end
-        f.last,f.spent=now,true
+        u.spent=true
+        f.last,f.spent,f.activity=now,true,now
     end
     f.reserve=reserve
+end
+
+-- Keep lifetime flags for the original responder logic. A different
+-- target has its own first evidence, even on a later wave in the same field.
+function Infantry.shot(u,now)
+    local f=u.fire
+    if f then
+        if not f.fired and f.peer then
+            vise.log(string.format("[RTS Units] Firing #%d side %d peer=%d t=%.2f dt=%.2f",
+                u.id,u.side,f.peer,now,now-(f.start or now)))
+        end
+        f.last,f.fired,f.activity=now,true,now
+    end
 end
 
 -- A short shooting sample can miss a complete burst. Ammo consumption
@@ -417,7 +431,7 @@ function Infantry.fireBusy(u,now)
     if not f then return false end
     if f.last and now-f.last<1 then return true end
     if call("PED::IS_PED_SHOOTING","h->b",u.handle)==true then
-        f.last,f.fired=now,true
+        Infantry.shot(u,now)
         return true
     end
     if call("PED::IS_PED_RELOADING","h->b",u.handle)==true

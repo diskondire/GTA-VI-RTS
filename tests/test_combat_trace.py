@@ -22,6 +22,24 @@ INCIDENT = "incident t=37.15 id=22 peer=31 kind=overrun since=36.8"
 
 
 class CombatTraceTests(unittest.TestCase):
+    def test_profile_is_limited_to_the_selected_actor(self):
+        data = trace("start t=1", SAMPLE,
+                     "profile t=37.15 id=22 role=2 variant=1 personality=3456789123 cop=1",
+                     "profile t=37.16 id=23 role=2 variant=2 personality=300 cop=1",
+                     "end t=38 samples=1 incidents=0 skipped=0 reason=reset")
+        code, out, _ = self.cli(data, "--actor", "22")
+        self.assertEqual(code, 0)
+        self.assertIn("Profile id=22 role=2 variant=1 personality=3456789123 cop=1", out)
+        self.assertNotIn("personality=300", out)
+
+    def test_model_indices_are_typed_and_optional(self):
+        row = combat_trace.last_capture(trace("start t=1", SAMPLE + " r=3 i=2").splitlines())["samples"][0]
+        self.assertEqual((row["role"], row["variant"]), ("3", "2"))
+        old = combat_trace.last_capture(trace("start t=1", SAMPLE).splitlines())["samples"][0]
+        self.assertNotIn("variant", old)
+        invalid = combat_trace.last_capture(trace("start t=1", SAMPLE + " i=0x1234").splitlines())
+        self.assertEqual(invalid["invalid"], 1)
+
     def cli(self, data, *args):
         out, err = StringIO(), StringIO()
         with patch("sys.stdin", StringIO(data)), redirect_stdout(out), redirect_stderr(err):
@@ -88,6 +106,49 @@ class CombatTraceTests(unittest.TestCase):
         for args in [("--incident", "0"), ("--incident", "3"), ("--actor", "35")]:
             self.assertEqual(self.cli(data, *args)[0], 1)
         self.assertEqual(self.cli(data, "--actor", "22", "--incident", "1")[0], 2)
+
+    def test_stationary_silence_context_excludes_peer_and_unknown_observations(self):
+        for kind in ("stationary", "hurtquiet"):
+            data = trace("start t=10", "sample t=10.5 id=22 l=1 k=1 hp=150",
+                         "sample t=11 id=22 l=0 k=0 hp=120", "sample t=11.5 id=22 l=1 k=?",
+                         "sample t=12 id=31 l=1 k=1", "sample t=12.5 id=22 l=? k=?",
+                         "sample t=13 id=22 l=0 k=0 hp=120",
+                         f"incident t=13 id=22 peer=31 kind={kind} since=11",
+                         "sample t=13.5 id=22 l=1 k=1", "end t=14 samples=7 incidents=1")
+            code, out, err = self.cli(data, "--incident", "1")
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn(f"Incident #1 {kind} id=22 peer=31", out)
+            self.assertIn("Review window 2.00 s | actor samples 4 | clear sight 1/3 known | "
+                          "native combat 0/2 known", out)
+            if kind == "hurtquiet":
+                self.assertIn("The shooter is unknown", out)
+            else:
+                self.assertIn("no observed native combat against that peer", out)
+            self.assertIn("t=10.5 id=22", out)
+            self.assertIn("t=13.5 id=22", out)
+            self.assertIn("t=12 id=31", out)
+            self.assertIn(f"#1 {kind} id=22", self.cli(data, "--list")[1])
+
+    def test_incomplete_quiet_window_does_not_infer_measurements(self):
+        for since in ("?", "50"):
+            data = trace(SAMPLE, f"incident t=37.15 id=22 peer=31 kind=hurtquiet since={since}")
+            code, out, _ = self.cli(data, "--incident", "1")
+            self.assertEqual(code, 0)
+            self.assertIn("The shooter is unknown", out)
+            self.assertNotIn("Review window", out)
+
+    def test_silent_native_turn_does_not_attribute_a_shot_or_hp_loss(self):
+        data = trace("start t=1", "sample t=2 id=8 l=1 k=1 hp=150 v=2.5",
+                     "sample t=3 id=8 l=1 k=1", "sample t=4 id=8 l=0 k=1",
+                     "sample t=5 id=8 l=0 k=1 hp=150 v=2.4",
+                     "incident t=5 id=8 peer=9 kind=silentturn since=2",
+                     "sample t=5.3 id=8 hp=80", "end t=6 samples=5 incidents=1")
+        code, out, _ = self.cli(data, "--incident", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("silentturn id=8 peer=9", out)
+        self.assertIn("Native combat stayed active", out)
+        self.assertIn("clear sight 2/4 known | native combat 4/4 known", out)
+        self.assertNotIn("after observed HP loss", out)
 
     def test_partial_capture_boundaries_and_unknowns(self):
         data = trace("start t=1", "sample t=2 id=22 w=3 ammo=100", "start t=35", SAMPLE)

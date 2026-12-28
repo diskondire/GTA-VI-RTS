@@ -372,6 +372,7 @@ local function attack(r,u,v,sight)
     f.approach=nil
     if f==previous then return end
     u.retries=0
+    f.peer=v.id
     f.separation,f.progress=math.sqrt(I.distance2(u.pos,v.pos)),r.now
     if r.automatic and sight and f.separation<=10 and not (u.responder or v.responder or u.inside or u.holding) then
         f.probe=r.now+0.65
@@ -416,6 +417,8 @@ function Battle.target(r,squad,enemy)
                 attack(r,u,enemy)
             end
             u.manual,u.advance=true,nil
+            if u.fire then u.fire.response=nil end
+            vise.log(string.format("[RTS Orders] Attack #%d -> #%d t=%.2f",u.id,enemy.id,r.now))
             n+=1
         end
     end
@@ -984,6 +987,109 @@ local function confirmOpening(r,u,f)
     end
 end
 
+-- Extra recovery is optional. Missing target or posture reads must
+-- never issue a task, force a rotation, or reset a live field.
+local function readyToRespond(u,v,active,blind,p)
+    local h=u.handle
+    if active then
+        local native=call("PED::GET_CURRENT_TARGET_FOR_PED","h->h",h)
+        -- An active flag can outlive the native target. Two explicit
+        -- empty reads may release a hidden focus. Never infer emptiness
+        -- from nil, a read error or a different native target.
+        if native~=v.handle then
+            if not blind or native~=string.rep("\0",16) then return false end
+            if not p.empty then return "empty" end
+        end
+    end
+    local reserve=u.ammo and call("WEAPON::GET_PED_AMMO_BY_TYPE","h,u32->i32",h,u.ammo)
+    if not reserve or reserve<=0 or reserve~=u.fire.reserve
+        or call("PED::IS_PED_SHOOTING","h->b",h)~=false
+        or call("PED::IS_PED_RELOADING","h->b",h)~=false
+        or call("PED::IS_PED_RAGDOLL","h->b",h)~=false then return false end
+    return call("PED::IS_PED_ON_FOOT","h->b",h)==true
+        and call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",h,false)==string.rep("\0",16)
+        and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)==false
+        and call("PED::IS_PED_INCAPACITATED","h->b",h)==false
+        and call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)==false
+        and call("PED::_IS_PED_DYING","h->b",h)==false
+end
+
+-- A long pursuit can exhaust the task's retry timer before first sight.
+-- Recheck a dropped, now-visible contact on two separate observations.
+-- An explicit focus stays authoritative while visible. Allow an alternative
+-- only after a sustained blind pause or recent damage and fresh verification.
+local function response(r,u)
+    local f,v=u.fire,u.target
+    if not f or r.now<(f.nextResponse or 0) then return end
+    f.nextResponse=r.now+0.55
+    local hurt=f.hurt and r.now-f.hurt<=3
+    local manual=u.manual and u.order and u.order.kind=="Attack" and Orders.valid(u)
+    if not r.fighting or not r.automatic or r.cleaning or not v or v.outSince or u.outSince
+        or f.handle~=v.handle or f.peer~=v.id or f.approach or f.probe
+        or u.ride or u.vehicleWait or u.street or u.rampage or u.responder or v.responder
+        or u.holstered or u.equipping or u.inside or u.holding or u.discipline or u.move
+        or (u.manual and not manual) or (u.order and not manual and u.order.kind~="Attack Move")
+        or deferred(r,u,v) or not enemyOf(r,u,v)
+        or math.abs(u.pos.z-v.pos.z)>8 or not f.issued then
+        f.response=nil
+        return
+    end
+    local now=r.now
+    local distance=I.distance2(u.pos,v.pos)
+    local range=contactRange(u)
+    local elapsed=now-math.max(f.issued,f.last or f.start)
+    if (not manual and (distance>range^2 or (#r.units>10 and not hurt)))
+        or elapsed<0.55 or (f.last and now-f.last<1) then
+        f.response=nil
+        return
+    end
+    local read,seen=pcall(call,"ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",u.handle,v.handle,false,false)
+    local checked,active=pcall(call,"PED::IS_PED_IN_COMBAT","h,h->b",u.handle,v.handle)
+    local p=f.response
+    if not read or not checked or (seen~=false and seen~=true) or (active~=false and active~=true) then f.response=nil return end
+    if not p or p.seen~=seen or (seen and p.active~=active) or now-p.at>1.4 or p.activity~=f.last then
+        f.response={at=now,start=now,seen=seen,active=active,anchor=u.pos,activity=f.last}
+        return
+    end
+    p.at=now
+    local steady=I.distance2(p.anchor,u.pos)<=0.8^2 and math.abs(p.anchor.z-u.pos.z)<0.6
+    if not steady then p.anchor,p.still=u.pos,now end
+    local stalled=steady and now-(p.still or p.start)>=1.05
+    local blind=not seen and manual and (stalled or hurt)
+        and now-p.start>=(if hurt then 0.5 else 1.05) and elapsed>=(if hurt then 1.1 else 2)
+        and now>=(f.nextAlternative or 0)
+    local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt then 1.1 else 2.35)
+    local silent=active and stalled and now-p.start>=(if hurt then 1.55 else 4.5)
+        and (hurt or manual) and elapsed>=(if hurt then 2 else 5)
+    local recover=seen and distance<=range^2 and (dropped or silent)
+        and (not f.recovered or (f.activity and f.activity>f.recovered))
+    if not blind and not recover then return end
+    -- Share the expensive ownership checks and alternative scans across
+    -- dense frames without starving the two cheap observations above.
+    if #r.units>10 and r.responseAt==now then f.nextResponse=now+0.12 return end
+    r.responseAt=now
+    f.nextAlternative=now+1.1
+    if not table.find(r.units,v) or not I.live(u) or not I.live(v) or not I.drawn(u) or I.fireBusy(u,now)
+        or not f.reserve or f.reserve<=0 then f.response=nil return end
+    local ok,ready=pcall(readyToRespond,u,v,active,blind,p)
+    if ok and ready=="empty" then p.empty=true return end
+    if not ok or ready~=true then f.response=nil return end
+    if blind then
+        local other=contact(r,u,range,v)
+        if not other then return end
+        Orders.clear(u)
+        u.manual=nil
+        vise.log(string.format("[RTS AI] Visible fallback #%d from #%d to #%d t=%.2f unseen=%.2f hurt=%s",
+            u.id,v.id,other.id,now,now-p.start,tostring(hurt==true)))
+        attack(r,u,other,true)
+    elseif not policeConflict(r,u,v) then
+        f.recovered,f.response=now,nil
+        vise.log(string.format("[RTS AI] Response #%d -> #%d t=%.2f active=%s quiet=%.2f",
+            u.id,v.id,now,tostring(active),elapsed))
+        retryCombat(r,u,v,active,"ready",true)
+    end
+end
+
 local function reviewFire(r,u)
     local old=u.target
     u.checkCombat=r.now+2.5
@@ -1074,7 +1180,9 @@ local function observe(r,u)
     local before=u.hp
     u.hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
     if before and u.hp<before then
-        if not u.damaged then
+        if u.fire and u.target and u.fire.handle==u.target.handle then u.fire.hurt=r.now end
+        if not u.damaged or (u.fire and not u.fire.hitLogged) then
+            if u.fire then u.fire.hitLogged=true end
             vise.log(string.format("[RTS Units] Hit #%d HP %d -> %d t=%.2f",u.id,before,u.hp,r.now))
             u.damaged=true
         end
@@ -1173,25 +1281,28 @@ local function observe(r,u)
             local opening=targeting and u.fire and u.fire.gun and not u.fire.first
             u.sampleShot=r.now+(if opening or (u.rampage and not u.reported) then 0.1 else 0.34)
             local shot=call("PED::IS_PED_SHOOTING","h->b",h)==true
-            if opening then
-                if not shot then I.sampleAmmo(u,r.now) end
-                firstFire(r,u,shot)
+            if not shot and targeting and u.fire and (opening or (u.fire.peer and not u.fire.spent)) then
+                I.sampleAmmo(u,r.now)
             end
+            if opening then firstFire(r,u,shot) end
             if shot then
                 u.shot=true
                 if targeting and u.target.defense then T.shot(r,u) end
-                if u.fire then u.fire.last,u.fire.fired=r.now,true end
+                I.shot(u,r.now)
                 if u.rampage and r.rampage then
                     u.reported=true
                     r.rampage.shotAt=r.rampage.shotAt or r.now
                 end
-                if first then vise.log("[RTS Units] Firing #"..u.id.." side "..u.side) end
+                if first and (not u.fire or not u.fire.peer) then
+                    vise.log("[RTS Units] Firing #"..u.id.." side "..u.side)
+                end
             end
         end
     end
     if targeting and u.fire and u.fire.probe and r.now>=u.fire.probe and r.now<u.checkCombat then
         confirmOpening(r,u,u.fire)
     end
+    if targeting and r.automatic then response(r,u) end
     if targeting and r.now>=u.checkCombat then
         if r.automatic then
             reviewFire(r,u)
@@ -1334,9 +1445,10 @@ local function auto(r)
     end
     for _,u in r.units do
         if u.discipline=="holdfire" or (u.order and (u.order.seek or u.order.area)) or not r.contenders[u.side] or not alive(u) or Orders.paused(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
-            or (enemyOf(r,u,u.target) and (u.manual or not u.target.outSince)) then continue end
+            or (enemyOf(r,u,u.target) and not u.target.outSince) then continue end
         local target,sight,distance=nil,nil,math.huge
-        if u.order and u.order.kind=="Attack" then Orders.clear(u) end
+        local retiring=u.order and u.order.kind=="Attack"
+        if retiring and not (u.manual and u.target and u.target.outSince) then Orders.clear(u) end
         if u.inside or u.holding or u.discipline=="returnfire" then
             if r.now<(u.nextWatch or 0) then continue end
             u.nextWatch=r.now+0.65
@@ -1363,6 +1475,7 @@ local function auto(r)
             if u.target and u.target~=target then
                 vise.log("[RTS Units] Retarget #"..u.id.." -> #"..target.id)
             end
+            if retiring then Orders.clear(u) end
             u.retries,u.manual=0,nil
             pressure[target]=(pressure[target] or 0)+1
             attack(r,u,target,sight)

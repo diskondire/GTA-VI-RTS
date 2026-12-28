@@ -1,4 +1,186 @@
 -- Shared field helpers in combat_field.luau.
+-- The last two Red survivors had already fired in another wave. Move
+-- through the real order path before the explicit long-range assignment.
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(if hz==30 then 16 else 7,2)
+    local officer,backup=r.units[3],r.units[4]
+    local c=actor(officer.handle)
+    place(u,-185) place(v,20) place(officer,23) place(backup,-181)
+    for i=5,#r.units do place(r.units[i],-195) end
+    for _,p in r.units do O.replace(p,"Stop") p.selected=p.side==2 end
+    v.role,officer.role,u.role=3,2,6
+    b.upright,c.upright=true,true
+    step(hz,1/hz)
+    assert(B.stop(r)==2)
+    issue(v,16,"Move") issue(officer,19,"Move")
+    place(v,16) place(officer,19)
+    step(hz,1/hz)
+    B.target(r,{v,officer},u)
+    b.observed,c.observed=u.handle,u.handle
+    v.shot,v.spent,officer.shot,officer.spent=true,true,true,true
+    a.hidden=true
+    step(hz*3,1/hz)
+    assert(v.manual and officer.manual and v.target==u and officer.target==u)
+    -- A threat advancing into view must be verified before breaking focus.
+    place(backup,-60) step(hz,1/hz)
+    assert(v.manual and officer.manual)
+    place(backup,-10) b.hp-=10
+    step(hz*3,1/hz)
+    check("stale manual after approach "..hz,v.target==backup and not v.manual and not v.order,true)
+    assert(officer.target==backup and not officer.manual and not officer.order)
+    assert(not v.fire.spent and not v.fire.fired and not officer.fire.spent)
+    local logStart=#logs
+    b.ammo-=1 c.firing=true
+    step(hz,1/hz)
+    local function count(text)
+        local n=0
+        for i=logStart+1,#logs do if logs[i]:find(text,1,true) then n+=1 end end
+        return n
+    end
+    assert(count("Ammo #2 side 2")==1 and count("Firing #3 side 2")==1,"prior wave hid evidence")
+    assert(B.stop(r)==2)
+    c.firing=false
+    step(hz*2,1/hz)
+    assert(not officer.target and not v.target)
+    clear()
+end
+print("PASS returning Red pair recovers from a hidden explicit focus after Stop and Move at 10/30/60 Hz")
+
+
+-- Verify the full controller, including the ordinary backoff after recovery.
+for _,case in {"blind","sighted","law","firing","ammo","reload","fall","wounded","entering","vehicle",
+    "not-foot","turn","wrong","gone","fault","dead","stop","move","neutral","now-safe","dying","rising"} do
+    local u,v,a,b=field(3,2)
+    local other=r.units[3]
+    local c=actor(other.handle)
+    place(u,0) place(v,32) place(other,12)
+    O.replace(v,"Stop") O.replace(other,"Stop")
+    a.upright,a.observed=true,v.handle
+    B.target(r,{u},v)
+    b.hidden=case~="sighted"
+    if case=="law" then u.role,other.role,a.nativeAlly,c.nativeAlly=2,3,true,true
+    elseif case=="firing" then a.firing=true
+    elseif case=="reload" then a.reloading=true
+    elseif case=="fall" then a.ragdoll=true
+    elseif case=="wounded" then a.wounded=true
+    elseif case=="entering" then a.entering=true
+    elseif case=="vehicle" then a.inside=string.rep("V",16)
+    elseif case=="not-foot" then a.upright=false
+    elseif case=="wrong" then a.observed=other.handle
+    elseif case=="gone" then a.observed=nil
+    elseif case=="fault" then a.targetFault=true
+    elseif case=="dead" then c.hp=0
+    elseif case=="dying" then a.dying=true a.hp=99
+    elseif case=="rising" then a.down=true
+    elseif case=="neutral" then assert(F.set(r,1,2,3)) r.policyChanged=true end
+    local tasks=fake.attacks
+    for i=1,45 do
+        if i==12 then
+            if case=="stop" then assert(B.stop(r)==1)
+            elseif case=="move" then issue(u,16,"Move")
+            elseif case=="now-safe" then b.hidden=false end
+        end
+        if case=="ammo" and i%3==0 then a.ammo-=1 end
+        if case=="turn" then a.y+=0.28 end
+        step(1)
+    end
+    if case=="blind" or case=="gone" then assert(u.target==other and not u.manual and fake.attacks==tasks+1)
+    elseif case=="move" or case=="stop" or case=="neutral" then assert(not u.target,case)
+    else assert(u.target==v and u.manual and fake.attacks==tasks,case) end
+    a.entering,a.inside,a.targetFault=false,nil,nil
+    clear()
+end
+print("PASS FF manual focus survives cover gaps, movement, uncertain reads, injury, protected peers and active fire")
+
+for _,case in {"drop","recover","moving","miss","burst","hit","late","refresh","empty","cooldown"} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,36)
+    a.upright,a.observed=true,v.handle
+    O.replace(v,"Stop")
+    B.target(r,{u},v)
+    local f=u.fire
+    if case=="drop" or case=="recover" or case=="late" or case=="cooldown" then a.order="dropped" end
+    if case=="miss" then a.observed=nil end
+    if case=="empty" then a.ammo=0 end
+    if case=="hit" then a.hp=126 end
+    local n=if case=="drop" or case=="recover" then 21 elseif case=="hit" then 28 else 64
+    for i=1,n do
+        if case=="recover" and i==9 then a.order="attack" end
+        if case=="moving" then a.x+=0.2 end
+        if case=="burst" then a.firing=i%3==0 end
+        if case=="late" then b.hidden=i<20 end
+        if case=="cooldown" then a.order="dropped" end
+        step(1)
+    end
+    assert(f==u.fire and u.manual and u.target==v,case)
+    local expect=case=="drop" or case=="hit" or case=="refresh" or case=="cooldown" or case=="late"
+    if case=="late" then assert(f.recovered and f.recovered-f.start>=2.45) end
+    check("response "..case,f.recovered~=nil,expect)
+    if expect then
+        assert(not u.shot and not f.spent and not f.fired,case)
+        assert(u.retries<=2,case)
+    end
+    clear()
+end
+print("PASS response probe respects burst, ammunition, approach, observation and retry limits")
+
+-- #144 had already fired and lost native combat with clear sight.
+-- Confirm one recovery after a burst, with no new order or ammo grant.
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,203) O.replace(v,"Stop")
+    a.upright,a.observed=true,v.handle
+    B.target(r,{u},v)
+    local f=u.fire
+    b.hidden=true
+    step(2*hz,1/hz)
+    for i=1,12 do place(v,203-i*13) step(hz,1/hz) end
+    b.hidden=false a.ammo-=18
+    step(hz,1/hz)
+    assert(f.spent and f.activity and f==u.fire)
+    a.order="dropped" a.hp=104
+    local dropped=r.now
+    step(math.ceil(2.45*hz),1/hz)
+    print("INFO #144 "..hz.."Hz recovery after "..tostring(f.issued-dropped).."s")
+    assert(f==u.fire and u.manual and f.issued>dropped and f.issued-dropped<=2.45 and a.order=="attack")
+    check("same target after loss",a.target,v.handle)
+    local tasks=fake.attacks
+    a.firing=true
+    step(3*hz,1/hz)
+    assert(fake.attacks==tasks and f.fired and f.activity>f.issued)
+    clear()
+end
+print("PASS response probe recovers clear-sight loss after earlier shooting and HP loss without interrupting renewed fire")
+
+-- Saturate the response scheduler. Every officer sees a verified backup
+-- after the original long pursuit, even with a low-frequency field tick.
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(34,17)
+    place(u,190) a.hidden=true
+    local squad={}
+    for _,p in r.units do
+        if p.side==2 then
+            place(p,0) table.insert(squad,p)
+            local ped=actor(p.handle)
+            ped.upright,ped.observed=true,u.handle
+        else
+            O.replace(p,"Stop")
+            place(p,190)
+        end
+    end
+    B.target(r,squad,u)
+    step(hz*2,1/hz)
+    for _,p in squad do assert(p.target==u and p.manual) end
+    local alt=r.units[19]
+    place(alt,24)
+    step(hz*6,1/hz)
+    for _,p in squad do
+        assert(p.target==alt and not p.manual,"starved #"..p.id.." at "..hz)
+    end
+    clear()
+end
+print("PASS FF manual response scheduling reaches 17/17 hidden assignments in 34-actor replay at 10/30/60 Hz")
+
 -- At a late visible contact both soldiers can coast past, face away
 -- and lose sight while each still reports combat with the assigned peer.
 -- Only the original opening gets time to turn. Do not simulate a shot.

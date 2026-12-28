@@ -10,13 +10,13 @@ MARKER = "[RTS Trace] "
 ALIASES = dict(s="side", p="pos", f="dir", v="speed", o="order", m="move",
                a="target", n="native", b="peer", q="other", c="face", l="los",
                k="combat", w="weapon", g="drawn", x="shot", y="reload", z="down",
-               e="mode", j="permitted")
-FIELDS = "t id side pos dir speed peer other d face los order move target native combat weapon drawn shot ammo reload down hp mode permitted".split()
+               e="mode", j="permitted", r="role", i="variant")
+FIELDS = "t id side pos dir speed peer other d face los order move target native combat weapon drawn shot ammo reload down hp mode permitted role variant".split()
 LABELS = dict(other="peerPos", face="facingDot", target="assigned")
 NUMBER = r"[+-]?(?:[0-9]{1,10}(?:\.[0-9]{1,8})?|\.[0-9]{1,8})"
 PATTERNS = {
-    **dict.fromkeys("id side peer target native weapon ammo hp samples incidents skipped".split(), r"[0-9]{1,10}"),
-    **dict.fromkeys("move los combat drawn shot reload down permitted".split(), r"[01]"),
+    **dict.fromkeys("id side peer target native weapon ammo hp samples incidents skipped role variant personality".split(), r"[0-9]{1,10}"),
+    **dict.fromkeys("move los combat drawn shot reload down permitted cop".split(), r"[01]"),
     **dict.fromkeys("t since d speed face".split(), NUMBER),
     **dict.fromkeys(("pos", "other"), ",".join([NUMBER] * 3)),
     "dir": ",".join([NUMBER] * 2),
@@ -42,7 +42,7 @@ def parse(event, tokens):
                              or re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9a-fA-F]{12,}", value)):
             raise ValueError
         row[key] = value
-    if "t" not in row or (event in ("sample", "incident") and "id" not in row):
+    if "t" not in row or (event in ("sample", "incident", "profile") and "id" not in row):
         raise ValueError
     if event == "incident" and "kind" not in row:
         raise ValueError
@@ -53,7 +53,7 @@ def last_capture(lines):
     capture = None
     for line in lines:
         parts = line.partition(MARKER)[2].split()
-        if not parts or parts[0] not in ("start", "sample", "incident", "end"):
+        if not parts or parts[0] not in ("start", "sample", "incident", "profile", "end"):
             continue
         event = parts[0]
         try:
@@ -63,7 +63,7 @@ def last_capture(lines):
                 capture["invalid"] += 1
             continue
         if event == "start" or not capture or capture["end"]:
-            capture = dict(start=None, end=None, samples=[], incidents=[], invalid=0)
+            capture = dict(start=None, end=None, samples=[], incidents=[], profiles=[], invalid=0)
         if event in ("start", "end"):
             capture[event] = row
         else:
@@ -116,6 +116,33 @@ def summarize(capture):
     print(f"incidents {len(incidents)}" + (" | " + counts if counts else ""))
 
 
+def response_context(samples, event):
+    """Separate what was observed from the reason for the silence."""
+    kind = event["kind"]
+    if kind not in ("stationary", "hurtquiet", "silentturn"):
+        return
+    if kind == "hurtquiet":
+        print("Silence after observed HP loss. The shooter is unknown.")
+    elif kind == "silentturn":
+        print("Native combat stayed active while the actor lost forward sight and turned away. "
+              "This does not establish who fired or why sight was lost.")
+    else:
+        print("Stationary with an assignment and no observed native combat against that peer.")
+    since, at = event.get("since", "?"), event["t"]
+    if "?" in (since, at, event["id"]) or float(since) > float(at):
+        return
+    rows = [row for row in samples if row["id"] == event["id"] and row["t"] != "?"
+            and float(since) <= float(row["t"]) <= float(at)]
+    if not rows:
+        return
+    # Missing fields, including those from older captures, are not negatives.
+    sight = [row["los"] for row in rows if row.get("los") in ("0", "1")]
+    combat = [row["combat"] for row in rows if row.get("combat") in ("0", "1")]
+    print(f"Review window {float(at)-float(since):.2f} s | actor samples {len(rows)} | "
+          f"clear sight {sight.count('1')}/{len(sight)} known | "
+          f"native combat {combat.count('1')}/{len(combat)} known")
+
+
 def timeline(capture, actor, incident):
     actors = {str(actor)}
     window = None
@@ -130,6 +157,11 @@ def timeline(capture, actor, incident):
             begin = float(since) if since != "?" else float(at)
             window = (min(begin, float(at)) - 2, float(at) + 2)
         print(f"Incident #{incident} {event['kind']} id={event['id']} peer={peer} since={since} t={at}")
+        response_context(capture["samples"], event)
+    for row in capture.get("profiles", []):
+        if row["id"] in actors:
+            print("Profile " + " ".join(f"{key}={row.get(key, '?')}" for key in
+                                        ("id", "role", "variant", "personality", "cop")))
     found = False
     for row in capture["samples"]:
         if row["id"] not in actors:

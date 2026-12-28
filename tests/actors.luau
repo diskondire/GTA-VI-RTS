@@ -95,6 +95,11 @@ ped("ENTITY::GET_ENTITY_MODEL","h->u64",function(a) return a.model end)
 ped("ENTITY::GET_ENTITY_COORDS","h,b->v3",function(a) return a.x,a.y,a.z end)
 ped("ENTITY::GET_ENTITY_HEALTH","h->i32",function(a) return a.hp end)
 ped("PED::IS_PED_RAGDOLL","h->b",function(a) return a.ragdoll==true end)
+ped("PED::_GET_PED_PERSONALITY","h->u32",function(a)
+    if a.noPersonality then error("unavailable") end
+    return 3456789123
+end)
+ped("PED::_IS_PED_A_COP","h->b",function(a) return a.police==true end)
 ped("PED::IS_PED_ON_FOOT","h->b",function(a) return a.upright==true and not a.seated end)
 ped("ENTITY::IS_ENTITY_UPRIGHT","h,f32->b",function(a) return a.upright==true end)
 ped("PED::IS_PED_FATALLY_INJURED","h->b",function(a) return a.fatal==true end)
