@@ -1248,7 +1248,11 @@ local function allowTurn(r,u,v,a,f)
         or u.move or u.holding or not Orders.valid(u) or u.order.kind~="Attack Move"
         or deferred(r,u,v) or not table.find(r.units,v) or math.abs(u.pos.z-v.pos.z)>2.5 then return false end
     local d=I.distance2(u.pos,v.pos)
-    if d<1 or d>10^2 then return false end
+    -- Enter only within 10 m. A running peer can leave that radius
+    -- mid-turn. Reuse the normal 10 m retention margin without extending
+    -- the original deadline or admitting a new target through lost sight.
+    local limit=if f.turning then 20 else 10
+    if d<1 or d>limit^2 then return false end
     local ok,waiting=pcall(turning,u,v,f.turning)
     return ok and waiting
 end

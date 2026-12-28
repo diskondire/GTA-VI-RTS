@@ -119,6 +119,36 @@ do
     print("PASS the original close combat task survives a mid-turn sight lag but yields on losing its verified peer")
 end
 
+-- A runner opened within 4 m, but crossed the original 10 m boundary
+-- before the defender completed the turn. Retention cannot start at range.
+for _,case in {"regain","expire","outside","mismatch","stop"} do
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,3.5)
+    issue(u,30,"Attack Move")
+    for _=1,12 do step(1) if u.target==v then break end end
+    a.observed,a.fx,a.fy,b.hidden=v.handle,-1,0,true
+    local f,attacks=u.fire,fake.attacks
+    place(v,7.9)
+    step(22)
+    assert(u.target==v and f.turning and not u.move)
+    place(v,if case=="outside" then 20.2 else 12.5)
+    if case=="mismatch" then a.observed=nil end
+    if case=="stop" then assert(B.stop(r)==1) end
+    a.fx,a.fy=0.65,0.76
+    step(6)
+    if case=="regain" or case=="expire" then
+        assert(u.target==v and u.fire==f and not u.move,"turn retention "..case)
+        if case=="regain" then b.hidden=false end
+        step(14)
+        if case=="regain" then assert(u.target==v and u.fire==f and not u.move)
+        else assert(not u.target and u.move and u.move.point.x==30) end
+    elseif case=="stop" then assert(u.order.kind=="Stop" and not u.move and not u.target)
+    else assert(not u.target and u.move and u.move.point.x==30,case) end
+    assert(fake.attacks==attacks)
+    clear()
+end
+print("PASS only a confirmed close turn may retain a running peer for the original bounded interval")
+
 -- Three occluded contacts on each side outrank the front soldier.
 -- Only supply forward progress while the real controller requests a walk.
 for _,hz in {10,30,60} do
