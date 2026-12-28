@@ -1,5 +1,11 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Isolated airport worktree · 28 December 2026
+
+See [airport streaming and pedestrian observations](docs/research/airport-streaming.md). The owner tested normal free flight with `6ae830a` installed after the guarded `262888b` player test. Both one-shot census observers were removed. Check-in had live pedestrians in the collision interior despite a conflicting coordinate result.
+
+Candidate `912f0fb` on `experiment/issue-1-airport-camera` passed 371 Luau groups, 13 Python tests and strict checking of 30 scripts. Live acceptance remains pending. The field was repopulated after a clear, so recheck the latest deployment, cleanup and camera state before installation. Do not interrupt owner play. The saved production fallback is `6240516`. Use the private manifest-matched return helper for the actual installed build only after Field clear, trial restoration if applicable, focus release and RTS off. No merge or release.
+
 ## Phase 4 · Six-card catalogue and HUD hotfix · 28 December 2026
 
 **Installed runtime** [`6240516`](https://github.com/diskondire/GTA-VI-RTS/commit/6240516f4a1dd629e2e410242febe619a1a7d454) (`6240516f4a1dd629e2e410242febe619a1a7d454`) on `develop/phase-4-scenarios`. The documentation commit immediately above it has the same runtime. Previous installation and rollback are `df5221f`.
