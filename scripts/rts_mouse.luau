@@ -18,6 +18,7 @@ local Factions=require("rts_factions")
 local Catalogue=require("rts_catalogue")
 local Editor=require("rts_editor")
 local Hud = require("rts_hud")
+local Trial=require("rts_airport_trial")
 local field = Roster.new()
 -- The VISE overlay takes whole paths. Only the game renderer accepts
 -- atlas UVs. Both paths use the same Inter glyphs, art and coordinates.
@@ -221,6 +222,7 @@ local function releaseCamera(cam)
 end
 
 local function retryCleanup()
+    if Trial.busy() then return end
     local p = pending
     if not p or p.attempts >= MAX_ATTEMPTS then return end
     p.attempts += 1
@@ -239,6 +241,7 @@ end
 local function stop(reason,manualRetry)
     local s = session
     if not s then return end
+    Trial.cancel(reason,s.ownsFocus)
     session = nil
     requestMouse(false)
     Terrain.clear(terrain)
@@ -285,6 +288,7 @@ local function start()
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if not down(0x42) then mode,gain,flip=1,1,1 end
     local s = {
+        airport=down(0x11) and down(0x10) and not down(0x42),
         debug=down(0x42),freeCamera=not down(0x42),help=false,pages={1,1,1,1},sites=Scout.sites,
         yaw=0,pitch=pitch,orbitX=0,orbitY=0,
         ped = ped, x = x, y = y, z = z, east = 0, north = 0, height = 34,
@@ -1739,6 +1743,14 @@ local function tick(dt)
         return
     end
     suppress(controls)
+    if Trial.busy() then return end
+    if s.airport then
+        if s.age<0.9 then return end
+        s.airport=nil
+        if not (terrain.probe or terrain.queued or s.click or s.pickLeft) then Trial.arm(s,field) end
+        if not Trial.busy() then stop("exit") end
+        return
+    end
     keyboard(s)
     if not s.map and not s.edit and pressed(0x42) then
         if down(0x11) and down(0x10) then
@@ -2087,6 +2099,7 @@ vise.on_unload(function(reason)
     if reason == "shutdown" then return end
     if session or releaseGuard then pcall(suppress, mouseControls) end
     stop(reason)
+    Trial.unload()
     if field.cleaning then
         Roster.reset(field)
         Roster.drain(field,0)
@@ -2107,5 +2120,10 @@ vise.on_tick(function(dt)
         stop("tick error")
         if releaseGuard then pcall(suppress, mouseControls) end
     end
+    if Trial.busy() and vise.native.available() then
+        local ok,done=pcall(Trial.tick,session,field,dt)
+        if not ok then Trial.error(done) stop("trial guard")
+        elseif done then stop("exit") end
+    end
 end)
-log("03 ready | F2 on foot | GameInput + IJKL | End exit")
+log("03 ready | airport trial | Ctrl Shift F2 from gameplay")
