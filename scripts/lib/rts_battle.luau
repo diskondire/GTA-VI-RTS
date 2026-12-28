@@ -1154,14 +1154,8 @@ local function response(r,u)
         and now-p.start>=(if hurt then 0.5 else 1.05) and elapsed>=(if hurt then 1.1 else 2)
         and now>=(f.nextAlternative or 0)
     local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt then 1.1 else 2.35)
-    -- The advancing lines can stop together in clear sight, with both
-    -- native targets still matched. Allow normal aim first. Only the
-    -- original dry contact can get this earlier review, never the queue.
-    local opening=u.advance and u.order and u.order.kind=="Attack Move" and Orders.valid(u)
-        and not f.last and not f.activity and f.issued==f.start and not f.recovered
-        and distance>10^2 and now-p.start>=5 and now-(p.still or p.start)>=4 and elapsed>=6
     local silent=active and stalled and now-p.start>=(if hurt then 1.55 else 4.5)
-        and (hurt or manual or opening or (f.activity and not u.order)) and elapsed>=(if hurt then 2 else 5)
+        and (hurt or manual or (f.activity and not u.order)) and elapsed>=(if hurt then 2 else 5)
     local recover=seen and distance<=range^2 and (dropped or silent)
         and (not f.recovered or (f.activity and f.activity>f.recovered))
     local angle=not seen and not f.triedAngle and (manual or not u.order) and not u.advance
