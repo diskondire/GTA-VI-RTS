@@ -134,3 +134,16 @@ A fresh Alpha deployed on the occupied field. One position was obstructed and re
 During this run the HUD summaries reported a peak of 280 pieces, zero drops and zero game frames without a tick. The title bar sampled 35 fps during contact. Reload and first activation of this build logged hitches of approximately 31 and 51 ms. The offline mock at 40v40 used 208 pieces in the builder, 252 in the module picker and a maximum of 317 across the stress cases. No frame rate is guaranteed.
 
 Backspace cleared all tracked units, Home cleared streaming focus and End confirmed RTS off on the second camera cleanup check at 03:23 Singapore time. The game remained open.
+
+## RTS Core & Stability tests
+
+### Matched Security FRA pair
+
+Meadow, identical initial 90.7 m separation, one Blue and one Red, automatic engagement, first native sight false. These are separate encounters. Time is measured from each actor's acquisition. A shooting sample or ammunition loss establishes fire. The target's first recorded HP loss is a separate observation.
+
+| Runtime | First approach Blue / Red (s) | First fire Blue / Red (s) | Separation at first fire (m) | First target HP loss Blue / Red (s) |
+|---|---|---|---:|---|
+| `112e73c` | 13.42 / 13.32 | 21.40 A / 20.85 S | 54.8 | 41.39 / 23.75 |
+| `03a0c48` | 13.44 / 13.48 | 21.24 A / 21.70 S | 56.4 | 38.70 / none sampled |
+
+Both actors in both trials retried once before first fire. Both closed the distance. These runs establish fire from about 55 m. They do not establish a statistically significant speedup or a shot from 90 m. The later build gave native aiming more time before reissuing a quiet combat task and reduced switching between similarly distant contacts. See the [city recovery tests](city-recovery.md) for a separate encounter and measurements of movement after victory.

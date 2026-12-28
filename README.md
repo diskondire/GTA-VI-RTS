@@ -78,7 +78,7 @@ Locations include West Lawn for infantry, North Field for a shuttle road, Motel 
 
 **Pin** remembers the current scout point or field centre for this F2 session. **Go** revisits it. **Home** on an empty field returns streaming focus to the player. Use the roster and **C** to revisit deployed units.
 
-If collision data disappears after travel, the editor can recheck the clicked destination for up to 2.4 seconds while it owns streaming focus. A replacement click cancels the waiting order. If you see **Ground unavailable - retry**, let the area load or choose another clear spot. A ready anchor cannot guarantee a valid spawn at every click.
+If collision data disappears after travel, the editor can recheck the destination and missing formation slots for up to 2.4 seconds while it owns streaming focus. For a distant missing surface it can repeat the same ray twice. Only a verified hit can issue an order. A replacement click cancels the wait. A recovered distant order can keep its street loaded for up to 15 seconds if the view stays still. If you see **Ground unavailable - retry**, fly closer and choose a clear spot. An angled view can hit a roof or traffic before the intended street.
 
 ## Boarding and driving
 
@@ -120,7 +120,7 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 
 ## Installation
 
-For the `112e73c` development checkpoint, copy the entire [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The set contains **17 Luau files and 48 PNGs**. Keep `rts_mouse.luau`, the 16 libraries, `lib/rts_symbols.png`, `lib/rts_chart.png` and all 46 files in `lib/rts_icons/` together. Keep VISE's bundled UI kit and atlas installed for the game-sprite renderer. There is no RydeME runtime dependency.
+For this development checkpoint, copy the entire [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The set contains **17 Luau files and 48 PNGs**. Keep `rts_mouse.luau`, the 16 libraries, `lib/rts_symbols.png`, `lib/rts_chart.png` and all 46 files in `lib/rts_icons/` together. Keep VISE's bundled UI kit and atlas installed for the game-sprite renderer. There is no RydeME runtime dependency.
 
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel zoom and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 

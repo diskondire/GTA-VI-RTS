@@ -30,6 +30,31 @@ On `8fa2b70`, the same city junction hosted two three-person rifle groups overni
 
 A new individual Security soldier deployed and equipped. A placement preview over traffic stayed armed. Moving the click to a clear part of the junction deployed a Patrol detail, visible from 0.242 to 0.285 s and equipped by 0.818 s. Reset confirmed Field clear. A second Patrol detail rejected two vehicle-obstructed positions, deployed all three using alternatives and completed its kits by 1.125 s. Reset again confirmed Field clear. No ownership or cleanup check was bypassed.
 
+## Original route and a controlled failure
+
+On `03a0c48`, two Red groups of five and the Blue Street crew were placed within 0.4 m of their original positions. Eight of nine Blue Moves accepted all five. One click hit an entity. Attack Move engaged and both sides fired. After Red won, the first fresh Move accepted eight, seven arrived and one stalled. All eight arrived on the next order. Security and a Patrol detail deployed, followed by a second Patrol detail after reset. At ordinary overhead height the sustained lockout did not recur.
+
+Looking east at about 15° below the horizon from (1536, 126, 68) changed the result. The rendered street returned a valid ground hit and all four sampled formation offsets around (1801, 129) lacked collision. A Patrol detail click near (1818, 122) expired after 2.4 s, within a metre of the first original failed deployment. Flying closer restored all four readings and allowed deployment. Pulling back to (1548, 126, 68) produced another expiry on a Move at (1817, 121). A different ray hit a roof at 10.49 m. The Move was accepted but all three stalled.
+
+The old recovery limit used a 160 m radius around the virtual camera anchor. The game could still return a valid hit beyond this radius, so the order could wait without ever requesting the missing street. Separately, the code could cache a corrected surface height without sending that height to the game. Even when a centre click succeeded, a formation offset or a navigation adjustment could hit a different unloaded cell. The offset case reproduced an exact 0/4 Move in simulation.
+
+## Distant city orders on `783bdbd`
+
+The editor now requests collision at the affected point, checks the confirmed floor against the focus it actually sent and rechecks only missing slots within a shared deadline. It retains the original actor and formation assignments. A recovered distant destination gets up to 15 s of streaming focus on a stationary camera. Travel, panning and reset take priority. A remote field anchor no longer receives the local player's collision exemption.
+
+* With the camera 0.14 m from the earlier pose, the same screen click hit (1817.67, 121.72). Collision returned after 0.16 s. The three Patrol members were visible between 0.678 s and 0.878 s and equipped by 1.432 s. All three reached (1800, 143). After the original point lost collision again, a Move back recovered in 0.16 s and all three arrived.
+* Another 5v10 encounter at the original city sites produced ammunition drops on both sides and nine Red survivors. With the camera pulled back to (1548, 126, 68), the four sampled offsets again lacked collision. A Move near (1819.56, 120.39) recovered in 0.16 s. All four selected survivors arrived within 13 s. Other distant clicks hit a unit or returned no surface. Moving the camera closer allowed all five other survivors to reach their new destinations.
+* A new Blue Security soldier fired before falling. Red then added a Security soldier and a Patrol detail. All three Patrol kits were confirmed by 0.786 s. After Field clear, three more deployed near (1816, 120) and equipped by 0.851 s. Interrupting the next Raid deployment after four slot rays ended in Field clear. Home released focus and End confirmed RTS off.
+* A temporary read-only survey compared consecutive observations of the same human actor, model and relationship group on advancing frames. After victory all nine surviving RTS soldiers had entity collision. One of two comparable ambient pedestrians and four of 15 comparable vehicle occupants moved at least 0.5 m. After reinforcements the counts were three of four and eight of 15. A moving occupant may be carried by the vehicle. These snapshots exclude a total freeze in those samples only. The survey was removed with the field clear and RTS off.
+
+The city-only checkpoint passed 194 offline groups and strict validation of 17 Luau files. See the [test record on issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1#issuecomment-8133734488).
+
+## Missing ray on `e1d0dea`
+
+If a distant deliberate ground order hits no surface and the estimated street lacks collision, the editor can use the estimate to request streaming and recast the same ray up to twice. Only a valid native hit can issue an order. The estimate never becomes a command. A temporarily missing street below a roof gets a short grace period and the camera checks for nearby garage decks before searching overhead.
+
+From (1493, 156, 68), a missed ray triggered a retry near (1801, 143). The new hit was (1800.53, 142.83), ready in 0.23 s. The selected soldier reached it. A separate retry refused a placement blocked by an entity. Another click recovered in 0.25 s at (1812.43, 158.69). All three Patrol members were visible by 0.874 s and all kits verified by 1.427 s. The field cleared and RTS shut down normally. The read-only collision survey was removed. The patch passed 197 groups and strict validation of all 17 scripts.
+
 ## Issue status
 
-The affected build rejected all four ordinary reinforcement attempts at the collision residency check. The earlier vehicle error was in a separate session. The development branch includes bounded collision recovery and per-order diagnostics. Three city fights at the same waypoint ended with successful survivor orders, individual and group deployments, and confirmed resets. The underlying streaming trigger and any ambient NPC effect remain open. Please verify the original route and camera position before closing the issue.
+Keep #1 open for integrated regression and owner confirmation of the original route. A real collision rejection now has a controlled reproduction and recovery. The original recording lacks the precise camera pose and per-slot Move reasons. The earlier vehicle error occurred in another session. Rooftops, vehicles and unavailable terrain can still block individual orders.

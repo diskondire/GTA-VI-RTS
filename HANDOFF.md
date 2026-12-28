@@ -1,8 +1,14 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Development checkpoint · 28 December 2026, Singapore
+## RTS Core & Stability · 28 December 2026, Singapore
 
-The installed runtime is [112e73c](https://github.com/diskondire/GTA-VI-RTS/commit/112e73c75f156ce8d938e69a1a375c0cc8744ef3) on the [development branch](https://github.com/diskondire/GTA-VI-RTS/tree/develop/experiment-03). It includes the expanded catalogue, squad builder and battle selectors. The subsequent handoff commit changes documentation only. All 65 installed files matched this runtime. No release, tag, main-branch change, installer or release archive is part of this checkpoint. See the [controls and installation guide](README.md), [catalogue reference](docs/ui-preview/compact-catalogue/README.md) and [earlier experiments](docs/testing/earlier-experiments.md).
+Development runtime `e1d0dea` was installed and matched all 65 files. Strict VISE validation passed on the 17 scripts and 197 regression groups passed. See [city recovery](docs/testing/city-recovery.md) for a live failure followed by successful recovery, nine post-fight arrivals and verified reinforcements. [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. The original camera path is unknown. The latest targeted city test ended at 08:04 SGT with Field clear, streaming focus released and RTS off. The pre-existing game stayed open.
+
+Use the private `rollback-112e73c` with its SHA-256 manifest for this session. It includes the 65 original files and the unchanged pointer. Restore only the matching RTS files with the field clear and RTS off. The [roadmap](docs/roadmap/rts-core-and-stability.md) tracks pending integration and acceptance. The material below records the preceding session.
+
+## Earlier development checkpoint · 28 December 2026, Singapore
+
+The preceding runtime was [112e73c](https://github.com/diskondire/GTA-VI-RTS/commit/112e73c75f156ce8d938e69a1a375c0cc8744ef3) on the [development branch](https://github.com/diskondire/GTA-VI-RTS/tree/develop/experiment-03). It included the expanded catalogue, squad builder and battle selectors. All 65 installed files matched at intake. See the [controls and installation guide](README.md), [catalogue reference](docs/ui-preview/compact-catalogue/README.md) and [earlier experiments](docs/testing/earlier-experiments.md).
 
 ## Next development milestone — owner approved
 
