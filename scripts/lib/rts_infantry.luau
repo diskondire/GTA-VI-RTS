@@ -149,7 +149,7 @@ function Infantry.loaded(origin,p)
     return call("ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION","v3->b",p.x,p.y,p.z+0.9)==true
 end
 
-function Infantry.destination(origin,p,spawn)
+function Infantry.destination(origin,p,spawn,requireNav)
     if not Infantry.loaded(origin,p) then return nil,"Terrain still loading" end
     local b = buffer.create(16)
     buffer.fill(b,0,255)
@@ -158,6 +158,7 @@ function Infantry.destination(origin,p,spawn)
         local nav={x=buffer.readf32(b,0),y=buffer.readf32(b,4),z=buffer.readf32(b,8)}
         if Infantry.distance2(p,nav)<=1.5^2 and math.abs(nav.z-p.z)<=0.8 then q=nav end
     end
+    if requireNav and not q then return nil,"No nearby footpath" end
     if not q then q,reason=ground(p) end
     if not q then return nil,reason end
     if (q.x~=p.x or q.y~=p.y or math.abs(p.z-q.z)>0.15) and not Infantry.loaded(origin,q) then

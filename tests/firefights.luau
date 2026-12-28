@@ -129,6 +129,7 @@ print("PASS response probe respects burst, ammunition, approach, observation and
 for _,hz in {10,30,60} do
     local u,v,a,b=field(2,1)
     place(u,0) place(v,203) O.replace(v,"Stop")
+    u.contact=require("rts_loadout").guns[2].contact -- PD-90 at 47 m, outside the K17 band.
     a.upright,a.observed=true,v.handle
     B.target(r,{u},v)
     local f=u.fire
@@ -138,11 +139,13 @@ for _,hz in {10,30,60} do
     b.hidden=false a.ammo-=18
     step(hz,1/hz)
     assert(f.spent and f.activity and f==u.fire)
+    -- Isolate the early response path from the routine backoff review.
+    u.checkCombat=r.now+6
     a.order="dropped" a.hp=104
     local dropped=r.now
     step(math.ceil(2.45*hz),1/hz)
     print("INFO #144 "..hz.."Hz recovery after "..tostring(f.issued-dropped).."s")
-    assert(f==u.fire and u.manual and f.issued>dropped and f.issued-dropped<=2.45 and a.order=="attack")
+    assert(f==u.fire and u.manual and f.recovered and f.recovered>dropped and f.issued>dropped and f.issued-dropped<=2.45 and a.order=="attack")
     check("same target after loss",a.target,v.handle)
     local tasks=fake.attacks
     a.firing=true
@@ -151,6 +154,120 @@ for _,hz in {10,30,60} do
     clear()
 end
 print("PASS response probe recovers clear-sight loss after earlier shooting and HP loss without interrupting renewed fire")
+
+-- Casualties are still tracked until Field clear. The last two must
+-- get the same response checks as a small battle, including after a burst.
+for _,hz in {10,30,60} do
+    local u,v,a,b=field(18,9)
+    place(u,0) place(v,21)
+    for i=2,#r.units do
+        local p=r.units[i]
+        O.replace(p,"Stop")
+        if i>2 then actor(p.handle).hp=0 end
+    end
+    a.upright,a.observed=true,v.handle
+    step(2*hz,1/hz)
+    assert(r.liveCount==2 and #r.units==18 and u.target==v and not u.manual)
+    local f=u.fire
+    a.ammo-=7
+    step(hz,1/hz)
+    assert(f.activity and f.spent)
+    u.checkCombat=r.now+12
+    local tasks=fake.attacks
+    step(hz*7,1/hz)
+    assert(f.recovered and f.recovered-f.activity>=5 and fake.attacks==tasks+1)
+    a.firing=true
+    step(hz*4,1/hz)
+    assert(fake.attacks==tasks+1 and f.fired)
+    clear()
+end
+print("PASS post-casualty clear automatic contact gets one bounded response at 10/30/60 Hz")
+
+-- Recreate the stable, blind intervals after the first burst in trace 40.
+-- Observe actual native walk requests and their retirement, not just flags.
+for _,case in {"sight","arrive","block","timeout","stop","move","repeat","replace","dying","dead","neutral",
+    "blind auto","dropped","fault","foreign","firing","reload","fall","moving","rise","entering","injured",
+    "ammo","close","far","step","collision","ped","car","snap","nav","slope","water","no-ground","alternative"} do
+    local u,v,a,b=field(3,2)
+    local third=r.units[3]
+    local c=actor(third.handle)
+    place(u,0) place(v,if case=="close" then 6 elseif case=="far" then 38 else 21) place(third,30)
+    O.replace(v,"Stop") O.replace(third,"Stop")
+    a.upright,a.observed=true,v.handle
+    B.target(r,{u},v)
+    if case=="blind auto" then O.clear(u) u.manual=nil end
+    local f=u.fire
+    a.ammo-=20
+    c.hidden=true
+    step(6)
+    assert(f.spent and f.activity)
+    b.hidden=true
+    local moves=fake.moves
+    if case=="fault" then a.targetFault=true
+    elseif case=="foreign" then a.observed=third.handle
+    elseif case=="dropped" then a.observed=nil
+    elseif case=="firing" then a.firing=true
+    elseif case=="reload" then a.reloading=true
+    elseif case=="fall" then a.ragdoll=true
+    elseif case=="rise" then a.down=true
+    elseif case=="entering" then a.entering=true
+    elseif case=="injured" then a.wounded=true
+    elseif case=="step" then fake.elevation=function() return 6.2 end
+    elseif case=="ped" then fake.occupied=1
+    elseif case=="car" then fake.occupied=2
+    elseif case=="snap" then fake.snap=1.9
+    elseif case=="nav" then fake.noMesh=true
+    elseif case=="slope" then fake.nz=0.4
+    elseif case=="no-ground" then fake.ground=nil
+    elseif case=="collision" then fake.loaded=false
+    elseif case=="water" then world.water=6
+    elseif case=="alternative" then c.hidden=false end
+    for i=1,155 do
+        if case=="dropped" then a.order="dropped" end
+        if case=="ammo" and i%4==0 then a.ammo-=1 end
+        if case=="moving" then a.y+=0.21 end
+        step(1)
+        if f.approach and f.approach.lateral then break end
+    end
+    fake.elevation,fake.occupied,fake.snap,fake.noMesh,fake.nz,fake.ground,fake.loaded,world.water=nil,nil,nil,nil,nil,5,true,nil
+    a.targetFault,a.entering=false,false
+    local eligible=table.find({"sight","arrive","block","timeout","stop","move","repeat","replace","dying","dead","neutral",
+        "blind auto","dropped"},case)
+    if not eligible then
+        check("no step "..case,fake.moves,moves)
+        if case=="alternative" then assert(u.target==third) end
+    else
+        assert(f.approach and f.approach.lateral and a.order=="move" and fake.moves==moves+1,case)
+        assert(u.target==v and a.goal.x<1 and math.abs(a.goal.y-20)>3)
+        local started=r.now
+        if case=="stop" then assert(B.stop(r)==1)
+        elseif case=="move" then issue(u,-18,"Move")
+        elseif case=="repeat" then B.target(r,{u},v) assert(a.order=="attack")
+        elseif case=="replace" then B.target(r,{u},third)
+        elseif case=="neutral" then assert(F.set(r,1,2,3)) r.policyChanged=true
+        elseif case=="dying" or case=="dead" then
+            c.dying,c.hp,third.outSince=true,90,r.now
+            b.dying,b.hp,v.outSince=true,if case=="dying" then 89 else 0,r.now
+        elseif case=="block" then fake.route=2
+        elseif case=="sight" then b.hidden=false
+        elseif case=="arrive" then a.x,a.y=a.goal.x,a.goal.y end
+        step(if case=="sight" or case=="arrive" then 6 elseif case=="block" then 16 else 37)
+        fake.route=nil
+        if case=="move" then assert(a.order=="move" and a.goal.x<0 and not u.target)
+        elseif case=="stop" or case=="dying" or case=="dead" or case=="neutral" then
+            assert(a.order~="move" and not u.target,case)
+        elseif case=="replace" then assert(u.target==third and a.target==third.handle)
+        else
+            assert(f==u.fire and not f.approach and f.issued>=started and a.order=="attack",case)
+            assert(u.target==v and a.target==v.handle)
+            b.hidden=true
+            step(130)
+            assert(fake.moves==moves+1,"repeated step "..case)
+        end
+    end
+    clear()
+end
+print("PASS blind stationary attack changes angle once, verifies ground, interrupts and retires the native walk")
 
 -- Saturate the response scheduler. Every officer sees a verified backup
 -- after the original long pursuit, even with a low-frequency field tick.

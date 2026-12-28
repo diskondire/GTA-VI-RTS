@@ -412,6 +412,7 @@ function Battle.target(r,squad,enemy)
             -- native aim and bursts, including a rapid double-click.
             local f=u.fire
             if u.target~=enemy or not u.manual or not f or f.handle~=enemy.handle
+                or (f.approach and f.approach.lateral and not I.fireBusy(u,r.now))
                 or (r.now-(f.issued or f.start)>=1 and
                     call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,enemy.handle)==false and not I.fireBusy(u,r.now)) then
                 attack(r,u,enemy)
@@ -1014,6 +1015,84 @@ local function readyToRespond(u,v,active,blind,p)
         and call("PED::_IS_PED_DYING","h->b",h)==false
 end
 
+-- A repeated pursuit can leave two armed pedestrians rooted behind
+-- cover. Try one short, verified change of angle per contact. Do not pull
+-- collision focus, cross a floor or let the two opponents walk together.
+local function lateralPoint(u,v,distance)
+    local dx,dy=(v.pos.x-u.pos.x)/distance,(v.pos.y-u.pos.y)/distance
+    local side=if u.id%2==0 then 3.6 else -3.6
+    for _,offset in {side,-side} do
+        local p={x=u.pos.x+dx*0.6-dy*offset,y=u.pos.y+dy*0.6+dx*offset,z=u.pos.z}
+        local floor=I.loaded(nil,p) and I.ground(p,0.85)
+        local q=floor and I.destination(nil,floor,false,true)
+        if q and math.abs(q.z-u.pos.z)<=1 and I.distance2(u.pos,q)<=4.5^2
+            and not I.near(q,1,1.3) and not I.near(q,2,1.8) then return q end
+    end
+end
+
+local function changeAngle(r,u,v,f,p,distance)
+    if r.now<(r.nextApproach or 0) or (v.target==u and v.fire and v.fire.approach)
+        or policeConflict(r,u,v) then return end
+    local read,native=pcall(call,"PED::GET_CURRENT_TARGET_FOR_PED","h->h",u.handle)
+    if not read or (native~=v.handle and native~=string.rep("\0",16)) then
+        p.confirmed=nil
+        return
+    end
+    if p.confirmed~=native or r.now-p.confirmedAt>2 then
+        p.confirmed,p.confirmedAt=native,r.now
+        return
+    end
+    r.nextApproach=r.now+0.25
+    f.triedAngle=true
+    local ok,q=pcall(lateralPoint,u,v,math.sqrt(distance))
+    if not ok or not q then
+        if f.gun then trace(r,u,"sidestep unavailable") end
+        return
+    end
+    I.walk(u,q,false)
+    f.approach={lateral=true,point=q,anchor=u.pos,start=r.now}
+    f.response=nil
+    u.checkCombat=r.now+0.25
+    vise.log(string.format("[RTS AI] Sidestep #%d -> #%d leg=%.1f t=%.2f",
+        u.id,v.id,math.sqrt(I.distance2(u.pos,q)),r.now))
+end
+
+-- The native walk has no timeout. Check it even if the peer is no
+-- longer targetable. Stop and replacement tasks already discard this leg.
+local function watchAngle(r,u,leg)
+    local f,v=u.fire,u.target
+    if r.now<u.checkCombat or u.ride or u.vehicleWait or u.equipping or u.outSince then return end
+    u.checkCombat=r.now+0.25
+    if not I.live(u) or I.fireBusy(u,r.now) then return end
+    local h=u.handle
+    if call("PED::IS_PED_ON_FOOT","h->b",h)~=true
+        or call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",h)~=false
+        or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
+        or call("PED::_IS_INCAPACITATED","h,b,b->b",h,false,false)~=false
+        or call("PED::_IS_PED_DYING","h->b",h)~=false then return end
+    if not r.fighting or not r.automatic or not enemyOf(r,u,v) or v.outSince
+        or v.handle~=f.handle or v.id~=f.peer or not table.find(r.units,v)
+        or not I.live(v) or deferred(r,u,v) or u.discipline or policeConflict(r,u,v) then
+        if u.manual and u.order and u.order.kind=="Attack" then Orders.clear(u) end
+        I.hold(u)
+        return
+    end
+    local sight=visible(u,v)
+    local age=r.now-leg.start
+    local arrived=I.distance2(u.pos,leg.point)<1.1^2
+    local failed=age>=3 or (age>=0.75 and call("TASK::GET_NAVMESH_ROUTE_RESULT","h->u32",h)==2)
+    if not sight and not arrived and not failed then return end
+    vise.log(string.format("[RTS AI] Sidestep #%d -> #%d %s moved=%.1f t=%.2f",
+        u.id,v.id,if sight then "sight" elseif arrived then "arrived" else "ended",
+        math.sqrt(I.distance2(u.pos,leg.anchor)),r.now))
+    if f.activity and f.activity>=leg.start then
+        -- The engine has already taken control of the soldier.
+        f.approach=nil
+    else
+        retryCombat(r,u,v,false,"quiet",sight)
+    end
+end
+
 -- A long pursuit can exhaust the task's retry timer before first sight.
 -- Recheck a dropped, now-visible contact on two separate observations.
 -- An explicit focus stays authoritative while visible. Allow an alternative
@@ -1028,7 +1107,7 @@ local function response(r,u)
         or f.handle~=v.handle or f.peer~=v.id or f.approach or f.probe
         or u.ride or u.vehicleWait or u.street or u.rampage or u.responder or v.responder
         or u.holstered or u.equipping or u.inside or u.holding or u.discipline or u.move
-        or (u.manual and not manual) or (u.order and not manual and u.order.kind~="Attack Move")
+        or Orders.paused(u) or (u.manual and not manual) or (u.order and not manual and u.order.kind~="Attack Move")
         or deferred(r,u,v) or not enemyOf(r,u,v)
         or math.abs(u.pos.z-v.pos.z)>8 or not f.issued then
         f.response=nil
@@ -1038,7 +1117,7 @@ local function response(r,u)
     local distance=I.distance2(u.pos,v.pos)
     local range=contactRange(u)
     local elapsed=now-math.max(f.issued,f.last or f.start)
-    if (not manual and (distance>range^2 or (#r.units>10 and not hurt)))
+    if (not manual and (distance>range^2 or ((r.liveCount or #r.units)>10 and not hurt)))
         or elapsed<0.55 or (f.last and now-f.last<1) then
         f.response=nil
         return
@@ -1060,10 +1139,15 @@ local function response(r,u)
         and now>=(f.nextAlternative or 0)
     local dropped=not active and now-p.start>=0.5 and elapsed>=(if manual or hurt then 1.1 else 2.35)
     local silent=active and stalled and now-p.start>=(if hurt then 1.55 else 4.5)
-        and (hurt or manual) and elapsed>=(if hurt then 2 else 5)
+        and (hurt or manual or (f.activity and not u.order)) and elapsed>=(if hurt then 2 else 5)
     local recover=seen and distance<=range^2 and (dropped or silent)
         and (not f.recovered or (f.activity and f.activity>f.recovered))
-    if not blind and not recover then return end
+    local angle=not seen and not f.triedAngle and (manual or not u.order) and not u.advance
+        and distance>=8^2 and distance<=35^2 and math.abs(u.pos.z-v.pos.z)<3
+        and stalled and now-(p.still or p.start)>=2 and now-(f.last or f.start)>=5
+        and elapsed>=2 and (not active or elapsed>=5) and (f.activity or (u.retries or 0)>=1)
+        and now>=(f.nextAlternative or 0)
+    if not blind and not recover and not angle then return end
     -- Share the expensive ownership checks and alternative scans across
     -- dense frames without starving the two cheap observations above.
     if #r.units>10 and r.responseAt==now then f.nextResponse=now+0.12 return end
@@ -1074,14 +1158,16 @@ local function response(r,u)
     local ok,ready=pcall(readyToRespond,u,v,active,blind,p)
     if ok and ready=="empty" then p.empty=true return end
     if not ok or ready~=true then f.response=nil return end
-    if blind then
+    if blind or angle then
         local other=contact(r,u,range,v)
-        if not other then return end
-        Orders.clear(u)
-        u.manual=nil
-        vise.log(string.format("[RTS AI] Visible fallback #%d from #%d to #%d t=%.2f unseen=%.2f hurt=%s",
-            u.id,v.id,other.id,now,now-p.start,tostring(hurt==true)))
-        attack(r,u,other,true)
+        if other then
+            if manual then Orders.clear(u) u.manual=nil end
+            vise.log(string.format("[RTS AI] Visible fallback #%d from #%d to #%d t=%.2f unseen=%.2f hurt=%s",
+                u.id,v.id,other.id,now,now-p.start,tostring(hurt==true)))
+            attack(r,u,other,true)
+        elseif angle then
+            changeAngle(r,u,v,f,p,distance)
+        end
     elseif not policeConflict(r,u,v) then
         f.recovered,f.response=now,nil
         vise.log(string.format("[RTS AI] Response #%d -> #%d t=%.2f active=%s quiet=%.2f",
@@ -1273,6 +1359,11 @@ local function observe(r,u)
         -- while advancing without handing out ammunition during a walk.
         if I.live(u) and (u.move or I.arm(u)) and I.drawn(u) then u.holstered=nil end
     end
+    local leg=u.fire and u.fire.approach
+    if leg and leg.lateral then
+        watchAngle(r,u,leg)
+        return
+    end
     local targeting=(r.fighting or u.responder or (u.target and u.target.responder))
         and not u.equipping and enemyOf(r,u,u.target)
     if targeting or u.street then
@@ -1424,6 +1515,8 @@ end
 
 local function auto(r)
     local totals=Factions.totals(r)
+    -- Casualties remain owned for cleanup but no longer need combat reads.
+    r.liveCount=totals[1]+totals[2]+totals[3]+totals[4]
     if not Factions.hasEnemies(r,totals,r.contenders) then
         if r.automatic then
             for _,u in r.units do
