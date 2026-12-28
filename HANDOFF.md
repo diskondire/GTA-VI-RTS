@@ -1,6 +1,17 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Phase 4 · Camera, groups and Police hotfix · 28 December 2026
+## Phase 4 · Six-card catalogue and HUD hotfix · 28 December 2026
+
+**Installed runtime** [`6240516`](https://github.com/diskondire/GTA-VI-RTS/commit/6240516f4a1dd629e2e410242febe619a1a7d454) (`6240516f4a1dd629e2e410242febe619a1a7d454`) on `develop/phase-4-scenarios`. The documentation commit immediately above it has the same runtime. Previous installation and rollback are `df5221f`.
+
+* The [catalogue guide](docs/ui-preview/compact-catalogue/README.md#using-the-catalogue) covers the six-card grid, scrollbar and range indicator. The drawer retains its existing footprint. The builder pages through 24 appearances. Mafia, Security, Cartel and Dealer each gained two choices. Two pin existing Mafia looks and the others use 12 additional stock model IDs. The preset and squad storage formats are unchanged.
+* While in Groups, plain **1** and **2** change the placement destination and retain the armed preset or saved group. Left-click deploys it. Command selection remains independent. Outside Groups those keys retain single-soldier placement. Modified control-group shortcuts are unchanged.
+* **Shift+H** hides the entire RTS display in both free flight and follow. Toggle it back before orders or field reset. Individual markers cap at about 28 px wide at 1080p. Hit testing retains individual bodies. Winner banners, team totals in hidden mode, routine updates and the centre status panel are gone. Outcome records remain in the logs. Normal view retains active tool prompts, warnings and cleanup feedback.
+* **Offline** 365 Luau test groups and 13 Python tests passed. Strict VISE checked 29 sources without errors or warnings. Coverage includes the Blue preset → 2 → Red deployment sequence, saved-group switching, scrolling, split-soldier hit tests, hidden UI and result suppression. The 40v40 replay peaked at 351/360 HUD pieces. On the sprite renderer above 30 units, group composition text appears on hover and in the selected footer to stay within budget.
+* **Installation** Confirmed Field clear, focus release and RTS off after two camera cleanup attempts. Replaced six tracked scripts. Verified all 454 hashes, unchanged squad storage, 26 installed scripts under strict validation and a new ready event. No gameplay input or live acceptance trial. Native appearances, scroll feel, marker readability and actual frame times await owner verification. No combat behaviour changes in this hotfix.
+* **Rollback** With the game closed, verify the installed files against the private `live-20261228-d/build-6240516` manifest. Restore only the six differing files from `build-df5221f` in the same folder. Recheck the full manifest and strict validation. Keep saves, settings, squad storage and unrelated mods intact. Never reload during an encounter or pending cleanup.
+
+## Previous checkpoint · Camera, groups and Police hotfix · 28 December 2026
 
 **Installed runtime** [`df5221f`](https://github.com/diskondire/GTA-VI-RTS/commit/df5221f48d67233fcec5226fe561ca8af1681eb9) (`df5221f48d67233fcec5226fe561ca8af1681eb9`) on `develop/phase-4-scenarios`. The documentation checkpoint directly above it has identical scripts. The previous installation was `45e2b80`. The published branch’s default spotting bonus of 0 m now applies. Combat tuning can still add up to 10 m.
 

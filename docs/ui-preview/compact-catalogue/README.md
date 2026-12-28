@@ -8,21 +8,23 @@ The image below records the black-and-gold design from development checkpoint `c
 
 Select a command team in the upper right or use comma and period. The coloured button beside Place cycles placement ownership independently. Both methods keep the selected group and kit ready without changing the destination team’s default loadout. **Teams → Diplomacy** sets relationships.
 
-**Faction** filters the catalogue. Changing it cancels an armed placement while leaving the selection, ownership and diplomacy intact. Each faction remembers its group card, search and scroll position separately for presets and saved squads during the session. Click a group card and then click clear terrain. For a single unit or van, click **Place Unit** or **Place Van** first. Search matches names, descriptions and weapons without regard to case. Press Enter to finish typing.
+The catalogue shows up to six cards in three rows. The scrollbar appears when more results are available. Wheel one row at a time, drag the thumb or click the track to jump. The footer shows the visible range. In large battles on the game sprite backend, hover a group to see its composition or select it to read the details in the footer.
+
+**Faction** filters the catalogue. Changing it cancels an armed placement while leaving the selection, ownership and diplomacy intact. Each faction remembers its group card, search and scroll position separately for presets and saved squads during the session. Click a group card, optionally press **1** (Blue) or **2** (Red) to change the destination, then click clear terrain. The preset or saved group stays armed. For a single unit or van, click **Place Unit** or **Place Van** first. Search matches names, descriptions and weapons without regard to case. Press Enter to finish typing.
 
 | Faction | Personnel | Presets containing these roles |
 |---|---|---|
 | Police | Police, SWAT, Traffic police, Beach police, Airport police, Tactical police | Police patrol (3), SWAT raid (5), Traffic pair (2), Beach patrol (3), Airport unit (4), Tactical team (4), SWAT pair (2) |
-| Mafia | Mafia | Mixed gang (5), Mafia escort (3) |
-| Security | Security, Bodyguard, Bank guard | Security escort (3), Bank security (4), Mafia escort (3) |
-| Cartel | Cartel | Mixed gang (5), Cartel squad (4) |
-| Dealer | Dealer | Mixed gang (5), Dealer pair (2) |
+| Mafia | Mafia, Mafia guard, Mafia muscle | Mixed gang (5), Mafia escort (3) |
+| Security | Security, Bodyguard, Bank guard, Depot guard, Private guard | Security escort (3), Bank security (4), Mafia escort (3) |
+| Cartel | Cartel, Cartel raider, Cartel crew | Mixed gang (5), Cartel squad (4) |
+| Dealer | Dealer, Dealer runner, Dealer guard | Mixed gang (5), Dealer pair (2) |
 | Rangers | Park ranger, Trail ranger | Park rangers (2), Ranger patrol (4) |
 | Kingfishers | Kingfisher, Crew guard | Kingfishers (4), Kingfishers (3) |
 
-**All factions** shows 16 roles with 28 stock model identifiers. There are **19 built-in groups**. Each collection includes Infantry team (3) and Infantry squad (5) with the current role and team loadout. The other 17 have fixed member kits. A group can appear under more than one faction. For example, Mafia escort combines two Mafia with a Bodyguard. **Vehicles** offers one shared Vapid Shuttle.
+**All factions** shows 24 roles with 40 distinct stock model identifiers. Mafia guard and Mafia muscle let you pick specific looks from the original randomized Mafia card. Appearance labels leave weapon selection and combat tuning independent. There are **19 built-in groups**. Each collection includes Infantry team (3) and Infantry squad (5) with the current role and team loadout. The other 17 have fixed member kits. A group can appear under more than one faction. For example, Mafia escort combines two Mafia with a Bodyguard. **Vehicles** offers one shared Vapid Shuttle.
 
-**Groups → Build** copies the selected group. Choose two to five members, click a member row and set appearance, primary weapon and body armor. Stock leaves model armor unchanged. A setting of 0% requests no armor. Block, Line, Column and Wedge set the placement preview, intended starting positions and movement formation. Ground and occupancy checks can change individual positions.
+**Groups → Build** copies the selected group. Choose two to five members, click a member row and set appearance, primary weapon and body armor. The three pages above Appearance cover eight roles each. Stock leaves model armor unchanged. A setting of 0% requests no armor. Block, Line, Column and Wedge set the placement preview, intended starting positions and movement formation. Ground and occupancy checks can change individual positions.
 
 Choose one of nine slots from Alpha through India and press **Save**. An occupied slot requires **Replace**. **Saved** filters the disk-backed library by faction, member, weapon, name or formation. **Build** edits a copy. See [Build a squad](../../../README.md#build-a-squad) for persistence and safe replacement.
 

@@ -6,7 +6,7 @@ A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly ac
 
 ## First battle
 
-Start on foot away from traffic. Press **F2**, open **Map** with **T** and choose **Meadow**. On an empty field press **5** for 5v5. To use the mouse, open **Modules → Quick Battle → Configure**, choose **5v5** and click **Stage Battle**. Combat starts automatically when deployment finishes. **Shift+C** orbits the fight, **Shift+H** toggles the panels, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
+Start on foot away from traffic. Press **F2**, open **Map** with **T** and choose **Meadow**. On an empty field press **5** for 5v5. To use the mouse, open **Modules → Quick Battle → Configure**, choose **5v5** and click **Stage Battle**. Combat starts automatically when deployment finishes. **Shift+C** orbits the fight, **Shift+H** toggles the entire RTS display, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
 
 For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. The editor stages battle presets one soldier at a time and retries blocked slots. Manual placement has no fixed team cap. Game performance, free space, streaming and native request limits still apply. The player stays at the starting position and remains vulnerable.
 
@@ -14,10 +14,10 @@ For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. 
 
 1. Open **Teams → Diplomacy** to set up two to four teams and their relationships. Click a command card at the upper right to select that team's troops and set the default placement team. **Comma** and **period** cycle through teams.
 2. Open the bottom-left **Catalogue** using its header or **Units** in the top bar. Choose **Units → Personnel** or **Groups**. Use the faction sidebar to browse appearances. Police includes Police, SWAT, Traffic, Beach, Airport and Tactical officers. Mafia, Security, Cartel, Dealer, Rangers and Kingfishers have their own collections. Changing filters cancels placement. The Groups tab remembers each faction’s last preset, saved choice, search and scroll position during this RTS session.
-3. Select a card to inspect its role and kit. Search accepts letters, digits and spaces, ignores case and can find a weapon such as K17. Press **Enter** to leave search. **Loadout** sets the appearance, weapon and armor for new infantry on the destination team.
-4. Check the coloured team button beside **Place**. Click it to cycle placement teams without changing your command selection. Selecting a group card immediately arms placement. Switching command cards, pressing comma or period, or cycling the placement team keeps that group and its kit ready. This leaves the destination team’s default loadout and existing soldiers unchanged. Left-click clear terrain to deploy. For a single unit or van, use **Place Unit** or **Place Van** first. Hold **Shift** while placing to repeat. Right-click or press **Esc** to cancel.
+3. Browse up to six cards at a time. Scroll the wheel over the catalogue, drag the scrollbar or click its track to jump. The footer shows the visible range. Select a card to inspect its role and kit. Search accepts letters, digits and spaces, ignores case and can find a weapon such as K17. Press **Enter** to leave search. **Loadout** sets the appearance, weapon and armor for new infantry on the destination team.
+4. Check the coloured team button beside **Place**. Click it to cycle placement teams without changing your command selection. Selecting a group card immediately arms placement. Press **1** for Blue or **2** for Red to change the destination without leaving Groups, then left-click to deploy the same group. Switching command cards, pressing comma or period, or cycling the placement team keeps that group and its kit ready. This leaves the destination team’s default loadout and existing soldiers unchanged. Left-click clear terrain to deploy. For a single unit or van, use **Place Unit** or **Place Van** first. Hold **Shift** while placing to repeat. Right-click or press **Esc** to cancel.
 
-**Groups** can reinforce a live fight. The [catalogue](docs/ui-preview/compact-catalogue/README.md#using-the-catalogue) includes 16 personnel roles and 19 group presets. The first two cards show the current role and size, for example **Mafia (3)** and **Mafia (5)**. The other 17 presets keep fixed kits. Older names such as Street crew and Raid team still work in search. **Units → Vehicles** offers a shared Vapid Shuttle.
+**Groups** can reinforce a live fight. The [catalogue](docs/ui-preview/compact-catalogue/README.md#using-the-catalogue) includes 24 personnel roles and 19 group presets. The first two cards show the current role and size, for example **Mafia (3)** and **Mafia (5)**. The other 17 presets keep fixed kits. Older names such as Street crew and Raid team still work in search. **Units → Vehicles** offers a shared Vapid Shuttle.
 
 **Groups → Build** starts with a copy of the selected group. Choose two to five people. Select each member on the left, then set appearance, weapon and armor. Choose Block, Line, Column or Wedge. Use **Back** and **Next** to choose one of nine slots from **Alpha** through **India**. Click **Name** and type up to 12 letters, digits or spaces. Enter keeps the name, Esc cancels the text edit and an empty name uses the slot label. Saving over an occupied slot takes a second click. Find the squad in **Groups → Saved**, click its card, check the placement team, then click clear ground. Editing a copy leaves deployed troops alone.
 
@@ -28,6 +28,8 @@ VISE stores the squad name, formation and member kits in the `squads` key of `sc
 The preview estimates each group member's position. Once the ground click resolves, each slot keeps its own world coordinates and kit while the camera moves. Terrain checks run one at a time. Up to five loading and tracked creation jobs can overlap, so soldiers can appear at different times. Blocked slots get bounded retries. If the group deploys with incomplete equipment, the HUD reports how many kits were verified. Try stock armor for models that cannot accept the requested percentage. **Cancel** keeps deployed soldiers and drains outstanding requests. Use **Backspace** to remove the whole field.
 
 ## Command selected troops
+
+Individual markers stay smaller than squad markers and stop growing at close range. Battle outcomes and routine status updates stay in the log. The normal HUD keeps active tool prompts, warnings and field cleanup feedback.
 
 Left-click a soldier or a squad marker, drag a box for several units or Shift-click to adjust the selection. **Teams → Roster** gives access to individual members and squads. **G** forms a physical squad and **Shift+G** disbands it. To deselect, click empty ground or the **X** in Squad Info.
 
@@ -78,7 +80,8 @@ Rampage is opt-in per selection. Attack Move may stop for a visible street targe
 | Input | Action |
 |---|---|
 | Comma / period | Select the previous / next team and set its placement destination |
-| 1 / 2 / 0 | Arm Blue / Red infantry placement or a shuttle for the destination team |
+| 1 / 2 | Change group placement to Blue / Red in Groups. Outside Groups, arm a single Blue / Red soldier |
+| 0 | Arm a shuttle for the destination team |
 | 3 / Esc | Return to command mode / close a menu, cancel a tool or clear the selection |
 | 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field |
 | X / Z | Stop / arm Patrol for the selected troops |
@@ -91,7 +94,7 @@ Rampage is opt-in per selection. Attack Move may stop for a visible street targe
 | M / R / O | Open GTA's map / return on the tested build / fly to an existing waypoint |
 | Backspace | Clear owned units, casualties, vehicles, responders and pending placements |
 | Delete | Clear marked doors, pending picks and staging. Existing orders continue |
-| H / Shift+H / B | Controls / toggle panels / diagnostic display |
+| H / Shift+H / B | Controls / toggle the entire RTS display / diagnostics |
 | F2 / End | Toggle RTS / exit and recover |
 
 Use the top number row. Tab and Alt retain their game bindings. Panels capture clicks, and the wheel scrolls the catalogue when the pointer is over it. Search captures typing and Backspace until you leave the field.
@@ -138,7 +141,7 @@ GTA must confirm the interior and room. Select an occupant or squad and press **
 | R / F | Tilt down / up |
 | C / Home | Frame selection or marker / reset view and recenter |
 | Shift+C | Follow selected troops, including passengers. With no selection, orbit the fight |
-| Shift+H during follow | Toggle the score-only view. Restore markers with Shift+H or release follow with WASD before orders or Backspace |
+| Shift+H | Hide the RTS interface, cursor, team totals and world badges in free flight or follow. Press again before issuing orders or clearing the field |
 | Page Up / Page Down | Zoom toward or away from the centre |
 | IJKL / Shift | Fallback pointer in AUTO or KEYS / fine control |
 | Minus and equals | Adjust gain. In diagnostics M / T / Y change source / timing / invert Y |
