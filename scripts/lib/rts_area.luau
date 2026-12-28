@@ -237,9 +237,45 @@ function A.progress(r,m,arrived)
     m.drift=nil
 end
 
+-- A generated search point borrows the centre's elevation. If the
+-- ordinary height check rejects that estimate, follow the surface in
+-- short samples. Do not move the checkpoint, relax the ground tolerance
+-- or consume the leg. Sample once per actor observation, then run the
+-- original destination, collision, occupancy and reservation checks.
+local function searchPoint(r,m,leg)
+    local p,q,u=m.plan,leg.point,m.unit
+    local g=leg.grade
+    if not g then
+        local dest,why=checked(r,p,q,u)
+        if dest or why~="Ground height mismatch" then return dest,why end
+        local steps=math.ceil(math.sqrt(distance(p.center,q))/2.5)
+        if steps<2 or steps>9 then return nil,why end
+        g={i=0,n=steps,z=p.center.z,last=r.now}
+        leg.grade=g
+        Trace.area(r,u.id,"wave "..leg.wave,"checking grade")
+    elseif r.now<g.last or r.now-g.last>0.6 then
+        return nil,"stale grade"
+    end
+    local a=g.i/g.n
+    local s={x=p.center.x+(q.x-p.center.x)*a,y=p.center.y+(q.y-p.center.y)*a,z=g.z}
+    if not I.loaded(nil,s) then return nil,"collision" end
+    local floor,why=I.ground(s)
+    if not floor then return nil,why end
+    if not within(p,floor) or not I.loaded(nil,floor) then return nil,"grade outside or unloaded" end
+    if g.i<g.n then
+        g.i,g.z,g.last=g.i+1,floor.z,r.now
+        return nil,nil,true
+    end
+    leg.grade=nil
+    return checked(r,p,{x=q.x,y=q.y,z=floor.z},u)
+end
+
 local function march(r,m,q,leg)
     local u=m.unit
-    local dest,why=checked(r,m.plan,q,u)
+    local dest,why,pending
+    if leg then dest,why,pending=searchPoint(r,m,leg)
+    else dest,why=checked(r,m.plan,q,u) end
+    if pending then return end
     if not dest or reserved(r,m.plan,dest,m) then
         if r.trace then
             Trace.area(r,u.id,if leg then "wave "..leg.wave else "post",why or "reserved")
@@ -333,7 +369,9 @@ function A.guard(r,m,eligible,visible)
 end
 
 function A.sighting(r,u)
-    local p=u.order.area.plan
+    local member=u.order.area
+    local p=member.plan
+    if p.secure then for _,leg in member.work do leg.grade=nil end end
     p.threat=r.now
     p.quiet=nil
 end
@@ -405,7 +443,7 @@ local function lost(r,p,m)
             if attached(other) and (not best or distance(other.post,leg.point)<distance(best.post,leg.point)) then best=other end
         end
         if not best then incomplete(p) return end
-        leg.inherited=true
+        leg.inherited,leg.grade=true,nil
         table.insert(best.work,leg)
     end
 end

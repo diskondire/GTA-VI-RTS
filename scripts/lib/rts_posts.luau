@@ -104,7 +104,21 @@ local function ready(r,p,attached)
         if not attached(m) or not T.ready(r,u) or not table.find(r.units,u) or r.now-m.seen>0.6 or m.phase~="Watch"
             or u.move or u.target or u.fire or not u.holding or u.inside or u.street or u.holstered
             or u.freeFire or u.rampage or m.preferred or m.drift
-            or I.distance2(u.pos,m.post)>=1.25^2 or math.abs(u.pos.z-m.post.z)>=1 then return false end
+            or I.distance2(u.pos,m.post)>=1.25^2 or math.abs(u.pos.z-m.post.z)>=2 then return false end
+    end
+    return true
+end
+
+-- An entity coordinate is above the pavement. Compare two ground heights
+-- and recheck collision at the actual standing point, once before the scan
+-- and again before dispatch. Keep this out of the per-frame readiness loop.
+local function footing(p)
+    for _,m in p.members do
+        local u=m.unit
+        if not I.live(u) or not E.street(u) then return false end
+        local q=I.ground(u.pos,1.45)
+        if not q or u.pos.z<q.z-0.15 or math.abs(q.z-m.post.z)>=1
+            or not I.loaded(nil,q) then return false end
     end
     return true
 end
@@ -121,6 +135,7 @@ local function free(r,d)
 end
 
 local function candidate(r,p,within,reserved)
+    if not footing(p) then return nil,"street footing unverified" end
     local d,why=E.postDoor(p,r.now)
     if not d then return nil,why or "no verified door" end
     if not within(p,d) or not free(r,d) then return nil,"outside or room reserved" end
@@ -176,10 +191,7 @@ function P.enter(r,m,attached,reserved)
     local u,e=m.unit,a.route
     if not free(r,e.door) or reserved(r,m.plan,e.slot,m) or reserved(r,m.plan,e.exit,m) then return end
     local ok,valid=pcall(function()
-        for _,other in m.plan.members do
-            if other~=m and not (I.live(other.unit) and E.street(other.unit)) then return false end
-        end
-        return still(u) and E.sameRoute(u,e)
+        return footing(m.plan) and still(u) and E.sameRoute(u,e)
     end)
     if not ok or not valid then return end
     E.enterPost(u,e,r.now)

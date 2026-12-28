@@ -153,6 +153,73 @@ do
 end
 
 do
+    -- Generated points stay in their sector. A continuous, modest slope
+    -- may span more than the ordinary height check over a long radius.
+    local incline
+    local function slope(x,y) return 5+(y-center.y)*incline end
+    local function grade(hz,radius)
+        local u,v=field(2,0)
+        incline=1.2/radius
+        fake.elevation=slope
+        local p=order({u,v},true,center,radius)
+        local l=p.members[1].work[2]
+        for _=1,hz*8 do
+            if l.grade then break end
+            simulate(p,1,1/hz)
+        end
+        assert(l.grade and not l.done and not p.members[1].unit.move,p.phase)
+        return p,l,p.members[1].unit
+    end
+    local function clean()
+        fake.elevation,fake.occupied,fake.nz=nil,nil,nil
+        fake.loaded=true
+        reset()
+    end
+    for _,hz in {10,30,60} do
+        for _,radius in {12,17,25} do
+            local p,l,u=grade(hz,radius)
+            local pos=l.point
+            for _=1,hz*3 do
+                if u.move then break end
+                step(1,1/hz)
+            end
+            local dest=assert(u.move).point
+            assert(not l.grade and not l.done and math.abs(dest.x-pos.x)<0.01 and math.abs(dest.y-pos.y)<0.01)
+            assert(math.abs(dest.z-slope(pos.x,pos.y))<0.01)
+            simulate(p,hz*10,1/hz)
+            assert(l.done and p.completed and p.completed-p.observe>=5)
+            clean()
+        end
+    end
+    print("PASS P4 graded sweeps keep both exact outer points, require observed arrival and quiet at 10/30/60 Hz")
+    for _,case in {"cliff","gap","steep","unloaded","vehicle","ped","stale","replace","stop","outside","contact"} do
+        local p,l,u=grade(10,17)
+        if case=="cliff" then fake.elevation=function() return 6.1 end
+        elseif case=="gap" then fake.elevation=function() return nil end
+        elseif case=="steep" then fake.nz=0.4
+        elseif case=="unloaded" then fake.loaded=false
+        elseif case=="vehicle" then fake.occupied=2
+        elseif case=="ped" then fake.occupied=1
+        elseif case=="stale" then l.grade.last=r.now-1
+        elseif case=="outside" then fake.elevation=function(x,y) return 5+(y-center.y)*0.25 end
+        elseif case=="replace" then issue(u,18,"Move")
+        elseif case=="stop" then selectOnly({u}) assert(B.stop(r)==1)
+        else
+            A.sighting(r,u)
+            assert(not l.grade and not l.done)
+            selectOnly({u}) assert(B.stop(r)==1)
+        end
+        local moves=fake.moves
+        step(22)
+        assert(not p.completed and not l.done and fake.moves==moves,case)
+        if case=="replace" then assert(u.move and u.order.kind=="Move")
+        else assert(not u.move and u.order.kind=="Stop",case) end
+        clean()
+    end
+    print("PASS P4 surface continuity, collision, grade, stale reads, occupancy, interruption and order ownership veto unsafe search legs")
+end
+
+do
     local u,v,a,b=field(2,1)
     b.hidden=true place(v,35)
     local p=order({u},true)

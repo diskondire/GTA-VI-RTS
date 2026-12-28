@@ -42,7 +42,9 @@ api("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",function(x,y,z,on,b,flags)
 end)
 api("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","v3,buf,buf->b",function(x,y,z,b,n)
     if not fake.ground then return false end
-    buffer.writef32(b,0,fake.ground)
+    local height=if fake.elevation then fake.elevation(x,y) else fake.ground
+    if height==nil then return false end
+    buffer.writef32(b,0,height)
     write3(n,0,0,fake.nz or 1)
     return true
 end)

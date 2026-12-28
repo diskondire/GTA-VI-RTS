@@ -176,6 +176,41 @@ local function finish(kind)
     world.wall,world.miss,world.expired=wall,miss,expired
     A.probe(r,t,player,Terrain.cover)
 end
+do
+    for _,case in {"standing","above","below","wrong floor","lost collision","cold lane","late step","stale street"} do
+        local p,m=doorField()
+        prepare(p)
+        local other=p.members[2].unit
+        for _,s in p.members do
+            local u=s.unit
+            actor(u.handle).z=s.post.z+1.1
+            u.pos.z=actor(u.handle).z
+        end
+        local moves=fake.moves
+        if case=="above" then other.pos.z=p.members[2].post.z+1.65
+        elseif case=="below" then other.pos.z=p.members[2].post.z-0.6
+        elseif case=="wrong floor" then fake.ground=6.05
+        elseif case=="lost collision" then fake.loaded=false end
+        if case=="standing" or case=="cold lane" or case=="late step" or case=="stale street" then
+            local request=lane(p,m)
+            finish()
+            if case=="cold lane" then fake.loaded=false
+            elseif case=="late step" then actor(other.handle).z=p.members[2].post.z+1.65 other.pos.z=actor(other.handle).z
+            elseif case=="stale street" then actor(other.handle).area=10 end
+            step(4)
+            if case=="standing" then
+                assert(m.crossing==request.route and m.unit.move.entry==request.route)
+            else assert(not m.crossing and not m.unit.move and fake.moves==moves,case) end
+        else
+            A.probe(r,t,player,Terrain.cover)
+            assert(not t.probe and not r.areaProbe and not m.unit.move and fake.moves==moves,case)
+        end
+        fake.ground=5
+        reset()
+    end
+    print("PASS P4 standing origin above ground uses real footing, rechecks on dispatch and rejects wrong floor, loss of street or collision")
+end
+
 local function start()
     local p,m,a=doorField()
     prepare(p)
