@@ -13,7 +13,7 @@ Open the unchanged [Carbon Compact Orders HTML](GTA_RTS_Carbon_Compact_Orders.ht
 - Roster management is in Teams. The active team's populated control groups appear as shields at bottom centre, with number, type, headcount, health and selection. Click to recall, double-click to centre and Ctrl+click to replace. Ctrl+1–9 assigns, Shift+1–9 recalls and Ctrl+Shift+1–9 clears. Plain digits preserve placement, command and staging. Group assigns the first free slot and Split removes selected members from assignments. G and Shift+G manage physical squads.
 - Bottom-right Squad Info sits to the left of Orders. The combined dock is 416px wide with a 4 × 3 grid, 36px-high buttons and 2px gaps. An empty or invalid selection hides the inspector and disables the grid.
 - Rows contain Attack Move, Stop, Hold Position and Patrol, then Garrison, Seek & Destroy, Camera Follow and Formation, then Vehicle, Fire Cycle, Group and Split. Right-click handles Move and hostile Attack. Shift+left-click on empty terrain appends a waypoint. Shift+right-click remains available.
-- Fire Cycle and Seek & Destroy stay grey and disabled pending native implementation and verification. The proposed Fire at Will, Hold Fire and Return Fire cycle is deferred. Hold remains Hold Position.
+- Fire Cycle and Seek & Destroy are grey and disabled on `e25def5`. The [offline P2B implementation](../../testing/p2b-orders.md) activates them for eligible infantry. Fire at will, Hold fire, Return fire and Mixed use the approved states. Hold remains Hold Position.
 - Combat uses red #ff8582, Hold and Garrison green #8dd59c, movement blue #79bfff, Stop amber #edc27c, camera and vehicle cyan #7cd6d2, and formation and groups violet #bfa7f0. The design pairs white labels with tinted icons and thin bottom accents. Hover and armed states deepen the tint. Disabled buttons are grey. Team colours remain independent.
 - Minimalist markers use a team dot or transport symbol, unpadded count, selected brackets and conditional health. Labels separate within a bounded set of offsets. Each painted marker follows its displayed click region. Actor body and vehicle hit records remain separate.
 
@@ -68,4 +68,4 @@ The sprite renderer uses two packed textures. The overlay draws standalone cells
 
 ## Verification and acceptance
 
-The [test record](../../testing/phase-5-carbon.md) covers actual field interactions, measured HUD use, offline viewport checks, remaining native coverage and the rollback. The [handoff](../../../HANDOFF.md) identifies the installed revision. Phase 3 follows owner acceptance. Phase 4 remains deferred.
+The [test record](../../testing/phase-5-carbon.md) covers actual field interactions, measured HUD use, offline viewport checks, remaining native coverage and the rollback. The [handoff](../../../HANDOFF.md) identifies the installed revision. Later phase prototypes remain offline and outside the HUD.

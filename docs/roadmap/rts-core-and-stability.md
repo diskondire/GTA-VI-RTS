@@ -4,7 +4,7 @@ The verified stability baseline is `04e53fd`. `112e73c` supplies the original ma
 Read [HANDOFF.md](../../HANDOFF.md) for current evidence and rollback, [README](../../README.md) for controls, and [issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) for city recovery.
 
 ## Priority and scope
-Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 baseline `b6deb32`. The [Phase 5 results](../testing/phase-5-carbon.md) cover the installed build. Phase 3 vehicle expansion follows owner acceptance of Phase 5. Phase 4 remains deferred. Keep the original icons and the stability, input and persistence safeguards.
+Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 baseline `b6deb32`. The [Phase 5 results](../testing/phase-5-carbon.md) cover the installed build. [P2B](../testing/p2b-orders.md) is published for offline review. Development and live verification are paused pending owner authorization. Carbon owner acceptance is pending. Keep the original icons and the stability, input and persistence safeguards.
 
 ## Phase 1 — Stability and reliability (critical)
 **Revised priorities, 28 December.** The [essential checks](../testing/phase-1.md) passed on `04e53fd`. [Integrated runtime `b6deb32`](../testing/integrated-milestone.md) combines that baseline with the immediate Phase 2 work. Retain the Police/SWAT conflict guard and the existing camera focus, collision and ray recovery. The isolated player experiment is complete.
@@ -19,15 +19,22 @@ Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 base
 - Each command team has nine keyboard shortcuts. Ctrl assigns, Shift recalls and Ctrl+Shift clears a number. Unmodified numbers, comma and period remain available. Dead, stale or newly mounted soldiers cannot grant control of another crew.
 - Nine named squad slots use versioned VISE storage. A fresh script instance reloaded a saved mixed Wedge and deployed its exact kits. The game process stayed open.
 - The approved Phase 5 handoff was reconciled with the Phase 2 entry script, HUD, catalogue and editor. Keep command ownership, placement, faction filters and field selection independent.
-- Later: bounded Seek & Destroy, persistent Stay Mounted (explicit unloading overrides automatic dismount restriction; does not imply mounted combat).
-- Investigate Defend Area and separate Fire at Will / Hold Fire / Return Fire behaviours; respect diplomacy and existing engagement rules. Do not claim native support without evidence.
+### P2B — Fire Cycle and Seek & Destroy
+
+- [x] Integrate Fire at will, Hold fire and Return fire with the local combat improvements, diplomacy, incident detection and the existing Carbon controls. Verify the controller offline.
+- [x] Exercise a bounded Seek sweep with visible targets, terrain checks, cancellation, deadlines and final Stop. See [offline results](../testing/p2b-orders.md).
+- [ ] Establish native firing and withholding, target readback, actual sweep movement, cleanup and owner acceptance after authorization. Stay Mounted remains separate.
 - Keep contextual controls compact and reuse the existing artwork. Verify the documented shortcuts when changing input handling.
 
-## Phase 3 — Vehicle expansion (high, later)
-Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; SWAT tactical vans/armoured transport; Mafia sedans/SUVs; Cartel pickups/off-road; Security SUVs/vans; Rangers utility/off-road; Kingfishers pickups and eventually boats. These are candidate categories, not verified models. Current catalogue has a shared Vapid Shuttle.
-Research mounted combat, convoys, automatic crew assignment and vehicle formations separately. Gate on native feasibility, verified seat/ownership behaviour and regression tests.
+## Phase 3 — Vehicle expansion
 
-## Phase 4 — Scenario editor (later)
+Crew planning stays in an isolated local prototype, excluded from P2B.
+Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; SWAT tactical vans/armoured transport; Mafia sedans/SUVs; Cartel pickups/off-road; Security SUVs/vans; Rangers utility/off-road; Kingfishers pickups and eventually boats. These are candidate categories, not verified models. Current catalogue has a shared Vapid Shuttle.
+[Automatic passenger fire](../research/automatic-passenger-fire.md) has candidate names in the local VISE profile. Typed calls, seat compatibility, driver continuity and cancellation remain unverified. Keep mounted weapons, convoys, crew assignment and vehicle formations separate. Gate on native feasibility, verified seat/ownership behaviour and regression tests.
+
+## Phase 4 — Scenario editor
+
+Capture and Defend scoring stays in an isolated local prototype, excluded from P2B.
 Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Reinforcements (conditional triggers), Convoy, Deployment Zone, Scenario Save/Load. Define completion and cancellation, bounded activity, cleanup and compatibility with existing battle staging. No decorative nonfunctional controls.
 
 ## Phase 5 — UI refinement and persistence
@@ -49,7 +56,7 @@ Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Rein
 - Carbon graphite panels use Inter and original GTA-RTS icons. World markers show team, count, selection and conditional health, with a distinct transport symbol. A bounded layout separates nearby markers and prioritises the selection when the sprite allowance is exhausted. Underlying hits remain available.
 
 ### Final command and control-group specification
-- The 416px dock uses a 4 × 3 grid with 36px buttons and 2px gaps. Context clicks retain Move, hostile Attack and Shift queues. Native Fire Cycle and Seek & Destroy are deferred and disabled. Hold Position keeps its existing behaviour.
+- The 416px dock uses a 4 × 3 grid with 36px buttons and 2px gaps. Context clicks retain Move, hostile Attack and Shift queues. Fire Cycle and Seek & Destroy stay disabled on installed `e25def5`. Their local implementation awaits native verification. Hold Position keeps its existing behaviour.
 - Use red combat, green hold/garrison, blue movement, amber stop, cyan camera/vehicle, violet organisation; white labels and tinted icons/accents, grey disabled. Fire cycle uses red/green/amber. Separate command colours from ownership.
 - Active-team shields show assignments, type, number, count, health and selection. Group assigns to the next available slot. Split removes selected members from assignments. Neither changes physical squads. Click recalls, double-click centres and Ctrl+click replaces. See [the control guide](../../README.md#command-selected-troops).
 
@@ -60,7 +67,7 @@ Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Rein
 - [x] Check the sprite and overlay paths offline at 720p, 1080p, 1440p and ultrawide. Check long names, shield bounds and the 360-piece game HUD limit.
 - [x] Exercise deployment, orders, ownership, map, both battle menus, squad persistence and cleanup on the live game-sprite path. Verify rollback and the installed set.
 - [ ] Native coverage at a second game resolution and on an overlay-enabled runner. The current window is fixed at 2560 × 1440. Other sizes and the overlay have offline coverage.
-- [ ] Owner acceptance of the installed UI. Keep Phase 3 gated and Phase 4 deferred.
+- [ ] Owner acceptance of the installed UI. Keep offline experiments separate from live acceptance.
 
 ### Persistence
 Retain the implemented squad library, custom names, migration and protection against overwriting unrecognised records. Saved battle configurations, custom locations and scenario import/export remain backlog.

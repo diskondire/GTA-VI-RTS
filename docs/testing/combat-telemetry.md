@@ -2,7 +2,7 @@
 
 ## Scope
 
-Offline development only. The reference runtime is `e25def5`. No changes have been installed, reloaded into the game or published. All scenarios below drive real Luau callbacks with synthetic native observations. Task counts, bridge reads and simulated positions cannot establish native shooting, damage, frame time or pathfinding.
+Offline development only. The reference runtime is `e25def5`. The published candidate has not been installed or reloaded into the game. All scenarios below drive real Luau callbacks with synthetic native observations. Task counts, bridge reads and simulated positions cannot establish native shooting, damage, frame time or pathfinding.
 
 ## Private combat capture
 
@@ -19,6 +19,8 @@ python -B tools/combat_trace.py "path/to/private-copy.log" --actor 22
 Incident numbers are one-based. The incident view includes the soldier and peer from two seconds before the candidate interval to two seconds after it, subject to available samples. A sample carries the soldier's XYZ, horizontal forward vector, speed, HP, current order, route movement flag, kit index, drawn state, reserve, shooting, reload and ragdoll reads. It also carries the assigned opponent ID, native target match, peer ID and XYZ, distance, facing dot product, line of sight and native combat with that peer. A dot product of 1 means facing the peer, 0 means sideways and −1 means facing away. Body orientation cannot establish aim. The recorder prefers the assigned hostile. Without one, it starts with the nearest eligible tracked opponent, tries another after a blocked sightline and follows a visible close peer through a pass. It does not enumerate ambient actors. Zero means no target, and `?` marks unknowns, including an unmatched engine handle. Raw handles and player identifiers are never written.
 
 The recorder samples verified, owned infantry during active battles, on the script tick. It probes at most one soldier and peer per tick with at least 40 ms between probes. Each soldier normally waits 400 ms, falling to 160 ms near contact or a suspicious observation. Above ten soldiers, alternate slots give selected troops priority and can follow one suspicious unselected contact for up to five seconds. Focus a small selection when diagnosing a large battle. At high populations the observed interval can exceed the detection window. A short burst, a second threat or a crossing between reads can be missed.
+
+The [P2B candidate](p2b-orders.md) appends `e` for fire mode and `j` for whether the current discipline and search boundary permit this peer. The local timeline displays `mode=W`, `H` or `R` for Fire at will, Hold fire or Return fire, plus `permitted=1`, `0` or `?`. Earlier records remain readable. Permission alone does not establish visibility, an actual attack or damage. Intentional silence and contacts outside a search sector are excluded from inactivity checks. Changing modes starts a fresh history.
 
 ## Incident meanings
 
@@ -39,7 +41,7 @@ The recorder uses the field clock, which clamps long frames. Sensor failure does
 
 The baseline `e25def5` passed its 240 Luau regression groups. The first telemetry checkpoint `cfb8b7b` passed 247. The local gameplay candidate `3877027` passed **263 Luau groups, seven Python reader tests and strict VISE validation of 23 scripts with zero errors or warnings**. These results were repeated from the exact committed code in an isolated offline export. The original regression assertions remain in place. The 12 named optional sensor calls were present in the local 1.0.2.1 map. Static validation and signature-checked mocks cannot guarantee their live behaviour.
 
-Run the Luau suite using [the existing harness](../../README.md#offline-checks). Run `python -B -m unittest discover -s tests -p 'test_combat_trace.py'` for the standalone reader. Use the existing VISE validator with `--strict --check` on the entry point and 22 libraries beside the bundled UI kit. The new cases live in [firefights.luau](../../tests/firefights.luau) and [telemetry.luau](../../tests/telemetry.luau).
+Run the Luau suite using [the existing harness](../../README.md#offline-checks). Run `python -B -m unittest discover -s tests -p 'test_combat_trace.py'` for the standalone reader. Use the existing VISE validator with `--strict --check` on the entry point and all runtime libraries beside the bundled UI kit. The new cases live in [firefights.luau](../../tests/firefights.luau) and [telemetry.luau](../../tests/telemetry.luau).
 
 ### What changed in the controller
 

@@ -21,10 +21,10 @@
 - Carbon neutrals, **Inter throughout**, 310px bottom-left upward-opening faction/sidebar + two-column catalogue, nav Menu / Units / Map / Teams.
 - Compact command teams at top right, roster management inside Teams, GOH-inspired active-team control group badges bottom centre.
 - The bottom-right dock spans 416 reference pixels with a valid selection. Its 4 × 3 grid uses 36px-high buttons and 2px gaps. Without a selection the information pane closes and the orders stay disabled at the same right edge.
-- The rows contain Attack Move, Stop, Hold Position and Patrol, then Garrison, Seek & Destroy, Follow Camera and Formation, then Vehicle, Fire Cycle, Group and Split. Seek and Fire stay disabled. Hold Position retains its existing combat rules.
+- The rows contain Attack Move, Stop, Hold Position and Patrol, then Garrison, Seek & Destroy, Follow Camera and Formation, then Vehicle, Fire Cycle, Group and Split. Seek and Fire are disabled in the installed reference. The [P2B candidate](../../testing/p2b-orders.md) exercises them offline using the original artwork and grid. Hold Position retains its existing combat rules.
 - Combat uses red, Hold and Garrison green, movement blue, Stop amber, camera and vehicles cyan, and organisation violet. Disabled commands are grey. Team colours remain independent.
 - Ctrl+1–9 assigns, Shift+1–9 recalls, Ctrl+Shift+1–9 clears. Plain digits retain field functions. Group and Split edit control-group membership. G and Shift+G form and disband physical squads.
 - Preserve existing contextual controls, shift queue, command team isolation, lifecycle, map data, deployments and persistence.
 - No speculative game launch, release, merge to main, or native acceptance claim.
 
-Owner acceptance is the gate for Phase 3. Phase 4 remains deferred.
+Carbon acceptance is pending. The owner authorized separate offline vehicle and objective prototypes. Keep them out of the runtime and approved layout.
