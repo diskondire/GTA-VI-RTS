@@ -53,15 +53,33 @@ end
 -- Compare the assigned opponent when available. A moving soldier without a
 -- target still needs an independent peer, especially during a walk-past.
 local function opponent(r,u)
-    local peer,best=nil,math.huge
+    local track=r.trace.tracks[u]
+    local last=track and track.rows[#track.rows]
+    local recent,blocked
+    if last and not u.target and last.target==0 and r.now-last.t<=1.2 then
+        -- Spend a later probe on a different opponent after obstruction.
+        -- Stay with a confirmed close peer while it passes.
+        recent=last.los and last.peer
+        if last.los==false then
+            blocked={}
+            for i=#track.rows,1,-1 do
+                local row=track.rows[i]
+                if row.los~=false or row.target~=0 or r.now-row.t>1.5 then break end
+                blocked[row.peer]=true
+            end
+        end
+    end
+    local peer,best,fallback,nearest=nil,math.huge,nil,math.huge
     for _,v in r.units do
         if v==u or not ready(r,v) or not F.hostile(r,u,v.side) then continue end
         if v==u.target then return v end
         if math.abs(u.pos.z-v.pos.z)>8 then continue end
         local d=I.distance2(u.pos,v.pos)
-        if d<best then peer,best=v,d end
+        if recent==v.id and d<=10^2 then return v end
+        if d<nearest then fallback,nearest=v,d end
+        if d<best and not (blocked and blocked[v.id]) then peer,best=v,d end
     end
-    return peer
+    return peer or fallback
 end
 
 local function snapshot(r,u)
@@ -96,9 +114,9 @@ local function snapshot(r,u)
     local native=read("PED::GET_CURRENT_TARGET_FOR_PED","h->h",h)
     if native==empty then s.native=0 elseif v and native==v.handle then s.native=v.id end
     if not v then return s end
+    s.peer=v.id
     s.q=coord(v)
     if not s.q then return s end
-    s.peer=v.id
     local dx,dy,dz=s.q.x-pos.x,s.q.y-pos.y,s.q.z-pos.z
     local xy=math.sqrt(dx*dx+dy*dy)
     s.d=math.sqrt(xy*xy+dz*dz)
@@ -107,7 +125,7 @@ local function snapshot(r,u)
     s.combat=read("PED::IS_PED_IN_COMBAT","h,h->b",h,v.handle)
     local law=(u.role==2 or u.role==3) and (v.role==2 or v.role==3)
     local eligible=not law or read("PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",h,v.handle,false,false)==false
-    s.watch=eligible and not (u.street or u.rampage or Orders.paused(u)) and
+    s.watch=eligible and s.target~=nil and not (u.street or u.rampage or Orders.paused(u)) and
         (not order or Orders.valid(u)) and (not s.moving or u.advance~=nil)
         and math.abs(dz)<=8 and xy<=(if u.inside then 45 else u.contact or I.pistolContact)
     s.advance=u.advance~=nil
@@ -196,6 +214,9 @@ local function track(t,u,s)
         t.tracks[u]=h
     end
     local rows=h.rows
+    -- A burst or reload may fall between our slower samples. Break the
+    -- quiet interval on a newer observation by the normal battle loop.
+    if h.time and u.fire and u.fire.last and u.fire.last>h.time then table.clear(rows) end
     local kind,since=detect(rows,s)
     if kind and s.t>=(h.cooldown[kind] or 0) then
         h.cooldown[kind]=s.t+6
@@ -212,38 +233,53 @@ local function track(t,u,s)
     table.insert(rows,s)
 end
 
-local function sample(r,t)
-    if t.battle~=r.contenders then
-        t.battle=r.contenders
-        table.clear(t.tracks)
-    end
-    if not r.fighting or r.staging or r.now<t.next then return end
+-- The broad pass always gets at least half the probes. On alternate
+-- slots prefer a selection, then one short follow-up on a silent contact.
+local function choose(r,t,priority)
     local n=#r.units
-    -- Reserve alternate slots for selected troops in large battles. The
-    -- other cursor advances independently, including unselected opponents.
-    local selected=n>10 and t.priority
-    local cursor=if selected then t.selected or 0 else t.cursor
+    local cursor=if priority then t.selected or 0 else t.cursor
+    local follow
     for i=1,n do
         local index=(cursor+i-1)%n+1
         local u=r.units[index]
-        if (selected and not u.selected) or not ready(r,u) then continue end
+        if not ready(r,u) then continue end
         local h=t.tracks[u]
         if h and r.now<h.due then continue end
-        if selected then t.selected=index else t.cursor=index end
-        t.priority=not selected
-        t.next=r.now+0.04
-        local s=snapshot(r,u)
-        if s and write(s) then
-            t.samples+=1
-            track(t,u,s)
-        else
-            t.tracks[u]=nil
-            t.skipped+=1
-        end
-        if t.samples+t.skipped>=4800 then Trace.stop(r,"limit") end
-        return
+        if not priority or u.selected then return index end
+        if u==t.follow then follow=index end
     end
-    t.priority=false
+    return follow
+end
+
+local function sample(r,t)
+    if t.battle~=r.contenders then
+        t.battle,t.follow=r.contenders,nil
+        table.clear(t.tracks)
+    end
+    if not r.fighting or r.staging or r.now<t.next then return end
+    if t.follow and (r.now>=t.untilTime or not ready(r,t.follow)) then t.follow=nil end
+    local index
+    if #r.units>10 and t.priority then index=choose(r,t,true) end
+    if index then t.selected,t.priority=index,false
+    else
+        index=choose(r,t,false)
+        if not index then return end
+        t.cursor,t.priority=index,true
+    end
+    t.next=r.now+0.04
+    local u=r.units[index]
+    local s=snapshot(r,u)
+    if s and write(s) then
+        t.samples+=1
+        track(t,u,s)
+        if #r.units>10 and not t.follow and quiet(s) and (s.los or (s.advance and s.d<=10)) and s.combat==false then
+            t.follow,t.untilTime=u,r.now+5
+        end
+    else
+        t.tracks[u]=nil
+        t.skipped+=1
+    end
+    if t.samples+t.skipped>=4800 then Trace.stop(r,"limit") end
 end
 
 function Trace.tick(r)

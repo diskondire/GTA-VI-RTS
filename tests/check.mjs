@@ -17,7 +17,9 @@ try {
     .replace('-- LIBRARIES', () => loaders.join('\n'))
     .replace('-- UNIT MOCK', () => read('actors.luau') + '\n' + read('mock_transport.luau'))
     .replace('-- UNIT TESTS', () => read('roster.luau'))
-    .replace('-- BATTLE TESTS', () => read('battle.luau') + '\nend\ndo\n' + read('transport.luau') + '\nend\ndo\n' + read('groups.luau') + '\nend\ndo\n' + read('orders.luau') + '\nend\ndo\n' + read('telemetry.luau'))
+    .replace('-- BATTLE TESTS', () =>
+      ['battle', 'transport', 'groups', 'orders', 'telemetry', 'firefights']
+        .map(name => read(name + '.luau')).join('\nend\ndo\n'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- EDITOR TESTS', () => read('loadout.luau') + '\n' + read('response.luau') + '\n' + read('preview.luau') + '\n' + read('catalogue.luau') + '\n' + read('templates.luau') + '\n' + read('carbon.luau') + '\n' + read('editor.luau'))

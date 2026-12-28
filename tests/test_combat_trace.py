@@ -93,6 +93,10 @@ class CombatTraceTests(unittest.TestCase):
         self.assertIn("same-weapon ammo decreases 0", out)
         self.assertEqual(self.cli("no records\n" + trace("sample missing"))[0], 1)
 
+    def test_truncated_trailer_cannot_report_closed(self):
+        _, out, _ = self.cli(trace("start t=0", SAMPLE, "end t=40"))
+        self.assertIn("partial (missing samples count, missing incidents count)", out)
+
     def test_malformed_rows_and_handles_are_never_echoed(self):
         secret = "0xAABBCCDDEEFF0011"
         data = secret + trace("start t=35", SAMPLE + " handle=" + secret,

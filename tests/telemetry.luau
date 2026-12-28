@@ -36,7 +36,7 @@ local function restart()
     assert(r.trace)
     a.x,a.y,a.fx,a.fy,a.ammo,a.order,a.target,a.observed=0,0,1,0,100,nil,nil,nil
     a.firing,a.reloading,a.ragdoll=nil,nil,nil
-    b.x,b.y,b.hidden,c.x,c.y=6,0,nil,20,0
+    b.x,b.y,b.hidden,c.x,c.y,c.hidden=6,0,nil,20,0,nil
     u.pos,v.pos,alt.pos={x=0,y=0,z=5},{x=6,y=0,z=5},{x=20,y=0,z=5}
     u.order,u.advance,u.target,u.move=nil,nil,nil,nil
 end
@@ -83,6 +83,20 @@ restart()
 for _,x in {0,3,5,8} do a.x=x sample() end
 incident("missed")
 restart()
+-- The closest opponent is behind cover. Observe a second, visible peer
+-- without assigning that peer, or hiding the real assignment if it changes.
+b.hidden=true
+c.x,alt.pos.x=8,8
+sample()
+for _=1,6 do sample() end
+incident("inactive")
+assert(logs[#logs]:find("peer=4 ",1,true))
+assert(not u.target)
+u.target=v
+row=sample()
+assert(row:find(" a=2 ",1,true) and row:find(" b=2 ",1,true))
+print("PASS an occluded bystander cannot mask every diagnostic sightline, assigned opponent takes priority")
+restart()
 O.replace(u,"Attack Move")
 u.move,u.advance={},{}
 for _,x in {0,3,5,8} do a.x=x sample() end
@@ -119,7 +133,7 @@ for _,case in {"Move","Stop","blind","behind","firing","ammo","reload","ragdoll"
     restart()
     if case=="Move" then O.replace(u,"Move") u.move={}
     elseif case=="Stop" then O.replace(u,"Stop")
-    elseif case=="blind" then b.hidden=true
+    elseif case=="blind" then b.hidden,c.hidden=true,true
     elseif case=="behind" then a.fx=-1
     elseif case=="firing" then a.firing=true
     elseif case=="reload" then a.reloading=true
@@ -144,6 +158,34 @@ restart()
 for _,target in {v,alt,v,alt} do u.target=target a.ammo-=1 sample() end
 assert(r.trace.incidents==0)
 print("PASS intentional orders, combat activity, unknown reads, police conflict, policy, death and gaps suppress false incidents")
+
+restart()
+u.target=v
+v.vehicleWait=r.now
+for _=1,7 do row=sample() end
+assert(row:find(" a=? ",1,true) and row:find(" b=4 ",1,true) and r.trace.incidents==0)
+v.vehicleWait=nil
+local coords=actorNatives["ENTITY::GET_ENTITY_COORDS"]
+actorNatives["ENTITY::GET_ENTITY_COORDS"]=function(sig,handle,...)
+    if handle==v.handle then error("peer position missing") end
+    return coords(sig,handle,...)
+end
+row=sample()
+assert(row:find(" a=2 ",1,true) and row:find(" b=2 q=? ",1,true) and r.trace.incidents==0)
+actorNatives["ENTITY::GET_ENTITY_COORDS"]=coords
+restart()
+fault="PED::GET_CURRENT_TARGET_FOR_PED"
+row=sample()
+assert(row:find(" n=? ",1,true))
+fault="ENTITY::GET_ENTITY_FORWARD_VECTOR"
+row=sample()
+assert(row:find(" f=? ",1,true) and row:find(" c=? ",1,true))
+fault="ENTITY::IS_ENTITY_A_PED"
+r.now+=1
+Trace.tick(r)
+assert(not r.trace and logs[#logs]:find("reason=fault",1,true) and not r.cleaning)
+fault=""
+print("PASS lost visibility data preserves actor IDs, unknown assignment mutes incidents, probe faults isolate the recorder")
 
 restart()
 b.owned=false
@@ -191,6 +233,31 @@ local seen=0
 for _,h in r.trace.tracks do seen+=1 assert(#h.rows<=32) end
 print(string.format("INFO trace 40v40 selected, %d actors, %d probes/10s, %.2f extra reads/tick, peak %d",seen,n,total/600,peak))
 assert(peak<=40 and total/600<=14 and n<=250 and seen==80 and #r.trace.tracks[selected].rows>=8)
+Trace.toggle(r)
+selected.selected=nil
+local observer=r.units[1]
+local idle=actor(observer.handle)
+idle.order="dropped"
+idle.fx,idle.fy=0,1
+assert(observer.target==r.units[2])
+Trace.toggle(r)
+local first=#logs
+n,total,peak=run(600)
+local flagged,lastAt=0,-math.huge
+for i=first+1,#logs do
+    if logs[i]:find("incident ",1,true) and logs[i]:find(" id=1 ",1,true)
+        and logs[i]:find("kind=inactive",1,true) then
+        local at=tonumber(logs[i]:match(" t=([%d.]+)"))
+        assert(at-lastAt>=6,"duplicate warning before cooldown")
+        flagged+=1
+        lastAt=at
+    end
+end
+assert(flagged>=1 and flagged<=2,"lost or repeated idle contact in dense battle")
+seen=0
+for _ in r.trace.tracks do seen+=1 end
+assert(peak<=40 and total/600<=14 and n<=250 and seen==80)
+print(string.format("INFO trace 40v40 unselected, %d actors, %d probes/10s, %.2f extra reads/tick, peak %d",seen,n,total/600,peak))
 clear(r)
 fake.ground,fake.loaded=ground,loaded
 print("PASS dense 40v40 capture visits all actors, prioritises selection, bounds samples and adds no inactive reads")

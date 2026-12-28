@@ -83,7 +83,9 @@ def summarize(capture):
         issues.append(f"{capture['invalid']} malformed records")
     for key in ("samples", "incidents"):
         expected = end.get(key, "?")
-        if expected != "?" and int(expected) != len(capture[key]):
+        if end and expected == "?":
+            issues.append(f"missing {key} count")
+        elif expected != "?" and int(expected) != len(capture[key]):
             issues.append(f"end reported {expected} {key}")
     state = "partial (" + ", ".join(issues) + ")" if issues else "closed"
     print(f"Last capture {start.get('t', '?')} to {end.get('t', '?')} s | {state}")

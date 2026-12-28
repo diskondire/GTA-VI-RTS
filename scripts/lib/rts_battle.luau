@@ -349,6 +349,9 @@ local function attack(r,u,v,sight)
     if f==previous then return end
     u.retries=0
     f.separation,f.progress=math.sqrt(I.distance2(u.pos,v.pos)),r.now
+    if r.automatic and sight and f.separation<=10 and not (u.responder or v.responder or u.inside or u.holding) then
+        f.probe=r.now+0.65
+    end
     if not r.automatic or #r.units>10 or u.responder or v.responder then return end
     local gun=Loadout.guns[u.gun or 1]
     f.gun=if gun then gun.name else "Unknown"
@@ -376,7 +379,14 @@ function Battle.target(r,squad,enemy)
             -- Recheck explicit orders immediately without discarding the previous order.
             if policeConflict(r,u,enemy) then blocked=true continue end
             Orders.replace(u,"Attack")
-            if u.target~=enemy or not u.manual then attack(r,u,enemy) end
+            -- A repeated explicit click can recover a dropped task. Protect
+            -- native aim and bursts, including a rapid double-click.
+            local f=u.fire
+            if u.target~=enemy or not u.manual or not f or f.handle~=enemy.handle
+                or (r.now-(f.issued or f.start)>=1 and
+                    call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,enemy.handle)==false and not I.fireBusy(u,r.now)) then
+                attack(r,u,enemy)
+            end
             u.manual,u.advance=true,nil
             n+=1
         end
@@ -488,12 +498,31 @@ local function destination(origin,task,assigned,reform)
     return q,why,cold
 end
 
+local function contactRange(u)
+    if u.inside then return 45 end
+    return u.contact or I.pistolContact
+end
+
+-- A fresh attacking leg can start in contact. Do not replace a verified
+-- ongoing fight with a walk just to reacquire the same foe next tick.
+local function inContact(r,u)
+    local v=u.target
+    if not r.automatic or not r.fighting or u.move or u.inside or u.holstered
+        or not v or v.responder or not enemyOf(r,u,v) or v.outSince or deferred(r,u,v)
+        or not u.fire or u.fire.handle~=v.handle or u.fire.approach
+        or math.abs(u.pos.z-v.pos.z)>8 or I.distance2(u.pos,v.pos)>contactRange(u)^2
+        or not table.find(r.units,v) or not I.live(v) or not visible(u,v) or policeConflict(r,u,v) then return false end
+    return call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,v.handle)==true or I.fireBusy(u,r.now)
+end
+
 local function dispatch(r,u,leg,index)
     local q,prior=leg.point,u.move
     local fresh=prior and not prior.entry and not prior.detour and r.now-(prior.changed or 0)<1.5
         and I.distance2(prior.point,q)<=0.35^2 and math.abs(q.z-prior.point.z)<=0.6
-    if not fresh then I.move(u,q,r.now,leg.pace) end
-    u.advance=if leg.attack then {point=q,pace=leg.pace,next=r.now+0.04*(index%5)} else nil
+    local keep=leg.attack and inContact(r,u)
+    if keep then u.manual=nil
+    elseif not fresh then I.move(u,q,r.now,leg.pace) end
+    u.advance=if leg.attack then {point=q,pace=leg.pace,next=r.now+0.04*(index%5),seen=if keep then r.now else nil} else nil
     u.order.readyAt,u.order.expires=nil,nil
 end
 
@@ -733,29 +762,34 @@ local function contact(r,u,range,avoid,pressure,verify)
             end
         end
     end
+    -- Always keep the two best candidates. After an entirely blocked
+    -- scan, rotate the last LOS check by stable serial through the rest.
+    local after=u.scanAfter
     local first,second,third,d1,d2,d3=nil,nil,nil,math.huge,math.huge,math.huge
     local function rank(v)
         if v==avoid or not enemyOf(r,u,v) or deferred(r,u,v) or v.outSince or math.abs(u.pos.z-v.pos.z)>8 then return end
         local d=I.distance2(u.pos,v.pos)
         if d>range^2 then return end
         local cost=math.sqrt(d)+(pressure[v] or 0)*5.5
-        if cost<d1 then third,d3,second,d2,first,d1=second,d2,first,d1,v,cost
-        elseif cost<d2 then third,d3,second,d2=second,d2,v,cost
+        if cost<d1 then first,d1,v,cost=v,cost,first,d1 end
+        if not v then return end
+        if cost<d2 then second,d2,v,cost=v,cost,second,d2 end
+        if not v then return end
+        if after then
+            if not third or (v.id>after and third.id<=after)
+                or ((v.id>after)==(third.id>after) and v.id<third.id) then third=v end
         elseif cost<d3 then third,d3=v,cost end
     end
     for _,v in r.units do rank(v) end
     if u.rampage then for _,v in r.responders do rank(v) end end
+    u.scanAfter=nil
     if not first then return end
     local live=verify or I.live
     if not live(u) then return end
     for _,v in {first,second,third} do
         if v and live(v) and visible(u,v) and not policeConflict(r,u,v) then return v,true end
     end
-end
-
-local function contactRange(u)
-    if u.inside then return 45 end
-    return u.contact or I.pistolContact
+    if third then u.scanAfter=third.id end
 end
 
 local function firstFire(r,u,shot)
@@ -849,6 +883,37 @@ local function approach(r,u,sight)
     return true
 end
 
+local function retryCombat(r,u,old,active,state,sight)
+    u.retries=(u.retries or 0)+1
+    attack(r,u,old)
+    u.checkCombat=r.now+math.min(8,3+u.retries*0.75)
+    if u.fire.gun then trace(r,u,"retry") end
+    if u.retries==1 or u.retries==3 then
+        vise.log(string.format("[RTS AI] Retry #%d -> #%d combat=%s weapon=%s sight=%s",
+            u.id,old.id,tostring(active),state or "ready",tostring(sight)))
+    end
+end
+
+-- A close, visible first contact can cross the whole squad before the
+-- usual three-second review. Require two separate negative combat reads
+-- before one early retry. Normal backoff still owns all later attempts.
+local function confirmOpening(r,u,f)
+    local old=u.target
+    f.probe=nil
+    if f.issued~=f.start or r.now-f.start>=3 or f.last or f.spent or f.fired or u.outSince or old.outSince
+        or u.manual or u.inside or u.holding or u.holstered or u.street or u.rampage
+        or u.move or u.ride or not r.fighting or not r.automatic or f.handle~=old.handle
+        or deferred(r,u,old) or I.distance2(u.pos,old.pos)>10^2 or math.abs(u.pos.z-old.pos.z)>8
+        or not I.live(u) or not I.live(old) or not visible(u,old)
+        or call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)~=false
+        or I.fireBusy(u,r.now) or not I.drawn(u) then return end
+    if not f.dropped then
+        f.dropped,f.probe=true,r.now+0.5
+    elseif not policeConflict(r,u,old) then
+        retryCombat(r,u,old,false,"ready",true)
+    end
+end
+
 local function reviewFire(r,u)
     local old=u.target
     u.checkCombat=r.now+2.5
@@ -861,8 +926,8 @@ local function reviewFire(r,u)
         return
     end
     local state=I.fireCheck(u,r.now)
-    firstFire(r,u,false)
     local f=u.fire
+    firstFire(r,u,f and f.fired)
     if f and f.separation then
         local d=math.sqrt(I.distance2(u.pos,old.pos))
         -- Pacing back and forth around the same cover is not net closure.
@@ -884,7 +949,7 @@ local function reviewFire(r,u)
     if state=="redraw" then u.checkCombat=r.now+1 return end
     local active=call("PED::IS_PED_IN_COMBAT","h,h->b",u.handle,old.handle)
     if active~=false and f then f.approach=nil end
-    if active==false and f and not f.fired and not f.spent and not f.last and policeConflict(r,u,old) then
+    if active==false and f and not f.fired and not f.spent and policeConflict(r,u,old) then
         if call("PED::IS_PED_ON_FOOT","h->b",u.handle)==true
             and call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",u.handle,false)==string.rep("\0",16)
             and call("PED::IS_PED_GETTING_INTO_A_VEHICLE","h->b",u.handle)==false then
@@ -897,9 +962,17 @@ local function reviewFire(r,u)
     -- Give a visible, still-active attempt time to aim. Previously every
     -- review after 4.5 s could interrupt the same dry contact or switch it
     -- to an equally good neighbour, even immediately after a retry.
-    if active and sight and f and r.now-math.max(f.issued or f.start,f.last or f.start)<9 then return end
-    if not u.manual and not u.responder and (not sight or state=="quiet") then
-        local other=contact(r,u,contactRange(u),old)
+    local elapsed=if f then r.now-math.max(f.issued or f.start,f.last or f.start) else 0
+    local aiming=active and sight and f and elapsed<9
+    -- A substantially closer, visible threat can interrupt a dry attempt.
+    -- This uses the existing review cadence. Keep aim time and the original
+    -- task if no qualifying opponent is found, even after repeated scans.
+    local closeOnly=not fixed and not u.manual and not u.responder and not u.rampage
+        and sight and I.distance2(u.pos,old.pos)>18^2
+        and ((aiming and elapsed>=4.5) or (active==false and state~="quiet" and elapsed>=2.5))
+    if aiming and not closeOnly then return end
+    if not u.manual and not u.responder and (closeOnly or not sight or state=="quiet") then
+        local other=contact(r,u,if closeOnly then 10 else contactRange(u),old)
         if other and (not sight or math.sqrt(I.distance2(u.pos,other.pos))+3<math.sqrt(I.distance2(u.pos,old.pos))) then
             attack(r,u,other,true)
             if u.advance then u.advance.seen=r.now end
@@ -907,21 +980,14 @@ local function reviewFire(r,u)
             return
         end
     end
-    if old.outSince or (u.advance and not sight) then return end
+    if aiming or old.outSince or (u.advance and not sight) then return end
     if active==false and state=="quiet" and f and f.separation and not fixed and not u.manual and not u.advance
         and not u.move and not u.ride and not u.street and not u.rampage and not u.responder and not old.responder
         and not u.holstered and approach(r,u,sight) then return end
     -- A false combat result occurs briefly during cover transitions. Retry
     -- only a dropped task or a prolonged dry spell with a clear sightline.
     if active==false or (state=="quiet" and sight) then
-        u.retries=(u.retries or 0)+1
-        attack(r,u,old)
-        u.checkCombat=r.now+math.min(8,3+u.retries*0.75)
-        if u.fire.gun then trace(r,u,"retry") end
-        if u.retries==1 or u.retries==3 then
-            vise.log(string.format("[RTS AI] Retry #%d -> #%d combat=%s weapon=%s sight=%s",
-                u.id,old.id,tostring(active),state or "ready",tostring(sight)))
-        end
+        retryCombat(r,u,old,active,state,sight)
     end
 end
 
@@ -1009,9 +1075,12 @@ local function observe(r,u)
         end
         u.audit=r.now+1
     end
-    if r.automatic and u.holstered and not u.ride and not u.equipping and not u.move and r.now>=(u.drawCheck or 0) then
+    if r.automatic and u.holstered and not u.ride and not u.equipping and (not u.move or u.advance)
+        and r.now>=(u.drawCheck or 0) then
         u.drawCheck=r.now+2
-        if I.live(u) and I.arm(u) and I.drawn(u) then u.holstered=nil end
+        -- GTA can draw the gun on leaving a restricted area. Confirm it
+        -- while advancing without handing out ammunition during a walk.
+        if I.live(u) and (u.move or I.arm(u)) and I.drawn(u) then u.holstered=nil end
     end
     local targeting=(r.fighting or u.responder or (u.target and u.target.responder))
         and not u.equipping and enemyOf(r,u,u.target)
@@ -1035,6 +1104,9 @@ local function observe(r,u)
                 if first then vise.log("[RTS Units] Firing #"..u.id.." side "..u.side) end
             end
         end
+    end
+    if targeting and u.fire and u.fire.probe and r.now>=u.fire.probe and r.now<u.checkCombat then
+        confirmOpening(r,u,u.fire)
     end
     if targeting and r.now>=u.checkCombat then
         if r.automatic then
@@ -1091,6 +1163,11 @@ local function advance(r,u)
         if nearby(u.target,range+10) then
             if visible(u,u.target) then a.seen=r.now end
             if a.seen and r.now-a.seen<1.5 then return end
+            -- Recheck even in dense fights without per-contact traces.
+            -- Recent activity delays breaking contact, never authorizes
+            -- shooting at a hidden unit or extending a cancelled order.
+            if u.fire and u.fire.handle==u.target.handle and I.live(u) and I.live(u.target)
+                and I.fireBusy(u,r.now) then return end
         end
         local target=contact(r,u,range)
         if target and I.live(u) then

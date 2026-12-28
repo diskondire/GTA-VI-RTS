@@ -403,17 +403,27 @@ end
 -- A short shooting sample can miss a complete burst. Ammo consumption
 -- and reload state also count as progress. Never interrupt an active burst,
 -- reload or knockdown just because the engine reports no combat task.
-function Infantry.fireCheck(u,now)
+function Infantry.fireBusy(u,now)
     local f=u.fire
-    if not f then return end
-    if f.last and now-f.last<1 then return "busy" end
+    if not f then return false end
+    if f.last and now-f.last<1 then return true end
+    if call("PED::IS_PED_SHOOTING","h->b",u.handle)==true then
+        f.last,f.fired=now,true
+        return true
+    end
     if call("PED::IS_PED_RELOADING","h->b",u.handle)==true
         or call("PED::IS_PED_RAGDOLL","h->b",u.handle)==true then
         f.last=now
-        return "busy"
+        return true
     end
     Infantry.sampleAmmo(u,now)
-    if f.last and now-f.last<1 then return "busy" end
+    return f.last~=nil and now-f.last<1
+end
+
+function Infantry.fireCheck(u,now)
+    local f=u.fire
+    if not f then return end
+    if Infantry.fireBusy(u,now) then return "busy" end
     if not Infantry.drawn(u) then
         if f.redraw and now-f.redraw<4 then return "busy" end
         local gun=u.weapon or pistol
@@ -465,11 +475,19 @@ end
 
 function Infantry.attack(u,enemy,now)
     if not u.responder and not enemy.responder and u.rangeGun~=u.weapon then
-        u.rangeGun=u.weapon
-        local ok,applied=pcall(rangeForGun,u)
-        if not ok or not applied then
-            u.fireRange=nil
-            vise.log("[RTS AI] Shooting distance unconfirmed #"..u.id)
+        -- A failed readback must not pin a weapon as verified. Retry
+        -- only on an existing combat dispatch, never by issuing a new one.
+        local retry=u.rangeRetry
+        if not retry or retry.weapon~=u.weapon then retry={weapon=u.weapon,n=0,next=0} end
+        if retry.n<3 and now>=retry.next then
+            local ok,applied=pcall(rangeForGun,u)
+            if ok and applied then
+                u.rangeGun,u.rangeRetry=u.weapon,nil
+            else
+                if retry.n==0 then vise.log("[RTS AI] Shooting distance unconfirmed #"..u.id) end
+                retry.n,retry.next=retry.n+1,now+3
+                u.rangeGun,u.fireRange,u.rangeRetry=nil,nil,retry
+            end
         end
     end
     Infantry.engage(u,enemy.handle,now)
