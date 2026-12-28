@@ -162,7 +162,7 @@ local function lane(p,m)
     A.probe(r,t,player,Terrain.cover)
     local ray=assert(t.probe,"lane missing "..tostring(p.scanned).." "..m.phase)
     local request=assert(ray.cover)
-    assert(request.route and request.member==m and request.route.door.handle==fake.door)
+    assert(request.route and request.member==m and request.route.door.handle==(fake.door or r.door.handle))
     assert(ray.y>26 and ray.ey<26 and not m.unit.move)
     return request
 end
@@ -209,6 +209,45 @@ do
         reset()
     end
     print("PASS P4 standing origin above ground uses real footing, rechecks on dispatch and rejects wrong floor, loss of street or collision")
+end
+
+do
+    for _,case in {"fresh","locked","moved","different id","wrong room","walk-in","alias","both","cold","far","not a door","late lock"} do
+        local p,m=doorField()
+        prepare(p)
+        local d=assert(E.postDoor(p,r.now))
+        local h=d.handle
+        r.door=d
+        -- Dense cell: the marked prop is absent from the indexed batch.
+        fake.door=nil
+        if case=="locked" then fake.locked=true
+        elseif case=="moved" then fake.actors[h].x+=0.3
+        elseif case=="different id" then fake.actors[h].propId="0x0000000000000010"
+        elseif case=="wrong room" then d.room=11
+        elseif case=="walk-in" then d.checked=r.now
+        elseif case=="alias" then d.id="station"
+        elseif case=="both" then d.both=true
+        elseif case=="cold" then fake.unloaded=true
+        elseif case=="far" then d.x+=30
+        elseif case=="not a door" then fake.actors[h].door=false end
+        local moves=fake.moves
+        if case=="fresh" or case=="late lock" then
+            local request=lane(p,m)
+            assert(request.route.door.marked and request.route.door~=d and d.marked==nil)
+            finish()
+            if case=="late lock" then fake.locked=true end
+            step(5)
+            if case=="fresh" then assert(m.crossing==request.route and fake.moves==moves+1)
+            else assert(not m.crossing and fake.moves==moves) end
+        else
+            A.probe(r,t,player,Terrain.cover)
+            assert(p.scanned and not t.probe and not m.crossing and fake.moves==moves,case)
+        end
+        assert(r.door==d and fake.sets==0)
+        fake.door=h
+        reset()
+    end
+    print("PASS P4 marked physical entrance has fresh identity, lock and geometry checks without accepting a walk-in or alias")
 end
 
 local function start()

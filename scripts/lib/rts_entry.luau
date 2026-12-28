@@ -350,14 +350,32 @@ local function cross(u,e,q,now)
     vise.log(string.format("[RTS Entry] #%d from %.1f %.1f to %.1f %.1f %.1f",u.id,u.pos.x,u.pos.y,q.x,q.y,q.z))
 end
 
--- A single eight-object batch, independent of the player's survey. No
--- streaming requests, approach hints or shared item sets for automatic use.
+local function samePhysicalDoor(d,current)
+    return current and current.propId==d.propId and current.room==d.room and I.distance2(current,d)<0.2^2
+        and math.abs(current.z-d.z)<0.2 and current.nx*d.nx+current.ny*d.ny>0.995 and matchesRoom(d)
+end
+
+-- Spend the single scan on a marked physical entrance if one is present.
+-- Read the prop again independently. No walk-in hints, shared item sets,
+-- scan expansion or second attempt after a changed or unavailable marker.
 function Entry.postDoor(p,now)
     local c=p.center
-    local scan={auto=true,posts=true,x=c.x,y=c.y,z=c.z,seen={},areas={{c.x,c.y,math.min(16,p.radius)}}}
+    local radius=math.min(16,p.radius)
+    local scan={auto=true,posts=true,x=c.x,y=c.y,z=c.z,seen={},areas={{c.x,c.y,radius}}}
+    local d=p.field and p.field.door
+    if d and not d.checked and d.handle and d.propId and d.id==d.propId and not d.both
+        and I.distance2(d,c)<=radius^2 and math.abs(d.z-c.z)<=3 then
+        local current=doorAt(d.handle,scan)
+        if samePhysicalDoor(d,current) and current.id==d.id and not current.both
+            and I.distance2(current,c)<=radius^2 and matchesRoom(current) then
+            current.marked=true
+            return current
+        end
+        return nil,"marked door unverified"
+    end
     local ok=pcall(sweep,scan,scan,now)
     release(scan)
-    local d=scan.best
+    d=scan.best
     if ok and d and d.handle and d.propId==d.id and not d.both and matchesRoom(d) then return d end
     if p.field and p.field.trace then
         if not ok then return nil,"scan fault" end
@@ -368,8 +386,7 @@ end
 
 function Entry.sameDoor(d)
     local current=doorAt(d.handle,{auto=true,x=d.x,y=d.y,z=d.z,id=d.id,room=d.room})
-    return current and current.propId==d.propId and I.distance2(current,d)<0.2^2
-        and math.abs(current.z-d.z)<0.2 and current.nx*d.nx+current.ny*d.ny>0.995 and matchesRoom(d)
+    return samePhysicalDoor(d,current)
 end
 
 function Entry.street(u)
@@ -390,12 +407,16 @@ end
 
 function Entry.postRoute(u,d)
     local e={door=d,nx=d.nx,ny=d.ny,lane=0,rank=0,automatic=true}
-    if depth(e,u.pos)>-1 or not Entry.street(u) or not Entry.sameDoor(d) then return end
+    if depth(e,u.pos)>-1 or not Entry.street(u) or not Entry.sameDoor(d) then return nil,"street or door changed" end
     local q,snapped=insideTarget(e)
-    if not snapped or not clearSlot(q)
-        or call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",q.x,q.y,q.z+1)~=d.room then return end
+    if not snapped then return nil,"no interior navigation point" end
+    if not clearSlot(q) or call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",q.x,q.y,q.z+1)~=d.room then
+        return nil,"interior slot unverified"
+    end
     local exit=outsideTarget(nil,{door=d,nx=-d.nx,ny=-d.ny,lane=0},3.6)
-    if not exit or not clearSlot(exit) or not I.ground(exit) or math.abs(q.z-exit.z)>0.6 then return end
+    if not exit or not clearSlot(exit) or not I.ground(exit) or math.abs(q.z-exit.z)>0.6 then
+        return nil,"exit unverified"
+    end
     e.slot,e.exit=q,exit
     return e
 end

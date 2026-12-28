@@ -146,8 +146,8 @@ local function candidate(r,p,within,reserved)
             (not best or I.distance2(u.pos,d)<I.distance2(best.unit.pos,d)) then best=m end
     end
     if not best or not still(best.unit) then return nil,"no idle street candidate" end
-    local route=E.postRoute(best.unit,d)
-    if not route then return nil,"route unverified" end
+    local route,blocked=E.postRoute(best.unit,d)
+    if not route then return nil,blocked or "route unverified" end
     if not within(p,route.slot) or not within(p,route.exit)
         or reserved(r,p,route.slot,best) or reserved(r,p,route.exit,best) then return nil,"outside or slot reserved" end
     return best,route
@@ -166,7 +166,8 @@ function P.probe(r,p,attached,within,reserved)
     if r.now<p.scanAt or not ready(r,p,attached) then return end
     p.scanned=true
     local ok,m,e=pcall(candidate,r,p,within,reserved)
-    Trace.area(r,p.members[1].unit.id,"garrison",if not ok then "candidate fault" elseif m then "checking lane" else e)
+    Trace.area(r,p.members[1].unit.id,"garrison",if not ok then "candidate fault"
+        elseif m then (if e.door.marked then "checking marked lane" else "checking lane") else e)
     if ok and m then
         local q,x=e.slot,e.exit
         local request={member=m,route=e,anchor=m.post,expires=r.now+1,
