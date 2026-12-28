@@ -8,8 +8,10 @@ const modules = ['rts_orders', 'rts_terrain', 'rts_factions', 'rts_infantry', 'r
 const vm = await LuauState.createAsync()
 try {
   vm.loadstring(script, 'rts_mouse', true)
-  const loaders = modules.map(name => {
-    const source = read('../scripts/lib/' + name + '.luau')
+  const experiments = ['area_objective', 'scenario_file', 'scenario']
+  const loaders = [...modules, ...experiments].map(name => {
+    const path = experiments.includes(name) ? '../experiments/' : '../scripts/lib/'
+    const source = read(path + name + '.luau')
     vm.loadstring(source, name, true)
     return `modules.${name} = (function()\n${source}\nend)()`
   })
@@ -18,8 +20,8 @@ try {
     .replace('-- UNIT MOCK', () => read('actors.luau') + '\n' + read('mock_transport.luau'))
     .replace('-- UNIT TESTS', () => read('roster.luau'))
     .replace('-- BATTLE TESTS', () =>
-      ['battle', 'transport', 'groups', 'orders', 'telemetry', 'firefights', 'tactics']
-        .map(name => (['firefights', 'tactics'].includes(name) ? read('combat_field.luau') + '\n' : '') + read(name + '.luau')).join('\nend\ndo\n'))
+      ['battle', 'transport', 'groups', 'orders', 'telemetry', 'firefights', 'tactics', 'area_objective', 'scenario']
+        .map(name => (['firefights', 'tactics', 'area_objective', 'scenario'].includes(name) ? read('combat_field.luau') + '\n' : '') + read(name + '.luau')).join('\nend\ndo\n'))
     .replace('-- TERRAIN MOCK', () => read('world.luau'))
     .replace('-- SCRIPT UNDER TEST', () => script)
     .replace('-- EDITOR TESTS', () => read('loadout.luau') + '\n' + read('response.luau') + '\n' + read('preview.luau') + '\n' + read('catalogue.luau') + '\n' + read('templates.luau') + '\n' + read('carbon.luau') + '\n' + read('editor.luau'))

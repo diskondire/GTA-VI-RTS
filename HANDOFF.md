@@ -1,5 +1,11 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Phase 4 · Isolated offline branch
+
+The owner authorized offline scenario work on `develop/phase-4-scenarios` from `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. The [scenario test record](docs/testing/phase-4-scenarios.md) covers the area rules, conditional reinforcements, deployment, completion and versioned draft codec. The offline harness passed 294 groups. The experimental modules are outside the installed script set. The P2B runtime tree is unchanged. Keep the installed reference at `e25def5`. Live verification, installation and integration into the main development branch remain on hold.
+
+The following P2B handoff records the original baseline.
+
 ## P2B offline publication and development hold · 28 December 2026
 
 **Development is paused for RydeME testing. Resume P2B live verification only with explicit owner authorization.** The published branch is `develop/experiment-03`. No game launch, input, reload, installation or live state check accompanied publication.
