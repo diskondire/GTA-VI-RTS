@@ -100,7 +100,9 @@ do
         local icons,labels={},{[0]={},[1]={},[2]={}}
         local ui={draw_rect=function() end,budget=function() return 80 end}
         function ui.badge(key,x,y,size)
-            icons[key]=x+size/2
+            -- Vehicles and More use separate copies of the same chevron.
+            icons[key]=icons[key] or {}
+            table.insert(icons[key],{x=x,y=y,edge=x+size/2})
             return true
         end
         function ui.draw_text_px(x,y,label,size,_,_,_,_,_,align)
@@ -118,9 +120,16 @@ do
             end
         end
         for _,check in {{"MOVE","move",32},{"ATTACK MOVE","target","advance"},{"HOLD","hold","hold"},
-            {"GARRISON","building",19},{"FOLLOW","follow",31},{"VEHICLES","collapse","cars"}} do
+            {"GARRISON","building",19},{"FOLLOW","follow",31},{"VEHICLES","collapse","cars"},{"MORE","collapse","more"}} do
             local label=labels[1][check[1]]
-            assert(label.left>=icons[check[2]]+3*k,"icon overlap for "..check[1])
+            local found=false
+            for _,icon in icons[check[2]] do
+                if Hud.hit(s,icon.x/w,icon.y/h)==check[3] then
+                    assert(label.left>=icon.edge+3*k,"icon overlap for "..check[1])
+                    found=true
+                end
+            end
+            assert(found,"missing icon for "..check[1])
             hit(label,check[3])
         end
         local left=labels[0]

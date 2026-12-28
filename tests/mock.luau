@@ -142,6 +142,12 @@ function kit.image(name,_,_,_,_,_,uv)
     assert(word)
     table.insert(rows,word)
 end
+-- A distinct backing store survives F2, like the script's VISE store.
+local stored={unrelated="keep"}
+vise.storage={
+    get=function(key) return stored[key] end,
+    set=function(key,value) assert(key=="squads") stored[key]=value return true end,
+}
 -- SCRIPT UNDER TEST
 end
 

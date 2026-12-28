@@ -1050,15 +1050,20 @@ do
         units=field(2)
         r.automatic=true
         local waiting,other=units[1],units[2]
+        R.enqueue(r,1,{x=17,y=23,z=5})
+        step(10)
+        local ally=assert(r.units[3])
         local a=actor(waiting.handle)
         a.seated=true
         waiting.selected,waiting.audit=true,0
         step(22)
         assert(waiting.vehicleWait and not waiting.ride and waiting.selected and not waiting.dead)
-        assert(r.fighting and not r.cleaning and #r.units==2 and a.owned)
+        assert(r.fighting and not r.cleaning and #r.units==3 and a.owned)
         local n=fake.moves
         B.point(r,origin,{x=28,y=29,z=5,squad={waiting,other}})
-        assert(fake.moves==n+1 and other.move and not waiting.move)
+        assert(fake.moves==n and not other.move and not waiting.move and r.status=="Use one team")
+        B.point(r,origin,{x=28,y=29,z=5,squad={waiting,ally}})
+        assert(fake.moves==n+1 and ally.move and not waiting.move)
         assert(B.hold(r)==0)
         B.target(r,{waiting},other)
         assert(not waiting.manual and not waiting.holding)

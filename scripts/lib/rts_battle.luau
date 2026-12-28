@@ -5,6 +5,7 @@ local Motor=require("rts_transport")
 local Entry=require("rts_entry")
 local R=require("rts_roster")
 local Scout=require("rts_scout")
+local Orders=require("rts_orders")
 local Factions=require("rts_factions")
 local Response=require("rts_response")
 local Loadout=require("rts_loadout")
@@ -119,20 +120,57 @@ function Battle.squad(r)
     return squad
 end
 
+-- Check the complete selection before writing even one task. Allied
+-- sides may share targets but never a player order.
+local function sameSide(r,squad)
+    if not Orders.oneSide(squad) then R.note(r,"Use one team") return false end
+    return true
+end
+
 -- A local defensive order, independent of the legacy global ceasefire.
 -- Never interrupt a seat transition or leave a doorway half-confirmed.
 function Battle.hold(r)
     if r.cleaning or not r.automatic then return 0 end
     local squad=Battle.squad(r)
+    if not sameSide(r,squad) then return 0 end
     local n=0
     for _,u in squad do
-        if u.ride or u.equipping or u.outSince or (u.move and u.move.entry) or not I.live(u) then continue end
+        if u.ride or u.vehicleWait or u.equipping or u.outSince or (u.move and u.move.entry) or not I.live(u) then continue end
         I.hold(u)
-        u.advance,u.holding,u.nextWatch=nil,true,nil
+        Orders.replace(u,"Hold")
         n+=1
     end
     R.note(r,if #squad==0 then "Select infantry" else string.format("Hold %d/%d",n,#squad))
     return n
+end
+
+-- Stop is local to this selection. It suppresses autonomous orders until
+-- a new explicit command. Hold remains a distinct defensive stance.
+function Battle.stop(r)
+    if r.cleaning or not r.automatic then return 0 end
+    local squad=Battle.squad(r)
+    local side=squad[1] and squad[1].side
+    local count,vehicles,detail=0,{},nil
+    if not sameSide(r,squad) then return 0 end
+    for _,u in squad do
+        if u.ride then
+            local v=u.ride.v
+            if v and v.side==side and table.find(r.vehicles,v) and fromVehicle(u,v) and vehicles[v]==nil then
+                local ok,why=Motor.stop(r,v)
+                vehicles[v],detail=ok,why
+            end
+            if v and vehicles[v] then count+=1 end
+        elseif not u.vehicleWait and not u.outSince and not u.equipping and not (u.move and u.move.entry) and I.live(u) then
+            I.hold(u)
+            local order=Orders.replace(u,"Stop")
+            if #r.units<=10 then order.sampleAt=r.now+0.4 end
+            count+=1
+        end
+    end
+    local text=if #squad==0 then "Select troops first" elseif detail then detail
+        elseif count==0 then "Wait for current transition" else string.format("Stop %d/%d",count,#squad)
+    R.note(r,text)
+    return count
 end
 
 -- Membership is editor metadata on owned unit records. It never changes
@@ -173,6 +211,7 @@ local formations={Block=true,Line=true,Column=true,Wedge=true}
 -- may outlive a selection, a vehicle reservation or a unit's ownership.
 function Battle.configure(r,squad,formation,pace)
     if r.cleaning or not squad or #squad==0 or (formation==nil and pace==nil) then return false end
+    if not sameSide(r,squad) then return false end
     if formation~=nil and not formations[formation] then return false end
     if pace~=nil and pace~="Run" and pace~="Walk" then return false end
     for _,u in squad do
@@ -238,7 +277,10 @@ local function halt(r,message)
     for _,u in r.units do
         if r.contenders[u.side] and alive(u) and I.live(u) then
             survivors[u.side]+=1
-            if not u.ride and not u.move and not u.street then I.hold(u) end
+            if not u.ride and not u.move and not u.street then
+                if u.order and u.order.kind=="Attack" then Orders.clear(u) end
+                I.hold(u)
+            end
         end
     end
     if not message then r.result=result(r,survivors) end
@@ -318,6 +360,7 @@ end
 function Battle.target(r,squad,enemy)
     local first=squad[1]
     if r.cleaning or not first or not table.find(r.units,first) or not table.find(r.units,enemy) then return end
+    if not sameSide(r,squad) then return end
     if not alive(enemy) or first.side==enemy.side then R.note(r,"Choose a live enemy") return end
     if not I.live(enemy) then return end
     local n,blocked=0,false
@@ -327,7 +370,7 @@ function Battle.target(r,squad,enemy)
             if n==0 and not begin(r) then return end
             -- Recheck explicit orders immediately without discarding the previous order.
             if policeConflict(r,u,enemy) then blocked=true continue end
-            u.holding=nil
+            Orders.replace(u,"Attack")
             if u.target~=enemy or not u.manual then attack(r,u,enemy) end
             u.manual,u.advance=true,nil
             n+=1
@@ -371,10 +414,12 @@ local function moveBatch(r,origin,p)
     local squad=p.squad
     if not squad or #squad==0 then return end
     local driven,vans,foot={},{},{}
+    if not sameSide(r,squad) then return end
     for _,u in squad do
         if not alive(u) or not table.find(r.units,u) then continue end
+        if p.refs and not Orders.matches(p.refs,u) then continue end
         if u.ride then
-            if p.attackMove then continue end
+            if p.attackMove or p.patrol then continue end
             local v=u.ride.v
             if not driven[v] and fromVehicle(u,v) and table.find(r.vehicles,v) then
                 driven[v]=true
@@ -386,12 +431,16 @@ local function moveBatch(r,origin,p)
     end
     -- Separate drop-off points for a convoy. Keep on-foot selections in
     -- formation to the rear instead of silently discarding their orders.
-    local a,b=math.cos(origin.yaw or 0),math.sin(origin.yaw or 0)
+    local yaw=p.yaw or origin.yaw or 0
+    local a,b=math.cos(yaw),math.sin(yaw)
     for i,v in vans do
         local offset=(i-(#vans+1)/2)*6
-        Motor.drive(r,v,{x=p.x+a*offset,y=p.y+b*offset,z=p.z},R.note)
+        Motor.drive(r,v,{x=p.x+a*offset,y=p.y+b*offset,z=p.z,append=p.append},R.note)
     end
-    if #foot==0 then return end
+    if #foot==0 then
+        if p.patrol or p.attackMove then R.note(r,"Select infantry on foot") end
+        return
+    end
     local formation,pace=footSettings(foot)
     local batch={pending={},assigned={},total=#foot,pace=pace}
     local gap=if #vans>0 then 7 else 0
@@ -434,6 +483,43 @@ local function destination(origin,task,assigned,reform)
     return q,why,cold
 end
 
+local function dispatch(r,u,leg,index)
+    local q,prior=leg.point,u.move
+    local fresh=prior and not prior.entry and not prior.detour and r.now-(prior.changed or 0)<1.5
+        and I.distance2(prior.point,q)<=0.35^2 and math.abs(q.z-prior.point.z)<=0.6
+    if not fresh then I.move(u,q,r.now,leg.pace) end
+    u.advance=if leg.attack then {point=q,pace=leg.pace,next=r.now+0.04*(index%5)} else nil
+    u.order.readyAt,u.order.expires=nil,nil
+end
+
+local function nextLeg(r,u)
+    local o=u.order
+    if not o or not o.readyAt or r.now<o.readyAt then return end
+    if not Orders.valid(u) or u.ride or not alive(u) then Orders.clear(u) return end
+    if u.vehicleWait or u.outSince or u.equipping then return end
+    local leg=Orders.current(o)
+    if not leg or not I.live(u) then Orders.clear(u) return end
+    if r.now>=o.expires then
+        Orders.clear(u)
+        R.note(r,"Route expired #"..u.id)
+        return
+    end
+    local q,why=I.destination(r.center,leg.point,false)
+    if not q or I.distance2(q,leg.point)>1.5^2 then
+        if Scout.transient(why) then o.readyAt=r.now+0.25 return end
+        Orders.clear(u)
+        R.note(r,"Route blocked #"..u.id)
+        return
+    end
+    -- The route stores the original slots. A second nav snap can never
+    -- cumulatively walk a patrol away from its clicked endpoints.
+    if not I.loaded(r.center,leg.point) then o.readyAt=r.now+0.25 return end
+    dispatch(r,u,leg,u.id)
+    if #r.units<=10 then
+        vise.log(string.format("[RTS Orders] #%d %s to %.1f %.1f",u.id,Orders.label(u),leg.point.x,leg.point.y))
+    end
+end
+
 function Battle.point(r,origin,p)
     if r.cleaning then return end
     if p.side then R.enqueue(r,p.side,p) return end
@@ -459,11 +545,19 @@ function Battle.point(r,origin,p)
             end
             continue
         end
-        local prior=u.move
-        if not prior or prior.entry or r.now-prior.changed>=1.5 or I.distance2(prior.point,q)>0.35^2 or math.abs(q.z-prior.point.z)>0.6 then
-            I.move(u,q,r.now,pace)
+        local home
+        if p.patrol then
+            local start=not u.inside and not (u.move and u.move.entry) and I.ground(u.pos,1.95)
+            if not start or not I.loaded(origin,start) then
+                batch.reason=batch.reason or "Check patrol start"
+                continue
+            end
+            home=start
         end
-        u.advance=if p.attackMove then {point=q,pace=pace,next=r.now+0.04*(task.index%5)} else nil
+        local leg={point=q,pace=pace,attack=p.attackMove}
+        local ok,start=Orders.route(u,leg,p.append,home)
+        if not ok then batch.reason=batch.reason or start continue end
+        if start then dispatch(r,u,leg,task.index) else batch.appended=true end
         table.insert(batch.assigned,q)
     end
     local n,total=#batch.assigned,batch.total
@@ -493,7 +587,8 @@ function Battle.point(r,origin,p)
         vise.log(string.format("[RTS Orders] Rejected %d/%d at %.1f %.1f %.1f - %s",
             total-n,total,p.x,p.y,p.z,reason))
     end
-    local msg=string.format(if p.reform then "Form up %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,total)
+    local msg=string.format(if p.reform then "Form up %d/%d" elseif p.patrol then "Patrol %d/%d"
+        elseif batch.appended then "Queued %d/%d" elseif p.attackMove then "Attack move %d/%d" else "Move %d/%d",n,total)
     R.note(r,if n==0 and reason then msg.." - "..reason else msg)
     return n,if n==0 then reason else nil
 end
@@ -572,6 +667,11 @@ local function progress(r,u)
         end
         u.advance=nil
         if I.live(u) then I.hold(u) end
+        if why=="Arrived" then
+            Orders.arrive(u,r.now)
+        elseif why~="Entered" then
+            Orders.clear(u)
+        end
         R.note(r,why.." #"..u.id)
     end
 end
@@ -950,6 +1050,21 @@ local function observe(r,u)
             end
         end
     end
+    -- Observe the first two seconds after settling from the existing
+    -- staggered position reads. A task request alone cannot verify Stop.
+    local order=u.order
+    if order and order.sampleAt and r.now>=order.sampleAt then
+        if not order.anchor then
+            order.anchor,order.untilTime,order.drift,order.reads=u.pos,r.now+2,0,0
+        end
+        order.reads+=1
+        order.drift=math.max(order.drift,I.distance2(u.pos,order.anchor))
+        if r.now>=order.untilTime then
+            vise.log(string.format("[RTS Orders] Stop #%d max displacement %.2f m samples %d",
+                u.id,math.sqrt(order.drift),order.reads))
+            order.sampleAt,order.anchor=nil,nil
+        end
+    end
     progress(r,u)
 end
 
@@ -983,7 +1098,7 @@ local function advance(r,u)
     if u.move or not I.live(u) then return end
     if not I.loaded(r.center,a.point) then
         I.hold(u)
-        u.advance=nil
+        Orders.clear(u)
         R.note(r,"Terrain still loading")
         return
     end
@@ -1014,9 +1129,10 @@ local function auto(r)
         return checked[u]
     end
     for _,u in r.units do
-        if not r.contenders[u.side] or not alive(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
+        if not r.contenders[u.side] or not alive(u) or Orders.paused(u) or u.outSince or u.ride or u.vehicleWait or u.equipping or u.holstered or u.move or u.advance or u.street
             or (enemyOf(r,u,u.target) and (u.manual or not u.target.outSince)) then continue end
         local target,sight,distance=nil,nil,math.huge
+        if u.order and u.order.kind=="Attack" then Orders.clear(u) end
         if u.inside or u.holding then
             if r.now<(u.nextWatch or 0) then continue end
             u.nextWatch=r.now+0.65
@@ -1075,9 +1191,20 @@ function Battle.tick(r,project,moved,bodies)
             end
         elseif not u.pos or (budget>0 and r.now>=u.nextRead) then
             refresh=true
+            -- Discard a stale route before progress, detours or contact
+            -- recovery can turn it into another native task.
+            if u.order and not Orders.valid(u) then
+                Orders.clear(u)
+                u.move,u.target,u.manual,u.fire,u.street=nil,nil,nil,nil,nil
+            end
             observe(r,u)
             if r.cleaning then return end
-            if u.dead then u.advance=nil elseif u.advance then advance(r,u) end
+            if u.dead then
+                Orders.clear(u)
+            else
+                nextLeg(r,u)
+                if u.advance then advance(r,u) end
+            end
             u.nextRead=r.now+0.1
             r.cursor=index
             budget-=1

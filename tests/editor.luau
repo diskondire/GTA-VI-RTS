@@ -263,8 +263,8 @@ do
     use("side2") choose(1) assert(session.spawn==2) tap(27)
     assert(not session.spawn and not t.point)
     choose(1) use("units")
-    assert(not session.drawer and not session.spawn and fake.issued==start)
-    use("units") choose(1)
+    assert(not session.drawer and session.spawn==2 and fake.issued==start)
+    use("units") assert(session.drawer and session.spawn==2 and c.side==2)
     world.delay=6 click(0.36,0.42) assert(t.probe)
     tap(27) frames(10) world.delay=0
     assert(not t.probe and not session.spawn and not t.point and fake.issued==start)
@@ -331,8 +331,13 @@ do
         local before=fake.moves
         fake.loaded=false click(0.55,0.46,true) frames(5)
         assert(session.awaitGround and fake.moves==before)
-        fake.loaded=true frames(6)
+        local pending=session.awaitGround
+        keys[16]=true click(0.70,0.61,true) keys[16]=nil
+        assert(t.follow and #t.follow==1 and session.awaitGround==pending and fake.moves==before)
+        fake.loaded=true frames(9)
         assert(fake.moves==before+1 and not session.awaitGround)
+        assert(not t.follow and #r.units[1].order.legs==2)
+        print("PASS Shift retains the first order during missing collision and appends after recovery")
         world.delay=8
         click(0.51,0.52,true) click(0.42,0.46) frames(12)
         assert(#modules.rts_battle.squad(r)==0 and fake.moves==before+1)
@@ -845,6 +850,64 @@ do
     assert(fake.moves==prevMoves+2 and #Hud.selection(r).troops==2)
     assert(member.move and r.units[2].move and not r.units[3].move)
     print("PASS plain LMB deselects without a ray, RMB moves the full squad")
+    do
+        local function shortcut(i,save,recall)
+            keys[17],keys[16]=save,recall
+            keys[48+i]=true frame()
+            keys[17],keys[16]=nil,nil
+            frames(2)
+            keys[48+i]=nil frame()
+            assert(not session.spawn and not session.layout)
+        end
+        local saved=member.order
+        shortcut(1,true)
+        shortcut(9,true)
+        assert(#r.controlGroups[1][1]==2 and #r.controlGroups[1][9]==2,r.status)
+        tap(27) shortcut(1,false,true)
+        assert(member.selected and r.units[2].selected and not r.units[3].selected and member.order==saved)
+        tap(0xBE) shortcut(1,false,true)
+        assert(not member.selected and session.commandSide==2 and c.side==2 and r.status=="Red 1 empty",r.status)
+        tap(0xBC) shortcut(9,false,true)
+        assert(#Hud.selection(r).troops==2 and member.selected and member.order==saved)
+        shortcut(9,true,true)
+        assert(not r.controlGroups[1][9] and r.controlGroups[1][1] and member.order==saved)
+        use("search") shortcut(1,true) tap(0x58) tap(0x5A)
+        assert(c.query=="1XZ" and member.order==saved and not session.pointOrder)
+        tap(13) use("clearSearch")
+        print("PASS keyboard group banks, clear, held-digit release, team switch and catalogue capture preserve orders")
+        tap(0x5A) assert(session.pointOrder=="PATROL")
+        use("units") assert(session.pointOrder=="PATROL" and not session.drawer)
+        use("units") assert(session.drawer and session.pointOrder=="PATROL")
+        click(0.63,0.35) frames(4)
+        assert(member.order==saved and r.status:find("Check patrol start"),r.status)
+        fake.ground=world.z
+        tap(0x5A) click(0.63,0.35) frames(4)
+        assert(member.order.home and #member.order.legs==1 and not session.pointOrder,r.status)
+        local n=fake.moves
+        keys[16]=true click(0.53,0.69) keys[16]=nil frames(4)
+        assert(#member.order.legs==2 and member.order.legs[2].attack and fake.moves==n,r.status)
+        use("more") use("stop")
+        assert(not member.advance and not member.move and member.order.kind=="Stop" and has("STOPPED"))
+        use("more") use("patrol") tap(27) assert(not session.pointOrder and member.selected)
+        world.delay=9
+        click(0.32,0.62,true)
+        keys[16]=true click(0.52,0.40,true) click(0.65,0.64,true) keys[16]=nil
+        assert(t.probe and t.follow and #t.follow==2 and fake.moves==n)
+        world.delay=0
+        keys[0x44]=true frames(6) keys[0x44]=nil frames(5)
+        local route=member.order.legs
+        assert(not t.follow and #route==3 and fake.moves==n+2,r.status)
+        assert(route[1].point.x<route[2].point.x and route[2].point.x<route[3].point.x)
+        assert(math.abs(route[3].point.x-route[2].point.x)<12)
+        world.delay=8
+        keys[16]=true click(0.72,0.38,true) click(0.33,0.65,true) keys[16]=nil
+        assert(t.probe and t.follow)
+        tap(0x58) world.delay=0 frames(11)
+        assert(member.order.kind=="Stop" and not member.move and not t.probe and not t.follow and fake.moves==n+2)
+        fake.ground=nil
+        tap(HOME) frames(3)
+        print("PASS Patrol, Shift ground clicks, rapid camera-relative input, menu and keyboard Stop drain pending rays")
+    end
     use("advance") assert(session.pointOrder=="ATTACK MOVE")
     tap(2) assert(not session.pointOrder and member.selected)
     use("advance") click(0.55,0.37) frames(5)
@@ -1035,6 +1098,27 @@ do
         assert(shelf[2][4]==2 and shelf[2].composition.formation=="Column")
         use("build") use("draftShape2") use("saveSquad") use("saveSquad")
         assert(shelf[2].composition.formation=="Line" and shelf[1]==alpha)
+        do
+            local C=modules.rts_catalogue
+            local disk=assert(vise.storage.get("squads"))
+            assert(disk.version==2 and disk.slots.Alpha.members[1].armor==0 and not disk.slots.India)
+            use("build") use("draftNext") use("draftNext") use("draftSlot9")
+            keys[0x39]=true use("draftName") frames(2)
+            assert(session.typing=="name" and session.edit.nameSelected)
+            keys[0x39]=nil frame()
+            tap(0x58) tap(27)
+            assert(not session.typing and session.edit and not session.edit.draft.name)
+            use("draftName")
+            for _,key in {0x5A,0x58,0x20,0x31,0x39,8,0x34} do tap(key) end
+            tap(13)
+            assert(session.edit.draft.name=="ZX 14" and not session.typing and not session.layout)
+            assert(session.catalog.query=="" and fake.issued==before and not session.spawn)
+            use("saveSquad")
+            local loaded=C.new(C.open(vise.storage))
+            assert(loaded.saved[9][2]=="ZX 14" and loaded.saved[9]~=shelf[9] and not disk.slots.India)
+            assert(vise.storage.get("unrelated")=="keep" and not r.controlGroups)
+            print("PASS named builder keyboard focus, sparse slot, key release and storage readback through the runtime")
+        end
         use("pick"..(#modules.rts_catalogue.templates+1))
         table.clear(requests)
         use("placeChoice") move(0.38,0.41) frames(3)
@@ -1215,6 +1299,32 @@ do
         print("INFO "..n.."v"..n.." module menu "..kit.n)
         assert(has("River patrol (3)") and kit.n<=360)
         tap(27) use("tab1")
+        if n==40 then
+            local C=modules.rts_catalogue
+            local original=session.catalog
+            local full=C.new()
+            C.browse(full,2)
+            session.catalog=full
+            for i=1,#C.slots do
+                local d=C.draft(full,session.kits[1])
+                d.name,d.slot="WWWWWWWWWWW"..i,i
+                assert(C.save(full,d))
+            end
+            frames(2)
+            assert(has("WWWWWWWWWWW9") and kit.n<=360,kit.n)
+            use("tab3")
+            for side=1,2 do
+                use("army"..side)
+                local last="lineup"..side.."_"..(#C.templates+9)
+                local item=region(last)
+                assert(item[2]>0 and item[4]<1 and kit.n<=360,kit.n)
+                use(last)
+                assert(full.matchup[side]==#C.templates+9)
+            end
+            session.catalog=original
+            frames(2)
+            print("PASS both complete nine-slot lineups stay reachable on the game sprite backend during 40v40")
+        end
         both(0x48) assert(not has("MENU"))
         use(9) assert(has("MENU"))
         frames(16)

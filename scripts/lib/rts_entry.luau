@@ -2,6 +2,7 @@
 -- Only the normal infantry task moves a unit across the threshold.
 local Factions=require("rts_factions")
 local I=require("rts_infantry")
+local Orders=require("rts_orders")
 local call=vise.native.call
 local Entry={}
 local zero="0x0000000000000000"
@@ -343,6 +344,7 @@ local function aligned(e,p,width)
 end
 
 function Entry.order(r,s,squad,note,refresh)
+    if not Orders.oneSide(squad) then note(r,"Use one team") return end
     local d=r.door
     if d and d.checked and #squad>0 and r.now-d.checked>0.75 then
         -- A door may have streamed since the marker was drawn. Give a
@@ -393,6 +395,7 @@ function Entry.order(r,s,squad,note,refresh)
             q=insideTarget(m)
             if not I.loaded(s,q) then continue end
         end
+        Orders.replace(u,if exiting then "Exit" else "Garrison")
         I.move(u,q,r.now,u.pace)
         if exiting then u.inside=d.room end
         u.move.entry=m

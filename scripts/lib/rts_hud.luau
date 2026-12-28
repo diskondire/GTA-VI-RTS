@@ -2,6 +2,7 @@
 -- Rendering uses cached data only. Region payloads preserve actual unit
 -- references, even when a list shrinks between press and release.
 local Motor=require("rts_transport")
+local Orders=require("rts_orders")
 local Map=require("rts_map")
 local Preview=require("rts_preview")
 local Factions=require("rts_factions")
@@ -197,7 +198,8 @@ local function catalogue(g,s,r,canPlace,canStage)
         g.icon(item.icon,a+28,top+24,30,white)
         g.text(item.name,a+59,top+11,18,if hover then gold else white,0)
         if item.count then
-            g.text(item.detail,a+width-59,top+12,16,dim,2)
+            -- The full formation also appears below the selected recipe.
+            if #item.name*18+#item.detail*16<width-118 then g.text(item.detail,a+width-59,top+12,16,dim,2) end
             g.text(string.format("%02d",item.count),a+width-12,top+12,16,gold,2)
         end
         if item.role then g.text(item.gun,a+width-12,top+12,16,if chosen==item then marks[c.side] else dim,2) end
@@ -255,6 +257,11 @@ local function activity(u)
     if u.ride then return if u.ride.phase=="aboard" then "ABOARD" elseif u.ride.phase=="leaving" then "UNLOADING" else "BOARDING" end
     if u.street then return "RAMPAGE" end
     if u.target then return "ATTACKING" end
+    if u.order and u.order.kind=="Stop" then return "STOPPED" end
+    if u.order and u.order.legs and (u.order.home or #u.order.legs>1) then
+        return string.upper(Orders.label(u))
+    end
+    if u.order and u.order.readyAt then return "WAITING" end
     if u.advance then return "ATTACK MOVE" end
     if u.move then return "MOVING" end
     if u.inside then return "INSIDE" end
@@ -318,7 +325,9 @@ function Hud.selection(r)
     end
     if q.vans==1 and q.foot==0 then
         local v=q.van
+        local route=Motor.routeLabel(v)
         q.state=if v.unload then "UNLOADING" elseif v.suspended then "VERIFYING"
+            elseif route and route:find("+",1,true) then string.upper(route)
             elseif v.stopping then "STOPPING" elseif v.pending then "DRIVE QUEUED"
             elseif v.originalDriver then "HIJACKING" elseif v.trip then "DRIVING" elseif not next(v.seats) then "EMPTY"
             elseif not v.seats[-1] then "NO DRIVER" elseif v.crew and (v.aboard or 0)<v.crew then "BOARDING"
@@ -426,6 +435,9 @@ local function menus(g,s,r,canStage)
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command","Drag    Select     RMB    Order",
             "RMB / Esc    Cancel placing","U    Unload     T    Map","G    Group     Shift G    Split","Ctrl G    Scan or enter","4 - 9    Battle presets","Hostiles fight on sight","Backspace    Reset field",
             "Shift H    Hide interface","F2 / End    Exit RTS"}
+        if #r.units>0 then
+            lines[10],lines[14],lines[15]="Shift RMB    Queue","Ctrl/Shift 1-9    Set/Get","X    Stop     Z    Patrol"
+        end
         title("CONTROLS",564)
         for i,v in lines do g.text(v,x+18,y+56+27*(i-1),18,white,0) end
     elseif which=="roster" then
@@ -584,7 +596,7 @@ end
 local function popup(g,s,which,x,y,w,items)
     if s.popup~=which then return end
     local h=8+#items*41
-    local top=if which=="collection" or which=="army1" or which=="army2" then y else y-h
+    local top=if which=="collection" or which=="army1" or which=="army2" then math.min(y,g.h-h-8) else y-h
     g.hit(0,0,g.w,g.h,"dismiss")
     g.card(x,top,w,h)
     for i,item in items do
@@ -677,9 +689,14 @@ local function orders(g,s,r,q,t,totals)
             btn("crew",0,0,143,"PICK CREW","group")
         elseif v.seats[-1] and not v.unload then btn(32,0,0,143,"DRIVE","drive") end
         if next(v.seats) and not v.unload then btn(24,151,0,143,"UNLOAD","leave") end
-        btn(15,302,0,143,"FOCUS","eye")
+        if v.seats[-1] and not v.unload then
+            btn("more",302,0,143,"MORE","collapse",s.popup=="more")
+        else btn(15,302,0,143,"FOCUS","eye") end
         btn(31,453,0,143,follow,"follow",s.tracking)
         g.text(hint,base+299,y+96,16,dim)
+        if v.seats[-1] and not v.unload then
+            popup(g,s,"more",base+278,y+33,190,{{15,"FOCUS"},{"stop","STOP    X"}})
+        end
         return
     end
     g.text(if n>1 then "SQUAD ORDERS" else "UNIT ORDERS",base+302,y+7,17,white)
@@ -700,7 +717,8 @@ local function orders(g,s,r,q,t,totals)
     local cars,more={},{{15,if s.roomView then "OVERHEAD" elseif q.inside then "ROOM VIEW" else "FOCUS"}}
     if unlocked and q.foot>0 then
         for _,v in r.vehicles do
-            if live(v) and not v.borrowed and v.side==q.side and not v.unload and not v.trip and not v.stopping then
+            if live(v) and not v.borrowed and v.side==q.side and not v.unload and not v.trip and not v.stopping
+                and not (v.pending and v.pending.continuation) then
                 local direct=q.vans==1 and q.van==v
                 table.insert(cars,{if direct then "boardDirect" else "board",if direct then "BOARD VAN" else "BOARD"})
                 break
@@ -713,6 +731,10 @@ local function orders(g,s,r,q,t,totals)
     end
     if q.seated then table.insert(cars,{24,"UNLOAD"}) end
     if foot then
+        if not q.inside then
+            table.insert(more,{"stop","STOP    X"})
+            table.insert(more,{"patrol","PATROL    Z"})
+        end
         for i=1,r.sides do
             if totals[i]>0 and Factions.hostile(r,q.troops[1],i) then table.insert(more,{"attack","ATTACK"}) break end
         end

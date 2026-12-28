@@ -1,5 +1,6 @@
 -- Experiment 02. All projection and collision work runs on the script tick.
 local Terrain = {}
+local Orders=require("rts_orders")
 local call = vise.native.call
 local RANGE, TIMEOUT = 800, 1.5
 local function finite(n)
@@ -120,9 +121,10 @@ function Terrain.new(pitch,retryRay)
     }
 end
 
--- Keep one outstanding test. A later click replaces the queued ray and the
--- old result is drained without ever becoming a visible destination.
+-- Only one shape test is live. Replacement or cancellation drains that
+-- test and discards any Shift-clicks still waiting for it.
 function Terrain.clear(t)
+    t.follow,t.rejected=nil,nil
     t.queued, t.point, t.u, t.v = nil, nil, nil, nil
     if t.probe then t.probe.discard = true end
     t.status = "RMB mark   Delete clear"
@@ -153,29 +155,58 @@ local function poll(t, dt, s)
         t.point.started=p.started
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
         t.point.attackMove,t.point.hijack=p.attackMove,p.hijack
+        t.point.patrol,t.point.append=p.patrol,p.append
+        t.point.refs,t.point.yaw=p.refs,p.yaw
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
 end
 
+local function capture(t,click)
+    -- Group placement already chose the floor. Each slot still needs
+    -- its own short vertical check at the original world coordinates.
+    local slot,ray=click.groupSlot,nil
+    if slot and click.side and finite(slot.x) and finite(slot.y) and finite(slot.z) then
+        ray={x=slot.x,y=slot.y,z=slot.z+1.65,dx=0,dy=0,dz=-1,range=3.0,floor=slot.z}
+    elseif not slot then
+        ray=rayFor(t,click)
+    end
+    if not ray then return end
+    ray.side,ray.squad,ray.add,ray.recipe=click.side,click.squad,click.add,click.recipe
+    ray.hijack=click.explicit=="HIJACK"
+    ray.parked=ray.hijack or click.explicit=="PARKED CAR"
+    ray.attackMove=click.explicit=="ATTACK MOVE"
+    ray.patrol=click.explicit=="PATROL"
+    if click.squad and #click.squad>0 then
+        ray.refs,ray.yaw=Orders.capture(click.squad),t.yaw
+        ray.append=click.add==true and not (ray.parked or ray.patrol)
+    end
+    return ray
+end
+
 local function update(t, ped, click, dt, s)
+    local waiting=s and s.awaitGround
     if click then
-        Terrain.clear(t)
-        -- The initial mouse ray already chose a floor. Group members use a
-        -- short vertical check at that world position, independent of later
-        -- camera movement, roof occlusion and changes to the screen layout.
-        local slot=click.groupSlot
-        if slot and click.side and finite(slot.x) and finite(slot.y) and finite(slot.z) then
-            t.queued={x=slot.x,y=slot.y,z=slot.z+1.65,dx=0,dy=0,dz=-1,range=3.0,floor=slot.z}
-        elseif not slot then
-            t.queued=rayFor(t,click)
+        local ray=capture(t,click)
+        local current=waiting or t.queued or (t.probe and not t.probe.discard and t.probe) or (t.follow and t.follow[1])
+        if click.add and click.squad and #click.squad>0 and current and current.refs
+            and not current.parked and (not ray or ray.append) then
+            -- Freeze the new ray now, before a camera pan can change it.
+            if not ray then t.rejected="Projection unavailable"
+            elseif t.follow and #t.follow>=Orders.limit-1 then t.rejected="Route full"
+            else
+                t.follow=t.follow or {}
+                table.insert(t.follow,ray)
+            end
+        else
+            Terrain.clear(t)
+            t.queued=ray
+            t.status=if ray then "Checking surface" else "Projection unavailable"
         end
-        if t.queued then
-            t.queued.side,t.queued.squad,t.queued.add,t.queued.recipe=click.side,click.squad,click.add,click.recipe
-            t.queued.hijack=click.explicit=="HIJACK"
-            t.queued.parked=t.queued.hijack or click.explicit=="PARKED CAR"
-            t.queued.attackMove=click.explicit=="ATTACK MOVE"
-        end
-        t.status = if t.queued then "Checking surface" else "Projection unavailable"
+    end
+    if not waiting and not t.probe and not t.queued and t.follow then
+        t.queued=table.remove(t.follow,1)
+        if #t.follow==0 then t.follow=nil end
+        t.point,t.u,t.v,t.status=nil,nil,nil,"Checking surface"
     end
     if t.probe then poll(t,dt,s) end
     if not t.probe and t.queued then
@@ -196,7 +227,7 @@ local function update(t, ped, click, dt, s)
 end
 
 function Terrain.tick(t, ped, click, dt, s)
-    if not click and not t.probe and not t.queued then return end
+    if not click and not t.probe and not t.queued and not t.follow then return end
     local prior=t.point
     local ok, err = pcall(update,t,ped,click,dt,s)
     if not ok then

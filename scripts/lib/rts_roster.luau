@@ -1,6 +1,7 @@
 -- One ledger entry per tracked creation. Only a single editor squad can
 -- overlap requests. Presets, vehicles, responders and ordinary clicks stay FIFO.
 local Factions=require("rts_factions")
+local Orders=require("rts_orders")
 local I = require("rts_infantry")
 local call = vise.native.call
 local Entry=require("rts_entry")
@@ -391,6 +392,8 @@ local function advance(r,origin,j)
 end
 
 function Roster.reset(r,manualRetry)
+    r.controlGroups=nil
+    for _,u in r.units do Orders.clear(u) end
     local retryExits=manualRetry==true and r.cleaning and r.attempts>=5
     table.clear(r.queue)
     r.placement=nil

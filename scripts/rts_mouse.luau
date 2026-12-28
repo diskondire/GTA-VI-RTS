@@ -6,6 +6,8 @@ local Roster = require("rts_roster")
 local Motor=require("rts_transport")
 local Entry = require("rts_entry")
 local Battle = require("rts_battle")
+local Groups=require("rts_groups")
+local Orders=require("rts_orders")
 local Scout = require("rts_scout")
 local Map=require("rts_map")
 local Preview=require("rts_preview")
@@ -104,7 +106,7 @@ local sources = {"AUTO", "UNBOUND", "NORMAL", "PAD", "KEYS"}
 local mode, gain, flip = 1, 1, 1
 local deltaLook = false
 local session = nil
-local savedSquads = {}
+local savedSquads=Catalogue.open(vise.storage)
 -- A focused catalogue consumes keyboard input until each held key is
 -- physically released. F2 and End are deliberately outside this gate.
 local function down(key)
@@ -281,6 +283,9 @@ local function start()
     field.automatic=not s.debug
     field.sides,field.relations=2,{}
     Hud.init(s,savedSquads)
+    -- A held shortcut across F2 is not a new command.
+    for key=0x30,0x39 do previous[key]=physical(key) end
+    previous[0x58],previous[0x5A]=physical(0x58),physical(0x5A)
     previous[0x42]=s.debug
     terrain.pitch,terrain.yaw=pitch,0
     local cx, cy, cz = cameraPosition(s)
@@ -665,7 +670,7 @@ local function clicks(s)
         -- Snapshot the pointer the player saw, including HUD-only presses.
         if s.displayU then
             s.click = {u=s.displayU, v=s.displayV, w=s.viewportWidth, h=s.viewportHeight,
-                screen=s.screen,vehicles=s.vehicleScreen}
+                screen=s.screen,vehicles=s.vehicleScreen,add=down(0x10)}
             s.ping, s.pingU, s.pingV = 0.25, s.displayU, s.displayV
         end
     end
@@ -868,9 +873,11 @@ local function keyboard(s)
         local keys=s.keys
         for key in keys do if not physical(key) then keys[key]=nil end end
         if s.typing then
+            local naming=s.typing=="name"
             for _,key in letters do
                 if keys[key] or not physical(key) then continue end
                 keys[key]=true
+                if naming then Editor.nameKey(s,key) continue end
                 if key==27 then s.action=if s.spawn or s.pointOrder then 3 else "blur"
                 elseif key==13 then s.action="blur"
                 elseif key==8 then c.query=string.sub(c.query,1,-2)
@@ -944,13 +951,49 @@ local function switchTeam(s,side)
     Roster.note(field,Factions.names[side].." selected")
 end
 
+-- Sample each digit exactly once. A modified press can never become a
+-- placement or preset on the frame the modifier is released.
+local function fieldKeys(s)
+    local digit
+    for i=0,9 do if pressed(0x30+i) and not digit then digit=i end end
+    local stop,patrol=pressed(0x58),pressed(0x5A)
+    s.digit=nil
+    if s.map or s.edit or s.popup or s.typing or s.action or (s.tracking and s.hide and not s.debug)
+        or field.cleaning then return end
+    local ctrl,shift=down(0x11),down(0x10)
+    if digit and (physical(0x11) or physical(0x10)) then
+        if digit==0 or s.debug or s.layout or s.help or s.menu or not field.automatic
+            or not (ctrl or shift) or s.button or s.dragU then return end
+        local side=Hud.selection(field).side or s.commandSide
+        local op=if ctrl and shift then Groups.clear elseif ctrl then Groups.assign else Groups.recall
+        local ok,message=op(field,side,digit)
+        if ok then
+            s.commandSide=side
+            if op==Groups.recall then
+                modeChange(s)
+                s.rosterBank=if side>2 then 3 else 1
+            end
+        end
+        Roster.note(field,message)
+    elseif digit then
+        s.digit=digit
+        if digit==1 or digit==2 then place(s,1,digit)
+        elseif digit==3 then modeChange(s) end
+    elseif (stop or patrol) and field.automatic and not (s.debug or s.layout or s.help or s.menu or s.spawn)
+        and not s.button and not s.dragU and not ctrl then
+        local q=Hud.selection(field)
+        if #q.troops>0 and (stop or (q.foot>0 and not q.seated and not field.equip)) then
+            s.action=if stop then "stop" else "patrol"
+        end
+    end
+end
+
 local function uiAction(s,a)
     local c=s.catalog
     s.popup=nil
     if a~="search" then s.typing=nil end
     if a=="units" then
         s.drawer=not s.drawer
-        if not s.drawer and s.spawn and not s.layout then modeChange(s) end
     elseif a=="dismiss" then releasePress(s)
     elseif a=="army1" or a=="army2" then
         if s.layout or c.tab~=3 then return end
@@ -1027,8 +1070,11 @@ local function uiAction(s,a)
             if c.index<=3 then s.kits[c.side].role=c.role end
             place(s,c.index,c.side,true)
         end
-    elseif a=="hold" then
-        if not s.layout and not field.cleaning then modeChange(s) Battle.hold(field) end
+    elseif a=="hold" or a=="stop" then
+        if not s.layout and not field.cleaning then
+            modeChange(s)
+            if a=="stop" then Battle.stop(field) else Battle.hold(field) end
+        end
     elseif a=="formation" then
         editSelection(s)
         if s.edit then s.edit.open="FORMATION" end
@@ -1065,12 +1111,13 @@ local function uiAction(s,a)
         board(s,v,q.troops)
     elseif (a=="nearDriver" or a=="nearEmpty") and s.pointOrder=="HIJACK" then
         s.carSearch={squad=Battle.squad(field),driver=a=="nearDriver",next=s.age,deadline=s.age+10}
-    elseif a==32 or a=="advance" or a=="board" or a=="attack" or a=="parked" or a=="hijack" then
+    elseif a==32 or a=="advance" or a=="patrol" or a=="board" or a=="attack" or a=="parked" or a=="hijack" then
         local q=Hud.selection(field)
         modeChange(s)
         if #q.troops>0 then
-            if a=="advance" and (q.foot==0 or q.seated) then return end
+            if (a=="advance" or a=="patrol") and (q.foot==0 or q.seated or field.equip) then return end
             s.pointOrder=if a=="advance" then "ATTACK MOVE" elseif a=="attack" then "ATTACK" elseif a=="board" then "BOARD" elseif a=="parked" then "PARKED CAR"
+                elseif a=="patrol" then "PATROL"
                 elseif a=="hijack" then "HIJACK"
                 elseif q.vans>0 and q.foot==0 then "DRIVE" else "MOVE"
         end
@@ -1136,9 +1183,19 @@ end
 local function commands(s,dt)
     local action=s.action
     s.action=nil
-    local probe=terrain.queued or terrain.probe
+    local probe=terrain.queued or terrain.probe or (terrain.follow and terrain.follow[1])
+    local event=s.pickLeft or s.click
+    -- Shift on a marker still adjusts the selection. Shift on bare ground
+    -- with a selection captures a waypoint, even while the first ray waits.
+    local extending=event and event.add and not event.side and not event.drag and not s.crewVan
+        and not Motor.hit(event) and not Battle.hit(event.screen,event.u,event.v,event.w,event.h)
+        and #Battle.squad(field)>0
+    if extending and s.pickLeft and not s.pointOrder then
+        s.click,s.pickLeft=event,nil
+        event.explicit="MOVE"
+    end
     if not s.layout and (s.awaitGround or (probe and (probe.side or (probe.squad and #probe.squad>0))))
-        and (s.pickLeft or s.click or action~=nil or down(0x24)) then
+        and ((event and not extending) or (action~=nil and action~="units") or down(0x24)) then
         s.awaitGround=nil
         Terrain.clear(terrain)
     end
@@ -1152,6 +1209,7 @@ local function commands(s,dt)
         local updated=s.edit.kind=="kit" and action=="apply"
         local resume=updated and s.edit.resumePlacement
         Editor.action(s,field,Hud.selection(field),action)
+        if action=="draftName" and s.typing=="name" then latchHeld(s) end
         if not s.edit then
             latchHeld(s)
             if updated then
@@ -1168,11 +1226,11 @@ local function commands(s,dt)
         action=uiAction(s,action)
         if action=="exited" then return end
     end
-    local small,full,large=pressed(0x34),pressed(0x35),pressed(0x36)
-    local massive,thirty,forty=pressed(0x37),pressed(0x38),pressed(0x39)
+    local small,full,large=s.digit==4,s.digit==5,s.digit==6
+    local massive,thirty,forty=s.digit==7,s.digit==8,s.digit==9
     thirty,forty=thirty or action==17,forty or action==18
     local scout,waypoint=pressed(0x4E) or action==20,pressed(0x4F) or action==21
-    local van,unload=pressed(0x30),pressed(0x55) or action==24
+    local van,unload=s.digit==0,pressed(0x55) or action==24
     local group=pressed(0x47)
     local enter=(group and down(0x11)) or action==19
     if (group and not enter) or action=="group" or action=="split" then
@@ -1261,6 +1319,7 @@ local function commands(s,dt)
         Scout.resume(s)
     end
     if unload then
+        if not s.layout then modeChange(s) end
         local squad=Battle.squad(field)
         for _,v in field.vehicles do
             for _,u in v.seats do
@@ -1502,10 +1561,8 @@ local function tick(dt)
             local current=Hud.selection(field).side or s.commandSide
             switchTeam(s,(current-1+(if prev then -1 else 1))%field.sides+1)
         end
-        if pressed(0x31) then place(s,1,1) end
-        if pressed(0x32) then place(s,1,2) end
-        if pressed(0x33) then modeChange(s) end
     end
+    fieldKeys(s)
     pointer(s, dt)
     clicks(s)
     if chartKey and not (s.edit or s.debug or s.typing) then s.action=if s.map then "closeMap" else "map" end
@@ -1513,7 +1570,8 @@ local function tick(dt)
     if not session then return end
     if s.popup=="cars" or s.popup=="more" then
         local q=Hud.selection(field)
-        if not q.side or q.foot==0 then latchHeld(s) s.popup=nil end
+        local drive=s.popup=="more" and q.vans==1 and q.van.seats[-1] and not q.van.unload
+        if not q.side or (q.foot==0 and not drive) then latchHeld(s) s.popup=nil end
     end
     if s.carSearch then nearbyOrder(s) end
     if s.crewVan then
@@ -1532,9 +1590,13 @@ local function tick(dt)
         Terrain.clear(terrain)
         terrain.status = "Waiting for camera"
     end
-    if s.click or field.cleaning then s.awaitGround=nil end
+    if field.cleaning then s.awaitGround=nil end
     local checking=terrain.probe or s.click
     local point=Terrain.tick(terrain, s.ped, s.click, dt, s)
+    if terrain.rejected then
+        Roster.note(field,terrain.rejected)
+        terrain.rejected=nil
+    end
     if checking and not terrain.probe and not terrain.queued then
         s.pickNotice=if not point and terrain.status~="RMB mark   Delete clear" then s.age+2.25 else nil
         if s.pickNotice and not s.layout then log("Pick rejected - "..terrain.status) end
@@ -1561,8 +1623,14 @@ local function tick(dt)
     if point then
         local item=s.placeIndex and Catalogue.template(s.catalog,s.placeIndex)
         if point.parked then
-            local v=Motor.borrow(field,point.squad,point,Roster.note)
-            if v then Battle.roster(field,v) end
+            local valid=point.refs~=nil
+            for _,u in point.squad do
+                if not valid or not Orders.matches(point.refs,u) then valid=false break end
+            end
+            if valid then
+                local v=Motor.borrow(field,point.squad,point,Roster.note)
+                if v then Battle.roster(field,v) end
+            else Roster.note(field,"Selection changed") end
             Terrain.clear(terrain)
         elseif point.side and not s.layout and item and item[4]>1 then
             if not Roster.busy(field) then
@@ -1685,7 +1753,8 @@ local function draw(s)
     if ui==sprites then
         -- Reserve the panel cost before spending extra sprites on damaged
         -- units. A full 40v40 always retains at least one badge per fighter.
-        local panelOpen=s.drawer and (s.menu~=nil or s.help or s.edit~=nil or field.sides>2)
+        local panelOpen=s.drawer and (s.menu~=nil or s.help or s.edit~=nil or field.sides>2
+            or s.popup~=nil or s.catalog.library)
         sprites.markerLimit=if s.debug or s.hide or not s.drawer then 118
             elseif panelOpen or #field.vehicles>2 then 80 else 94
     end

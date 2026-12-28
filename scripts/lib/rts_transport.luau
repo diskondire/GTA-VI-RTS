@@ -2,6 +2,7 @@
 -- car is only an observed seat map for tasks on our own infantry.
 local Factions=require("rts_factions")
 local I=require("rts_infantry")
+local Orders=require("rts_orders")
 local call=vise.native.call
 local Motor={model="0xC38702A78B32861B"} -- vise-validate: model-hash (Vapid Shuttle)
 local empty=string.rep("\0",16)
@@ -304,6 +305,7 @@ end
 
 local function release(v,u,index)
     v.seats[index]=nil
+    Orders.clear(u)
     u.ride=nil
 end
 
@@ -366,7 +368,7 @@ local function confirmedDriver(r,v)
 end
 
 local function idle(u)
-    return not (u.move or u.advance or u.holding or u.target or u.street or u.inside or u.equipping or u.outSince)
+    return not (u.order or u.move or u.advance or u.holding or u.target or u.street or u.inside or u.equipping or u.outSince)
 end
 
 -- A single contradictory foot read can coincide with driver confirmation.
@@ -397,8 +399,10 @@ local function splitOverflow(r,v,note)
 end
 
 local function board(r,v,squad,note)
+    if not Orders.oneSide(squad) then note(r,"Use one team") return end
     if r.cleaning or Factions.locked(r) or not v.ready or not identity(v,false)
-        or not manifest(v,false) or not slow(v,0.8) or v.unload or v.trip or v.stopping then note(r,"Transport unavailable") return end
+        or not manifest(v,false) or not slow(v,0.8) or v.unload or v.trip or v.stopping
+        or (v.pending and v.pending.continuation) then note(r,"Transport unavailable") return end
     local count=0
     for _,u in squad do
         if count>=math.min(6,v.capacity+1) then break end
@@ -422,7 +426,7 @@ local function board(r,v,squad,note)
                 if not eligible then return false,reason end
             end
             I.hold(u)
-            u.advance,u.holding=nil,nil
+            Orders.replace(u,"Board")
             v.seats[i]=u
             u.ride={v=v,seat=i,check=seated,team=u.team,phase="boarding",since=r.now}
             call("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",u.handle,v.handle,if v.borrowed then -1 else 25000,i,2,0)
@@ -503,7 +507,7 @@ local function takeover(r,v,squad,note)
         if not I.live(u) or not onFoot(u) then return false,"Crew unavailable" end
         local index=v.slots[j]
         I.hold(u)
-        u.advance,u.holding=nil,nil
+        Orders.replace(u,"Board")
         v.seats[index]=u
         u.ride={v=v,seat=index,check=seated,team=u.team,phase="boarding",since=r.now,waiting=index>=0}
     end
@@ -635,10 +639,64 @@ local function crewReady(r,v)
     return true
 end
 
+-- Selecting a saved crew cannot grant control over a different vehicle or
+-- passengers that boarded later. The caller also verifies exact membership.
+function Motor.verifiedCrew(r,v)
+    return not r.cleaning and v.ready and v.transport and not v.gone and not v.unload and not v.suspended
+        and table.find(r.vehicles,v)~=nil and (v.borrowed or (v.claimed and v.model==Motor.model))
+        and identity(v,false) and call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)==false and crewReady(r,v)
+end
+
+local function queuedTrip(v)
+    return v.pending or v.trip or (v.stopping and v.stopping.trip)
+end
+
+function Motor.routeLabel(v)
+    local trip=queuedTrip(v)
+    if trip then
+        local n=trip.waypoints and #trip.waypoints or 0
+        return if n>0 then "Drive +"..n else "Drive"
+    end
+    return if v.stopping then "Stop" elseif v.unload then "Unload" else nil
+end
+
+-- Store the tail on the current trip. Cancelling, losing the driver,
+-- unloading or replacing that trip also invalidates all subsequent legs.
+local function appendDrive(r,v,p,trip,note)
+    local driver=v.seats[-1]
+    if trip.driver~=driver.ride or not I.live(driver)
+        or (if trip==v.pending then not manifest(v,false,false,true) else not crewReady(r,v)) then
+        note(r,"Check driver and seats")
+        return
+    end
+    local tail=trip.waypoints or {}
+    if #tail>=Orders.limit-1 then note(r,"Route full") return end
+    local dest=I.ground(p)
+    if not dest then note(r,"Choose clear road") return end
+    if I.distance2(tail[#tail] or trip.goal or trip,dest)<4.5^2 then
+        note(r,"Point too close")
+        return
+    end
+    table.insert(tail,dest)
+    trip.waypoints=tail
+    note(r,"Queued drive #"..v.id.." +"..#tail)
+    return true
+end
+
+local function drivePoint(r,v,p,note)
+    local dest=I.ground(p)
+    if not dest or I.near(dest,1,2.5) or I.near(dest,2,3.5) then note(r,"Choose clear road") return end
+    local length=math.sqrt(I.distance2(v.pos,dest))
+    if length<4.5 then note(r,"Choose a point farther ahead") return end
+    return dest,length
+end
+
 local function drive(r,v,p,note,retry)
     local driver=v.seats[-1]
-    if v.overflow and v.overflow.retry then v.overflow=nil end
-    v.pending=nil
+    local tail
+    if p==v.pending then
+        tail,v.pending=p.waypoints,nil
+    end
     if r.cleaning or Factions.locked(r) or not v.ready or v.gone or v.unload or v.suspended or not table.find(r.vehicles,v)
         or not v.transport or (not v.borrowed and (not v.claimed or v.model~=Motor.model))
         or not identity(v,false) or call("ENTITY::IS_ENTITY_DEAD","h->b",v.handle)~=false then
@@ -648,21 +706,25 @@ local function drive(r,v,p,note,retry)
     if not driver or not driver.ride or driver.ride.v~=v or driver.ride.seat~=-1
         or driver.side~=v.side or not table.find(r.units,driver) then note(r,"Board a driver first") return end
     if not I.loaded(r.center,p) then note(r,"Terrain still loading") return end
+    local trip=queuedTrip(v)
+    if p.append and trip and not retry then return appendDrive(r,v,p,trip,note) end
     -- A destination entered while the doors are still open must survive
     -- boarding. Recheck the entire manifest and ground before dispatch.
     for _,u in v.seats do
         if v.settling or (u.ride and u.ride.phase=="boarding") then
             if retry then return end
-            v.pending={x=p.x,y=p.y,z=p.z,driver=driver.ride,untilTime=r.now+(if v.hijack then 65 else 28)}
+            -- A refused replacement must not erase an already accepted
+            -- route. Check again at dispatch after everyone is seated.
+            if v.pending and not drivePoint(r,v,p,note) then return end
+            if v.overflow and v.overflow.retry then v.overflow=nil end
+            v.pending={x=p.x,y=p.y,z=p.z,driver=driver.ride,untilTime=r.now+(if v.hijack then 65 else 28),waypoints=tail}
             note(r,"Drive queued for vehicle #"..v.id)
             return
         end
     end
     if not crewReady(r,v) then note(r,"Check driver and seats") return end
-    local dest=I.ground(p)
-    if not dest or I.near(dest,1,2.5) or I.near(dest,2,3.5) then note(r,"Choose clear road") return end
-    local length=math.sqrt(I.distance2(v.pos,dest))
-    if length<4.5 then note(r,"Choose a point farther ahead") return end
+    local dest,length=drivePoint(r,v,p,note)
+    if not dest then return end
     if v.borrowed then
         if not table.find(r.units,driver) or not identity(v,false) or not drivable(v)
             or not manifest(v,false,true) then note(r,"Check driver and seats") return end
@@ -691,7 +753,9 @@ local function drive(r,v,p,note,retry)
         note(r,"Retrying drive #"..v.id)
         return true
     end
-    v.trip={start=r.now,driver=driver.ride,goal=dest,from=v.pos,best=length,length=length,
+    if v.overflow and v.overflow.retry then v.overflow=nil end
+    v.pending=nil
+    v.trip={start=r.now,driver=driver.ride,goal=dest,from=v.pos,best=length,length=length,waypoints=tail,
         progress=r.now,remaining=length,departed=not slow(v,0.1)}
     log(string.format("Driving #%d to %.1f %.1f %.1f",v.id,dest.x,dest.y,dest.z))
     note(r,string.format("Driving #%d  %.0f m",v.id,length))
@@ -1034,6 +1098,7 @@ local function step(r,v,note)
         elseif who==u.handle and seated(ride,u) then
             if ride.phase=="boarding" then
                 ride.phase,ride.since,ride.waiting="aboard",r.now,nil
+                Orders.replace(u,"Aboard")
                 log(string.format("Aboard #%d seat %d",u.id,index))
                 if index==-1 and v.borrowed and not v.unload then
                     if v.breakIn then
@@ -1117,6 +1182,17 @@ local function observeStop(r,v,note)
                 v.id,moved,remaining,rate,tostring(arrived)))
             if not arrived then v.unload=true end
             note(r,if not arrived then "Missed stop - unloading" elseif v.borrowed then "Car arrived" else "Van arrived")
+            if arrived and trip.waypoints and #trip.waypoints>0 and not v.pending then
+                if not crewReady(r,v) or v.seats[-1].ride~=trip.driver then
+                    note(r,"Crew changed - route ended")
+                    return
+                end
+                -- Use the same guarded pending path as a drive ordered
+                -- during boarding. It checks collision and all seats again.
+                local p=table.remove(trip.waypoints,1)
+                v.pending={x=p.x,y=p.y,z=p.z,driver=trip.driver,waypoints=trip.waypoints,
+                    continuation=true,untilTime=r.now+3,groundUntil=r.now+2.4}
+            end
         else
             log(string.format("Stop confirmed #%d after %.2fs speed %.2f",v.id,elapsed,rate))
             note(r,"Stopped #"..v.id)

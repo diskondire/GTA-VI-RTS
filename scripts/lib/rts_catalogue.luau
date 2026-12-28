@@ -2,6 +2,7 @@
 -- belong to the field. Browsing must never edit actors or their templates.
 local I=require("rts_infantry")
 local L=require("rts_loadout")
+local Templates=require("rts_templates")
 local Catalogue={}
 Catalogue.collections={
     {name="All factions",roles={1,2,3,4,5,6,7,8,9,10,11,12}},
@@ -30,13 +31,18 @@ for i,team in L.compositions do
 end
 Catalogue.templates=templates
 
-Catalogue.slots={"Alpha","Bravo","Charlie"}
-Catalogue.formations={"Block","Line","Column","Wedge"}
+Catalogue.open=Templates.open
+Catalogue.slots=Templates.slots
+Catalogue.formations=Templates.formations
+Catalogue.nameLimit=Templates.nameLimit
+Catalogue.pageSize=5
 
--- Saved recipes are scoped to one script load. Each catalogue gets a
--- separate selection, even when it reuses the same library after F2.
+-- The entry point opens one VISE store. Each F2 session gets an independent
+-- selection. A plain shelf remains useful for an isolated offline catalogue.
 function Catalogue.new(saved)
-    return {saved=saved or {},matchup={1,1},library=false,side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
+    local store=if saved and saved.squads then saved else nil
+    return {saved=store and store.squads or saved or {},store=store,matchup={1,1},library=false,
+        side=1,tab=1,collection=1,vehicles=false,offset=0,query="",role=1,index=1}
 end
 
 local function supports(c,role)
@@ -80,6 +86,7 @@ function Catalogue.rows(c,kit)
         local detail=if mixed then mixed.detail elseif item[5] then "Blue and Red"
             elseif index==4 then "Up to 6 seats" else gun
         local tags=name.." "..detail
+        if index>#templates then tags..=" "..Catalogue.slots[index-#templates] end
         if mixed then
             local match=false
             for _,m in mixed.members do
@@ -159,22 +166,34 @@ function Catalogue.draft(c,kit)
         formation=if team and team.formation then team.formation else "Block"}
 end
 
+function Catalogue.squadName(c,draft)
+    if draft.name~=nil then return draft.name end
+    local current=c.saved[draft.slot]
+    return if current then current[2] else Catalogue.slots[draft.slot]
+end
+
 function Catalogue.save(c,draft)
-    local slot,n=draft.slot,draft.count
-    local name=Catalogue.slots[slot]
-    if not name or n<2 or n>5 or n%1~=0 or not table.find(Catalogue.formations,draft.formation) then return false end
-    local members,visible={},false
-    for i=1,n do
-        local m=draft.members[i]
-        if not m or not I.roles[m.role] or not L.guns[m.gun] then return false end
-        if m.armor~=nil and (m.armor<0 or m.armor>100 or m.armor%25~=0) then return false end
-        members[i]={role=m.role,gun=m.gun,armor=m.armor}
-        if supports(c,m.role) then visible=true end
+    if type(draft)~="table" then return false,"Invalid squad" end
+    local slot,name=draft.slot,Catalogue.squadName(c,draft)
+    if type(name)=="string" and #name<=Catalogue.nameLimit then
+        name=name:gsub("^ +",""):gsub(" +$","")
+        if name=="" then name=Catalogue.slots[slot] end
     end
-    local team={name=name,detail=draft.formation,formation=draft.formation,members=members}
-    c.saved[slot]={"saved"..slot,name,"group",n,composition=team}
+    local item,reason=Templates.recipe(c.saved,draft,name)
+    if not item then return false,reason end
+    if c.store then
+        local ok,why=Templates.commit(c.store,slot,item)
+        if not ok then return false,why end
+    end
+    c.saved[slot]=item
+    local visible=false
+    for _,m in item.composition.members do
+        if supports(c,m.role) then visible=true break end
+    end
     Catalogue.browse(c,2,if visible then c.collection else 1,nil,true)
     c.index=#templates+slot
+    local rows,chosen=Catalogue.rows(c)
+    c.offset=math.max(0,table.find(rows,chosen)-Catalogue.pageSize)
     return true
 end
 

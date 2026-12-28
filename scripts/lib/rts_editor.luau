@@ -93,21 +93,68 @@ local function settings(s,r,e)
     end
 end
 
--- Builder actions operate on an isolated recipe. Only the second Save
--- for an occupied slot can replace it, and any edit disarms confirmation.
+local slotsPerPage=3
+local function draftName(s,d)
+    local name=Catalogue.squadName(s.catalog,d)
+    return if name=="" then Catalogue.slots[d.slot] else name
+end
+
+-- Keep text separate from the recipe until Enter or another builder action.
+-- Esc discards the current text edit without closing the builder.
+local function finishName(s,e,accept)
+    if s.typing~="name" then return end
+    if accept and not e.nameSelected then
+        e.draft.name=e.nameText:gsub("^ +",""):gsub(" +$","")
+    end
+    s.typing,e.nameText,e.nameSelected=nil,nil,nil
+end
+
+function Editor.nameKey(s,key)
+    if s.typing~="name" then return end
+    local e=s.edit
+    if not e or e.kind~="builder" then s.typing=nil return end
+    if key==13 or key==27 then finishName(s,e,key==13) return end
+    local text=if e.nameSelected then "" else e.nameText
+    if key==8 then text=text:sub(1,-2)
+    elseif key==32 or key>=48 and key<=57 or key>=65 and key<=90 then
+        if #text<Catalogue.nameLimit then text..=string.char(key) end
+    else return end
+    e.nameText,e.nameSelected,e.replace,e.notice=text,nil,nil,nil
+end
+
+-- Confirm the same occupied recipe twice. Starting a name edit or changing
+-- any selection disarms replacement, even if the user returns to that slot.
 local function buildAction(s,r,e,a)
-    if F.locked(r) or s.layout then s.edit=nil return end
+    if F.locked(r) or s.layout then s.edit,s.typing=nil,nil return end
     if type(a)~="string" then return end
-    local d=e.draft
-    if a=="saveSquad" then
-        if s.catalog.saved[d.slot] and not e.replace then e.replace=true return end
-        if Catalogue.save(s.catalog,d) then
-            R.note(r,"Squad saved")
-            s.edit=nil
+    local d,store=e.draft,s.catalog.store
+    if a=="draftName" then
+        if s.typing~="name" then
+            e.nameText,e.nameSelected=draftName(s,d),true
+            s.typing,s.keys="name",s.keys or {}
         end
+        e.replace,e.notice=nil,nil
         return
     end
-    e.replace=nil
+    finishName(s,e,true)
+    if a=="saveSquad" then
+        if store and store.readonly then e.replace,e.notice=nil,store.warning return end
+        local current=s.catalog.saved[d.slot]
+        if current and current~=e.replace then e.replace,e.notice=current,nil return end
+        e.replace=nil
+        local saved,reason=Catalogue.save(s.catalog,d)
+        if saved then
+            R.note(r,"Squad saved")
+            s.edit=nil
+        else e.notice=reason end
+        return
+    end
+    e.replace,e.notice=nil,nil
+    if a=="draftPrev" or a=="draftNext" then
+        local slot=d.slot+(if a=="draftPrev" then -slotsPerPage else slotsPerPage)
+        if Catalogue.slots[slot] then d.slot=slot end
+        return
+    end
     local kind,number=a:match("^draft(%a+)(%d+)$")
     local n=tonumber(number)
     local m=d.members[d.at]
@@ -117,14 +164,15 @@ local function buildAction(s,r,e,a)
     elseif kind=="Gun" and L.guns[n] then m.gun=n
     elseif kind=="Armor" and n<=5 then m.armor=if n==0 then nil else (n-1)*25
     elseif kind=="Shape" and formations[n] then d.formation=formations[n]
-    elseif kind=="Slot" and Catalogue.slots[n] then d.slot=n end
+    elseif kind=="Slot" and Catalogue.slots[n]
+        and math.floor((n-1)/slotsPerPage)==math.floor((d.slot-1)/slotsPerPage) then d.slot=n end
 end
 
 function Editor.action(s,r,q,a)
     local e=s.edit
-    if r.cleaning then s.edit=nil return end
+    if r.cleaning then s.edit,s.typing=nil,nil return end
     if a=="closeEdit" or a=="foldList" then
-        if e.open then e.open=nil else s.edit=nil end
+        if e.open then e.open=nil else s.edit,s.typing=nil,nil end
         return
     end
     if e.kind=="builder" then buildAction(s,r,e,a) return end
@@ -203,7 +251,7 @@ local function armorLabel(value)
     return if value==nil then "STOCK" else value.."%"
 end
 
-local function builder(g,e)
+local function builder(g,e,s)
     local d=e.draft
     local w,h=1040,684
     local x,y=(g.w-w)/2,(g.h-h)/2
@@ -222,20 +270,37 @@ local function builder(g,e)
     g.text("MEMBERS",left,y+141,17,dim,0)
     for i=1,d.count do
         local member=d.members[i]
-        local top=y+173+(i-1)*63
-        local hot=g.hit(left,top,393,56,"draftMember"..i)
+        local top=y+173+(i-1)*58
+        local hot=g.hit(left,top,393,52,"draftMember"..i)
         local selected=d.at==i
-        g.box(left,top,393,56,if selected then heading else {0.16,0.17,0.15})
-        if selected then g.box(left,top,4,56,gold) end
+        g.box(left,top,393,52,if selected then heading else {0.16,0.17,0.15})
+        if selected then g.box(left,top,4,52,gold) end
         g.text(string.format("%02d",i),left+14,top+16,17,if selected or hot then gold else dim,0)
         g.text(I.roles[member.role].name,left+54,top+16,17,if hot then gold else white,0)
         g.text(L.guns[member.gun].name,left+225,top+17,16,white,0)
         g.text(armorLabel(member.armor),left+379,top+17,15,dim,2)
     end
-    g.text("SAVE AS",left,y+502,17,dim,0)
-    for i,name in Catalogue.slots do
-        g.btn("draftSlot"..i,left+133*(i-1),y+534,127,46,name,i==d.slot,nil,17)
+    local page=math.ceil(d.slot/slotsPerPage)
+    local pages=math.ceil(#Catalogue.slots/slotsPerPage)
+    g.text("SAVE AS",left,y+479,17,dim,0)
+    g.btn(if page>1 then "draftPrev" else 0,left+181,y+471,68,36,"BACK",false,nil,15)
+    g.text(page.."/"..pages,left+287,y+479,16,dim)
+    g.btn(if page<pages then "draftNext" else 0,left+325,y+471,68,36,"NEXT",false,nil,15)
+    for k=1,slotsPerPage do
+        local i=(page-1)*slotsPerPage+k
+        local x0=left+133*(k-1)
+        g.btn("draftSlot"..i,x0,y+514,127,43,Catalogue.slots[i],i==d.slot,nil,17)
+        if s.catalog.saved[i] then g.box(x0+7,y+527,3,17,gold) end
     end
+    local typing=s.typing=="name"
+    local name=if typing then e.nameText else draftName(s,d)
+    local hot=g.hit(left+88,y+565,305,44,"draftName")
+    g.text("NAME",left,y+576,17,dim,0)
+    g.box(left+88,y+565,305,44,if hot or typing then gold else {0.23,0.24,0.21})
+    g.box(left+89,y+566,303,42,if e.nameSelected then heading else ink)
+    local font=if typing and #name>10 then 15 else 17
+    g.text(name..(if typing and not e.nameSelected then "_" else ""),left+100,y+576,font,if typing then gold else white,0)
+    if typing then g.text(#name.."/"..Catalogue.nameLimit,left+381,y+578,15,dim,2) end
     local m=d.members[d.at]
     local function grid(label,top,items,cols,kind,selected)
         g.text(label,right,y+top,17,dim,0)
@@ -253,14 +318,21 @@ local function builder(g,e)
     grid("BODY ARMOR",452,{"STOCK","0%","25%","50%","75%","100%"},6,"Armor",if m.armor==nil then 1 else m.armor/25+2)
     grid("FORMATION",540,formations,4,"Shape",table.find(formations,d.formation))
     g.box(left,y+624,w-44,1,heading)
-    g.text(if e.replace then "Select again to replace" else "Saved until script reload",left,y+643,17,if e.replace then gold else dim,0)
+    local store=s.catalog.store
+    local readonly=store and store.readonly
+    local warning=e.notice or store and store.warning
+    local hint=if e.replace then "Select again to replace" elseif typing and not readonly then "Enter to finish   Esc to undo"
+        elseif warning then warning else "Click name to edit"
+    g.text(hint,left,y+643,17,if e.replace or warning then gold else dim,0)
+    if e.replace then g.text(e.replace[2],left+238,y+643,17,white,0)
+    elseif readonly then g.text("Read only",left+238,y+643,17,white,0) end
     g.btn("closeEdit",x+w-370,y+632,165,43,"CANCEL",false,nil,17)
-    g.btn("saveSquad",x+w-193,y+632,171,43,if e.replace then "REPLACE" else "SAVE",true,nil,17)
+    g.btn(if readonly then 0 else "saveSquad",x+w-193,y+632,171,43,if e.replace then "REPLACE" else "SAVE",not readonly,nil,17)
 end
 
 function Editor.draw(g,s,r,q,colors,names)
     local e=s.edit
-    if e.kind=="builder" then builder(g,e) return end
+    if e.kind=="builder" then builder(g,e,s) return end
     local kit=e.kind=="kit"
     local factions=e.kind=="factions"
     local van=e.van

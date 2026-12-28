@@ -17,7 +17,9 @@ For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. 
 
 **Groups** can reinforce a live fight. The [catalogue](docs/ui-preview/compact-catalogue/README.md) now includes 12 personnel roles and 15 group presets. Infantry team (3) and Infantry squad (5) use the chosen role and team kit. The other 13, from SWAT pair to River crew, keep their assigned roles and weapons. **Units → Vehicles** offers a shared Vapid Shuttle.
 
-**Groups → Build** starts with a copy of the selected group. Choose two to five people. Select each member on the left, then set appearance, weapon and armor. Choose Block, Line, Column or Wedge. Save to **Alpha**, **Bravo** or **Charlie**. Replacing an occupied slot takes a second click. Find your squad in **Groups → Saved**, check **Place on**, then use **Place Group**. Saved squads survive a reset and reopening F2. They clear on script reload or game exit. Editing a copy leaves deployed troops alone.
+**Groups → Build** starts with a copy of the selected group. Choose two to five people. Select each member on the left, then set appearance, weapon and armor. Choose Block, Line, Column or Wedge. Use **Back** and **Next** to choose one of nine slots from **Alpha** through **India**. Click **Name** and type up to 12 letters, digits or spaces. Enter keeps the name, Esc cancels the text edit and an empty name uses the slot label. Saving over an occupied slot takes a second click. Find the squad in **Groups → Saved**, check **Place on**, then use **Place Group**. Editing a copy leaves deployed troops alone.
+
+VISE stores the squad name, formation and member kits in the `squads` key of `scripts/.data/rts_mouse.json`. Saves use the script storage API and disk writes are asynchronous. Keep that file when updating. Newer or malformed squad records prevent overwriting the library. Existing valid entries can still be used when readable. Builds with memory-only recipes require those squads to be entered once in the new builder.
 
 **Modules** lets you choose different Blue and Red lineups. Click each team row and pick a built-in or saved squad. Choose **Loadout** to return to the team's infantry kit. Select a battle size, then **Stage Battle** on a clear field. Each side cycles through its members in order until its ranks are full. A 3v3 uses only the first three members of a five-person squad. Staging keeps the battle's rank positions. Number keys and the **Battles** menu continue using team loadouts. The menu also supports three or four active teams.
 
@@ -29,10 +31,16 @@ Left-click a soldier, squad badge or shortcut. Drag a box for several units or S
 
 The bottom-left dock shows the selection, health, orders and feedback. **Move** and **Attack Move** take a left-click destination. **Follow** tracks the selection with the camera. Double-click a unit or choose **Edit** to change equipment, speed or engagement rules. **Formation** can move a squad immediately when valid positions are available. Armor support varies by model.
 
+**Control groups** remember the selected soldiers in nine slots per team until Field clear or exit. Press **Ctrl+1–9** to assign and **Shift+1–9** to recall. **Ctrl+Shift+1–9** clears a slot. A recall skips unavailable soldiers and leaves current orders running. A vehicle requires the same full, verified crew. Place on and faction browsing do not move a group to another team.
+
+**Waypoints** use **Shift+right-click** on clear ground or **Shift+left-click** on empty terrain with soldiers selected. Shift-clicking a soldier still adjusts selection. Start a route with Move, Attack Move, Patrol or Drive. Add up to eight destinations including the active one. Use **Attack Move** and Shift-click a destination to queue an attacking leg. Ordinary accepted orders replace the route. Stop cancels pending clicks and the remaining route. A failed leg ends that soldier's route. The camera can move while the ground check runs.
+
 | Order | Behaviour |
 |---|---|
 | Move | Prioritises the destination over automatic combat. A new move replaces the old route. |
 | Attack Move | Pauses for visible enemies and resumes each formation slot after contact ends. A stalled soldier can try a short sidestep once. |
+| Stop (X or More → Stop) | Cancels the selected route and suppresses automatic targeting until a new order. A seated driver brakes with the crew aboard. Stopping during boarding uses the safe unload path. Wait for doorway, equipment or unconfirmed seat transitions to finish before retrying. |
+| Patrol (Z or More → Patrol) | Click a destination, then Shift-click additional points. Each soldier visits the points, returns to their original position and repeats. A visible hostile can interrupt the current leg. Patrol resumes it after contact ends. |
 | Hold | Stops eligible selected infantry and defends against visible enemies. Other troops keep fighting. Move, Attack Move or a manual attack replaces Hold. Boarding, equipment changes and doorway crossings take priority. |
 | Garrison | Uses a verified entrance. Occupants defend visible contacts from inside. |
 
@@ -58,6 +66,9 @@ Rampage is opt-in per selection. Attack Move may stop for a visible street targe
 | 1 / 2 / 0 | Arm Blue / Red infantry placement or a shuttle for the destination team |
 | 3 / Esc | Return to command mode / close a menu, cancel a tool or clear the selection |
 | 4 / 5 / 6 / 7 / 8 / 9 | Stage 3, 5, 10, 20, 30 or 40 per side on an empty field |
+| X / Z | Stop / arm Patrol for the selected troops |
+| Shift+ground click | Add a waypoint while commanding troops |
+| Ctrl / Shift / Ctrl+Shift with 1–9 | Assign / recall / clear a control group on this team |
 | G / Shift+G | Group / split |
 | Ctrl+G | Manual door search or use the marked entrance |
 | U | Unload selected crews, or all crews with no selection |
@@ -84,7 +95,7 @@ If collision data disappears after travel, the editor can recheck the destinatio
 
 ## Boarding and driving
 
-Place a shuttle on a clear road. Select up to six teammates and right-click the shuttle, or select an empty shuttle and choose **Pick Crew**. Right-click clear road ahead or choose **Drive** and left-click. You can queue a route during boarding. **U** unloads. Give fresh foot orders once everyone is out. Park before changing the engine or driving style in **Edit**.
+Place a shuttle on a clear road. Select up to six teammates and right-click the shuttle, or select an empty shuttle and choose **Pick Crew**. Right-click clear road ahead or choose **Drive** and left-click. You can queue a route during boarding. Shift-click clear road to extend it. Each leg waits for the previous stop to be confirmed and rechecks the crew and road. Use **X** to stop or **U** to unload. Give fresh foot orders once everyone is out. Park before changing the engine or driving style in **Edit**.
 
 With infantry selected, open **Vehicles** in the squad dock.
 
@@ -108,7 +119,7 @@ GTA must confirm the interior and room. Select an occupant or squad and press **
 | WASD / Shift | Fly level with a gentle start and immediate stop. Hold Shift for instant fast travel |
 | Wheel | Fine zoom toward the pointer over terrain. One notch moves about 2.3 m inward at the default view and at most 5.6 m at survey height |
 | Q / E | Descend / ascend without turning, including through walls or roofs |
-| Z / X | Unbound in the RTS camera |
+| Z / X | Patrol / Stop for a selection. Neither key moves the camera |
 | Middle drag | Look around from a fixed position in AUTO |
 | R / F | Tilt down / up |
 | C / Home | Frame selection or marker / reset view and recenter |
@@ -122,7 +133,7 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 
 ## Installation
 
-For this development checkpoint, copy the entire [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The set contains **17 Luau files and 48 PNGs**. Keep `rts_mouse.luau`, the 16 libraries, `lib/rts_symbols.png`, `lib/rts_chart.png` and all 46 files in `lib/rts_icons/` together. Keep VISE's bundled UI kit and atlas installed for the game-sprite renderer. There is no RydeME runtime dependency.
+For this development checkpoint, copy the entire [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The set contains **20 Luau files and 48 PNGs**. Keep `rts_mouse.luau`, the 19 libraries, `lib/rts_symbols.png`, `lib/rts_chart.png` and all 46 files in `lib/rts_icons/` together. Keep VISE's bundled UI kit and atlas installed for the game-sprite renderer. There is no RydeME runtime dependency.
 
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel zoom and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 

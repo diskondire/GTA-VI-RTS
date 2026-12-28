@@ -207,6 +207,73 @@ print("PASS driving detour brakes early and waits for a stopped vehicle before u
 
 do
     local van,body=create(3)
+    local a=soldier(1,15,18)
+    local nextStop={x=38,y=22,z=5,append=true}
+    local previous=fake.loaded
+    fake.loaded=true
+    local trips=fake.drives
+    assert(M.board(r,van,{a},R.note))
+    M.drive(r,van,goal,R.note)
+    assert(van.pending and M.drive(r,van,nextStop,R.note))
+    local queued=van.pending
+    assert(not M.drive(r,van,spawn,R.note) and van.pending==queued and M.routeLabel(van)=="Drive +1")
+    assert(not M.drive(r,van,nextStop,R.note) and M.routeLabel(van)=="Drive +1")
+    enter(a,van) step(5)
+    assert(fake.drives==trips+1 and van.trip and M.routeLabel(van)=="Drive +1")
+    assert(not M.drive(r,van,spawn,R.note) and M.routeLabel(van)=="Drive +1")
+    body.x,body.y,body.speed=goal.x,goal.y,4
+    step(6)
+    assert(van.stopping and not van.trip and fake.drives==trips+1)
+    assert(M.drive(r,van,{x=47,y=22,z=5,append=true},R.note))
+    assert(M.routeLabel(van)=="Drive +2")
+    body.speed=0 step(7)
+    assert(van.trip and van.trip.goal.x==38 and M.routeLabel(van)=="Drive +1" and fake.drives==trips+2)
+    assert(M.stop(r,van)) step(8)
+    assert(not van.trip and not van.pending and not M.routeLabel(van) and fake.drives==trips+2)
+    assert(M.drive(r,van,nextStop,R.note))
+    for i=1,7 do assert(M.drive(r,van,{x=38+5*i,y=22,z=5,append=true},R.note)) end
+    assert(not M.drive(r,van,{x=80,y=22,z=5,append=true},R.note) and M.routeLabel(van)=="Drive +7")
+    assert(M.drive(r,van,{x=50,y=20,z=5},R.note) and M.routeLabel(van)=="Drive")
+    assert(M.drive(r,van,nextStop,R.note))
+    body.seats[6]=foreign
+    assert(not M.drive(r,van,{x=63,y=22,z=5,append=true},R.note))
+    step(6)
+    assert(not van.trip and not van.pending and van.unload and fake.drives==trips+4)
+    leave(a) step(5)
+    body.seats[6]=nil
+    R.reset(r) step(8) empty()
+    fake.loaded=previous
+    print("PASS queued drives survive boarding and braking, require a measured stop and expire on Stop, replacement or a changed crew")
+end
+
+do
+    local van,body=create(3)
+    local a,b=soldier(1,15,18),soldier(1,12,20)
+    local previous,trips=fake.loaded,fake.drives
+    fake.loaded=true
+    assert(M.board(r,van,{a},R.note))
+    enter(a,van) step(5)
+    assert(M.drive(r,van,goal,R.note))
+    assert(M.drive(r,van,{x=58,y=22,z=5,append=true},R.note))
+    body.x,body.y,body.speed=goal.x,goal.y,4
+    step(6)
+    body.speed=0
+    fake.loaded=false
+    step(7)
+    local waiting=assert(van.pending)
+    assert(waiting.continuation and not M.board(r,van,{b},R.note))
+    assert(not b.ride and not actor(b.handle).boarding and van.pending==waiting and fake.drives==trips+1)
+    fake.loaded=true step(5)
+    assert(van.trip and van.trip.goal.x==58 and fake.drives==trips+2 and not b.ride)
+    M.unload(r,van,R.note) step(6)
+    leave(a) step(5)
+    R.reset(r) step(10) empty()
+    fake.loaded=previous
+    print("PASS a road collision wait between waypoints never admits a new crew member")
+end
+
+do
+    local van,body=create(3)
     local a,b=soldier(1,15,18),soldier(1,16,15)
     local rider=actor(b.handle)
     assert(M.board(r,van,{a,b},R.note))
