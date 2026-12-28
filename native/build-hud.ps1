@@ -144,8 +144,8 @@ $extra=@(
     ',  /  .     Switch teams','Loading destination','Ground unavailable - retry','Kits repeat to fill each team'
 )
 $words += @(
-    'Attack Move','Stop    X','Hold position','Patrol    Z','Follow camera','Formation','Vehicle orders','Fire Cycle unavailable',
-    'Seek & Destroy unavailable','Remove control group assignments','Assign next free control group','Location pinned',
+    'Attack Move','Stop    X','Hold position','Patrol    Z','Follow camera','Formation','Vehicle orders','Fire at will','Hold fire','Return fire','Mixed fire modes',
+    'Seek & Destroy','Remove control group assignments','Assign next free control group','Location pinned',
     'Blocked slots - deployed','Deployed','Deployment under fire -','Deploying','Hold','Stop','saved','selected','cleared',
     'attack','Move','Attack','Queued','READY','on foot','wait','Assignments removed','Group unavailable','No assignments',
     'Infantry squad','(5)','(3)','Kits repeat','Click name to edit','NAME','Enter to finish   Esc to undo',

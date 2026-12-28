@@ -3,6 +3,7 @@
 
 local Motor=require("rts_transport")
 local Orders=require("rts_orders")
+local T=require("rts_tactics")
 local Map=require("rts_map")
 local Preview=require("rts_preview")
 local Factions=require("rts_factions")
@@ -240,6 +241,7 @@ local function activity(u)
     if u.street then return "RAMPAGE" end
     if u.target then return "ATTACKING" end
     if u.order and u.order.kind=="Stop" then return "STOPPED" end
+    if u.order and u.order.seek then return "SEEK" end
     if u.order and u.order.legs and (u.order.home or #u.order.legs>1) then
         return string.upper(Orders.label(u))
     end
@@ -328,6 +330,12 @@ function Hud.selection(r)
         if team.selected==team.count and team.count==#q.troops then q.team=team.tag end
     end
     if q.invalid or r.cleaning then q.side=nil end
+    q.canFire=q.side and q.foot>0 and not q.seated and q.vans==0
+    q.canSeek=q.canFire
+    for _,u in q.troops do
+        if not T.ready(r,u) then q.canFire=false end
+        if not T.canSeek(r,u) then q.canSeek=false end
+    end
     return q
 end
 
@@ -697,7 +705,7 @@ local function route(g,q,x,y)
         local left=x+55*(i-1)
         g.box(left,y,53,14,C.active)
         g.text(tostring(index),left+4,y+2,8,white,0)
-        g.text(if o.home then "PATROL" elseif o.legs[index].attack then "ATK MOVE" else "MOVE",
+        g.text(if o.seek then "SEEK" elseif o.home then "PATROL" elseif o.legs[index].attack then "ATK MOVE" else "MOVE",
             left+14,y+2,8,dim,0,37)
     end
 end
@@ -738,11 +746,12 @@ local function orders(g,s,r,q,cards)
     cmd(3,"hold","hold",foot and not Factions.locked(r),q.state=="HOLDING","Hold position")
     cmd(4,"patrol","patrol",foot and not q.inside,s.pointOrder=="PATROL","Patrol    Z")
     cmd(5,if inside then "exit" elseif search then "cancel" else "garrison",19,foot and not Factions.locked(r),search)
-    cmd(6,"seek",0,false,false,"Seek & Destroy unavailable")
+    cmd(6,"seek","seek",q.canSeek,s.pointOrder=="SEEK" or (q.route and q.route.seek),"Seek & Destroy")
     cmd(7,if s.tracking then "release" else "follow",31,true,s.tracking,"Follow camera")
     cmd(8,"formation","formation",foot and n>1,false,"Formation")
     cmd(9,"cars","cars",#cars>0,s.popup=="cars","Vehicle orders")
-    cmd(10,"fire",0,false,false,"Fire Cycle unavailable")
+    local mode=if enabled and q.canFire then T.selection(q.troops) else "fire"
+    cmd(10,mode,"fire",q.canFire,false,if q.canFire then T.names[mode] else "Select ready infantry")
     cmd(11,"group","assignGroup",n>0 and Groups.free(r,q.side)~=nil,false,"Assign next free control group")
     cmd(12,"split","splitGroup",assigned,false,"Remove control group assignments")
     route(g,q,left,y+140)

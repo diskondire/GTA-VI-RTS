@@ -48,7 +48,16 @@ try {
         if ($key -cmatch '^(?:g[br]\d+|cmd_\w+|mark\d_\w+|shield\d_\w+|nav_\w+)$' -and $key -notin 'gb32','gr32' -and
             -not (Test-Path -LiteralPath (Join-Path $lib "rts_icons\$key.png"))) {throw "Missing overlay cell $key"}
     }
-    if ($total -ne 414) {throw "Expected 414 standalone cells, found $total"}
+    foreach ($state in 'idle','hot') {
+        foreach ($mode in 'seek','fire','holdfire','returnfire','mixedfire') {
+            $key="cmd_${mode}_$state"
+            $rect=$bounds[$key]
+            $tint=switch ($mode) {'holdfire' {'8dd59c'} 'returnfire' {'edc27c'} 'mixedfire' {'edc27c'} default {'ff8582'}}
+            if ($rect.Width -ne 106 -or $rect.Height -ne 72 -or
+                $images.symbols.GetPixel($rect.X+4,$rect.Y+68).Name -ne "ff$tint") {throw "Incorrect order art $key"}
+        }
+    }
+    if ($total -ne 425) {throw "Expected 425 standalone cells, found $total"}
     "PASS approved HTML, $($bounds.Count) bounded cells, both atlases and $total matching overlay PNGs"
 } finally {
     foreach ($sheet in $images.Values) {$sheet.Dispose()}

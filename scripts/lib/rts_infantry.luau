@@ -439,7 +439,7 @@ function Infantry.fireCheck(u,now)
 end
 
 function Infantry.engage(u,handle,now)
-    posture(u,u.inside~=nil or u.holding==true)
+    posture(u,u.inside~=nil or u.holding==true or u.discipline=="returnfire")
     if not u.fire or u.fire.handle~=handle then
         -- Sample on acquisition so the first short burst is also visible
         -- to a later review, even if every shot occurred between ticks.

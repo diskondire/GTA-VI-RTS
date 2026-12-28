@@ -16,7 +16,7 @@ function Write-CarbonIcon($name,$x,$y,$size,$paint) {
     $g.DrawImage($image,[Drawing.Rectangle]::new($x,$y,$size,$size),0,0,60,60,[Drawing.GraphicsUnit]::Pixel,$attributes)
     $attributes.Dispose()
 }
-function Write-CarbonCommands {
+function Write-CarbonCommands([bool]$additional=$false) {
     $control=Get-CarbonColor '141619'
     $border=Get-CarbonColor '4e5359'
     $label=Get-CarbonColor 'f0f1f2'
@@ -27,15 +27,18 @@ function Write-CarbonCommands {
         'advance|ATK MOVE|battle|ff8582','stop|STOP|cmd_stop|edc27c','hold|HOLD|cmd_hold|8dd59c','patrol|PATROL|cmd_patrol|79bfff',
         'garrison|GARRISON|building|8dd59c','seek|SEEK|lens|ff8582','follow|FOLLOW|eye|7cd6d2','formation|FORM|cmd_form|bfa7f0',
         'cars|VEHICLE|transport|7cd6d2','fire|FIRE|cmd_fire|ff8582','group|GROUP|group|bfa7f0','split|SPLIT|squad|bfa7f0',
-        'exit|EXIT|leave|8dd59c','release|RELEASE|eye|7cd6d2','cancel|CANCEL|building|8dd59c'
+        'exit|EXIT|leave|8dd59c','release|RELEASE|eye|7cd6d2','cancel|CANCEL|building|8dd59c',
+        'holdfire|HOLD FIRE|cmd_fire|8dd59c','returnfire|RETURN FIRE|cmd_fire|edc27c','mixedfire|MIXED|cmd_fire|edc27c'
     )
     foreach ($cmd in $commands) {
         $id,$title,$icon,$hex=$cmd.Split('|')
         $accent=Get-CarbonColor $hex
-        $width=$g.MeasureString($title,$font,160,$fmt).Width
-        if ($width -gt 102) {throw "Order text too wide: $title"}
+        $wrap=$id -eq 'returnfire'
+        $lines=if ($wrap) {$title.Split(' ')} else {$title}
         foreach ($state in 'off','idle','hot','lit') {
-            if ($id -in 'fire','seek' -and $state -ne 'off') {continue}
+            $newState=($id -eq 'seek' -or $icon -eq 'cmd_fire') -and $state -ne 'off'
+            if ($additional -ne $newState) {continue}
+            if ($icon -eq 'cmd_fire' -and ($state -eq 'lit' -or ($state -eq 'off' -and $id -ne 'fire'))) {continue}
             Add-HudCell ('cmd_'+$id+'_'+$state) 106 72 $true
             $off=$state -eq 'off'
             $paint.Color=if ($state -in 'hot','lit') {$accent} else {$border}
@@ -47,9 +50,16 @@ function Write-CarbonCommands {
                 $paint.Color=$accent
                 $g.FillRectangle($paint,2,66,102,4)
             }
-            Write-CarbonIcon $icon 37 9 32 $(if ($off) {$muted} else {$accent})
+            $tint=if ($off) {$muted} else {$accent}
+            if ($wrap) {Write-CarbonIcon $icon 40 3 26 $tint} else {Write-CarbonIcon $icon 37 9 32 $tint}
             $paint.Color=if ($off) {$muted} else {$label}
-            $g.DrawString($title,$font,$paint,[single](53-$width/2),44.0,$fmt)
+            $y=if ($wrap) {29.0} else {44.0}
+            foreach ($line in $lines) {
+                $width=$g.MeasureString($line,$font,160,$fmt).Width
+                if ($width -gt 102) {throw "Order text too wide: $title"}
+                $g.DrawString($line,$font,$paint,[single](53-$width/2),[single]$y,$fmt)
+                $y+=17
+            }
         }
     }
     $font.Dispose()
@@ -139,4 +149,6 @@ function Write-CarbonArt {
         $side++
         Write-CarbonMarkers (Get-CarbonColor $hex) $side
     }
+    # Preserve every existing command and marker at its original raster origin.
+    Write-CarbonCommands $true
 }

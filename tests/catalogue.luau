@@ -89,7 +89,8 @@ do
     end
     local r=modules.rts_roster.new()
     r.automatic,r.sides=true,4
-    r.units[1]={ready=true,pos={},side=1,role=1,gun=4,advance=true,selected=true}
+    r.groups[1]=301
+    r.units[1]={ready=true,pos={},side=1,role=1,gun=4,advance=true,selected=true,claimed=true,group=301}
     local C=modules.rts_carbon
     for _,screen in {{1280,720},{1024,768},{1920,1080},{3440,1440}} do
         local w,h=screen[1],screen[2]
@@ -119,8 +120,8 @@ do
         end
         local origin=tiles.cmd_advance_idle
         for i,check in {{"advance_idle","advance"},{"stop_idle","stop"},{"hold_idle","hold"},{"patrol_idle","patrol"},
-            {"garrison_idle",19},{"seek_off",0},{"follow_idle",31},{"formation_off",0},{"cars_idle","cars"},
-            {"fire_off",0},{"group_idle","assignGroup"},{"split_off",0}} do
+            {"garrison_idle",19},{"seek_idle","seek"},{"follow_idle",31},{"formation_off",0},{"cars_idle","cars"},
+            {"fire_idle","fire"},{"group_idle","assignGroup"},{"split_off",0}} do
             local rect=assert(tiles["cmd_"..check[1]],check[1])
             assert(math.abs(rect.w/k-53)<0.001 and math.abs(rect.h/k-36)<0.001)
             assert(math.abs((rect.x-origin.x)/k-(i-1)%4*55)<0.001)
@@ -129,6 +130,21 @@ do
                 assert(Hud.hit(s,(rect.x+rect.w*f)/w,(rect.y+rect.h*f)/h)==check[2])
             end
         end
+        local first=r.units[1]
+        for _,mode in {"holdfire","returnfire","mixedfire"} do
+            first.discipline=if mode=="mixedfire" then "holdfire" else mode
+            if mode=="mixedfire" then
+                r.units[2]=table.clone(first)
+                r.units[2].discipline=nil
+            end
+            table.clear(tiles)
+            Hud.draw(ui,s,r,{},w,h,1,0,1)
+            local button=assert(tiles["cmd_"..mode.."_idle"])
+            assert(tiles.cmd_seek_off and not tiles.cmd_seek_idle)
+            assert(Hud.hit(s,(button.x+button.w/2)/w,(button.y+button.h/2)/h)=="fire")
+        end
+        first.discipline,r.units[2]=nil,nil
+        Hud.draw(ui,s,r,{},w,h,1,0,1)
         assert(math.abs((s.drawnDrawer[3]-s.drawnDrawer[1])*w/k-310)<0.001)
         assert(math.abs(s.drawnDrawer[1]*w/k-12)<0.001 and math.abs((1-s.drawnDrawer[4])*h/k-12)<0.001)
         local left=labels[0]

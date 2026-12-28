@@ -3,6 +3,7 @@
 local F=require("rts_factions")
 local I=require("rts_infantry")
 local Orders=require("rts_orders")
+local T=require("rts_tactics")
 local call=vise.native.call
 local Trace={}
 local empty=string.rep("\0",16)
@@ -92,6 +93,7 @@ local function snapshot(r,u)
     local order=u.order
     local kind=if order then order.kind:gsub(" ","") elseif u.inside then "Garrison" else "Auto"
     local s={t=r.now,id=u.id,side=u.side,p=pos,kind=kind,moving=u.move~=nil,gun=u.gun or 1,
+        mode=if u.discipline=="holdfire" then "H" elseif u.discipline=="returnfire" then "R" else "W",
         target=if not u.target then 0 elseif u.target==v then v.id else nil,
         hp=number(read("ENTITY::GET_ENTITY_HEALTH","h->i32",h)),
         speed=number(read("ENTITY::GET_ENTITY_SPEED","h->f32",h)),
@@ -125,7 +127,8 @@ local function snapshot(r,u)
     s.combat=read("PED::IS_PED_IN_COMBAT","h,h->b",h,v.handle)
     local law=(u.role==2 or u.role==3) and (v.role==2 or v.role==3)
     local eligible=not law or read("PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",h,v.handle,false,false)==false
-    s.watch=eligible and s.target~=nil and not (u.street or u.rampage or Orders.paused(u)) and
+    s.permitted=T.allowed(r,u,v)==true
+    s.watch=eligible and s.permitted and s.target~=nil and not (u.street or u.rampage or Orders.paused(u)) and
         (not order or Orders.valid(u)) and (not s.moving or u.advance~=nil)
         and math.abs(dz)<=8 and xy<=(if u.inside then 45 else u.contact or I.pistolContact)
     s.advance=u.advance~=nil
@@ -143,10 +146,10 @@ local function dec(n)
     return if n then string.format("%.2f",n) else "?"
 end
 local function write(s)
-    return emit(string.format("sample t=%.2f id=%d s=%d p=%s f=%s v=%s hp=%s o=%s m=%s a=%s n=%s b=%s q=%s d=%s c=%s l=%s k=%s w=%d g=%s ammo=%s x=%s y=%s z=%s",
+    return emit(string.format("sample t=%.2f id=%d s=%d p=%s f=%s v=%s hp=%s o=%s m=%s a=%s n=%s b=%s q=%s d=%s c=%s l=%s k=%s w=%d g=%s ammo=%s x=%s y=%s z=%s e=%s j=%s",
         s.t,s.id,s.side,xyz(s.p),if s.x then dec(s.x)..","..dec(s.y) else "?",dec(s.speed),tostring(s.hp or "?"),
         s.kind,flag(s.moving),tostring(s.target or "?"),tostring(s.native or "?"),tostring(s.peer or 0),xyz(s.q),dec(s.d),
-        dec(s.face),flag(s.los),flag(s.combat),s.gun,flag(s.drawn),tostring(s.ammo or "?"),flag(s.shot),flag(s.reload),flag(s.down)))
+        dec(s.face),flag(s.los),flag(s.combat),s.gun,flag(s.drawn),tostring(s.ammo or "?"),flag(s.shot),flag(s.reload),flag(s.down),s.mode,flag(s.permitted)))
 end
 
 -- Look back through contiguous samples of one order only. No time evidence
@@ -209,8 +212,8 @@ end
 local function track(t,u,s)
     local h=t.tracks[u]
     if not h or h.leg~=Orders.current(u.order) or h.id~=s.id or h.handle~=u.handle or h.side~=u.side or h.weapon~=u.weapon
-        or h.order~=u.order or h.kind~=s.kind or s.t-h.time>1.2 then
-        h={leg=Orders.current(u.order),id=s.id,handle=u.handle,side=u.side,weapon=u.weapon,order=u.order,kind=s.kind,rows={},cooldown={}}
+        or h.order~=u.order or h.mode~=s.mode or h.kind~=s.kind or s.t-h.time>1.2 then
+        h={leg=Orders.current(u.order),id=s.id,handle=u.handle,side=u.side,weapon=u.weapon,order=u.order,mode=s.mode,kind=s.kind,rows={},cooldown={}}
         t.tracks[u]=h
     end
     local rows=h.rows

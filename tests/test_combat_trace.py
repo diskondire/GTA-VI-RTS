@@ -53,6 +53,17 @@ class CombatTraceTests(unittest.TestCase):
         self.assertIn("assigned=0 native=?", out)
         self.assertNotIn("damage", out.lower())
 
+    def test_fire_modes_and_permission_are_typed_and_optional(self):
+        for mode, permitted in (("W", "1"), ("R", "0"), ("H", "0"), ("R", "1")):
+            data = trace("start t=35", SAMPLE + f" e={mode} j={permitted}", SAMPLE)
+            code, out, _ = self.cli(data, "--actor", "22")
+            self.assertEqual(code, 0)
+            self.assertIn(f"mode={mode} permitted={permitted}", out)
+            self.assertIn("mode=? permitted=?", out)
+        for token in ("e=never", "j=2", "e=R mode=H", "e=0xDEAD"):
+            with self.assertRaises(ValueError):
+                combat_trace.parse("sample", ("t=1 id=2 " + token).split())
+
     def test_incident_list_and_recorder_fault(self):
         data = trace("start t=35", SAMPLE, INCIDENT,
                      "end t=38 samples=1 incidents=1 skipped=2 reason=fault")

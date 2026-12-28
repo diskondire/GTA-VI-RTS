@@ -994,6 +994,23 @@ do
         tap(HOME) frames(3)
         print("PASS Patrol, Shift ground clicks, rapid camera-relative input, menu and keyboard Stop drain pending rays")
     end
+    do
+        local old=member.order
+        assert(available("fire") and available("seek"))
+        use("fire")
+        assert(member.discipline=="holdfire" and r.units[2].discipline=="holdfire" and not r.units[3].discipline)
+        assert(not available("seek") and member.order==old and has("cmd_seek_off"))
+        use("fire") assert(member.discipline=="returnfire" and not available("seek"))
+        use("fire") assert(not member.discipline and available("seek") and member.order==old)
+        use("seek") assert(session.pointOrder=="SEEK")
+        tap(2) assert(not session.pointOrder and member.order==old)
+        use("seek") click(0.55,0.37) frames(5)
+        assert(member.order.seek and r.units[2].order.seek and not session.pointOrder,r.status)
+        assert(member.advance and member.order.kind=="Seek" and member.order.seek.center.x~=r.units[2].order.seek.center.x)
+        use("fire") assert(member.order.kind=="Stop" and not member.advance and not member.move)
+        use("fire") use("fire")
+        print("PASS Carbon Fire and Seek clicks respect selection, cancel, formation, colour states and Stop")
+    end
     use("advance") assert(session.pointOrder=="ATTACK MOVE")
     tap(2) assert(not session.pointOrder and member.selected)
     use("advance") click(0.55,0.37) frames(5)
@@ -1456,6 +1473,17 @@ do
             for i=1,9 do
                 keys[17]=true tap(48+i) keys[17]=nil frame()
                 assert(r.controlGroups[1][i] and region(r.controlGroups[1][i]))
+            end
+            do
+                local q=Hud.selection(r)
+                assert(q.canFire and q.canSeek and #q.troops==40)
+                use("fire") assert(kit.n<=360 and not available("seek"))
+                use("fire") assert(kit.n<=360 and not available("seek"))
+                use("fire") assert(kit.n<=360 and available("seek"))
+                use("seek") assert(kit.n<=360 and session.pointOrder=="SEEK")
+                tap(27)
+                assert(not session.pointOrder)
+                print("PASS P2B Carbon Fire and Seek stay inside the 40v40 sprite budget with nine control groups")
             end
             r.status="Blocked slots - deployed 12/40"
             r.noticeUntil=r.now+1.2

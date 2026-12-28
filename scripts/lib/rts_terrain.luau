@@ -155,7 +155,7 @@ local function poll(t, dt, s)
         t.point.started=p.started
         t.point.side,t.point.squad,t.point.add,t.point.recipe=p.side,p.squad,p.add,p.recipe
         t.point.attackMove,t.point.hijack=p.attackMove,p.hijack
-        t.point.patrol,t.point.append=p.patrol,p.append
+        t.point.patrol,t.point.append,t.point.seek=p.patrol,p.append,p.seek
         t.point.refs,t.point.yaw=p.refs,p.yaw
         vise.log(string.format("[RTS Terrain] destination %.3f %.3f %.3f",t.point.x,t.point.y,t.point.z))
     end
@@ -176,9 +176,10 @@ local function capture(t,click)
     ray.parked=ray.hijack or click.explicit=="PARKED CAR"
     ray.attackMove=click.explicit=="ATTACK MOVE"
     ray.patrol=click.explicit=="PATROL"
+    ray.seek=click.explicit=="SEEK"
     if click.squad and #click.squad>0 then
         ray.refs,ray.yaw=Orders.capture(click.squad),t.yaw
-        ray.append=click.add==true and not (ray.parked or ray.patrol)
+        ray.append=click.add==true and not (ray.parked or ray.patrol or ray.seek)
     end
     return ray
 end

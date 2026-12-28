@@ -35,6 +35,7 @@ function Orders.replace(u,kind)
     local order={kind=kind,side=u.side,id=u.id,handle=u.handle}
     u.order=order
     if kind=="Hold" then u.holding=true end
+    if kind=="Stop" and u.defense then u.defense={} end
     return order
 end
 
@@ -64,6 +65,7 @@ function Orders.route(u,leg,append,home)
     local o=u.order
     if append and not home and o and o.legs then
         if not Orders.valid(u) then return false,"Unit changed" end
+        if o.seek then return false,"Finish or replace Seek" end
         if #o.legs>=Orders.limit then return false,"Route full" end
         if not distinct(o.legs[#o.legs].point,leg.point) then return false,"Point too close" end
         if o.home then
@@ -84,6 +86,12 @@ function Orders.route(u,leg,append,home)
     return true,true
 end
 
+-- Normal movement hands control back to automatic combat. A bounded
+-- search must also remain bounded after a failure or its last waypoint.
+function Orders.finish(u)
+    if u.order and u.order.seek then Orders.replace(u,"Stop") else Orders.clear(u) end
+end
+
 function Orders.arrive(u,now)
     local o=u.order
     if not o or not o.legs or not Orders.valid(u) then Orders.clear(u) return end
@@ -92,8 +100,8 @@ function Orders.arrive(u,now)
         o.readyAt=now+0.65
     else
         table.remove(o.legs,1)
-        if #o.legs==0 then Orders.clear(u) return end
-        o.kind=if o.legs[1].attack then "Attack Move" else "Move"
+        if #o.legs==0 then Orders.finish(u) return end
+        o.kind=if o.seek then "Seek" elseif o.legs[1].attack then "Attack Move" else "Move"
         o.readyAt=now
     end
     -- A queued or returning leg gets one bounded wait for streamed ground.
@@ -108,6 +116,7 @@ function Orders.label(u)
     if o.home then
         return string.format("Patrol %d/%d",if o.index==0 then #o.legs+1 else o.index,#o.legs+1)
     end
+    if o.seek then return "Seek" end
     if o.legs and #o.legs>1 then return string.format("%s +%d",o.kind,#o.legs-1) end
     return o.kind
 end

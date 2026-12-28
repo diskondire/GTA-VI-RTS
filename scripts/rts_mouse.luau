@@ -1167,6 +1167,11 @@ local function uiAction(s,a)
         if not item then return end
         if c.index<=3 then s.kits[c.side].role=c.role end
         place(s,c.index,c.side,true)
+    elseif a=="fire" then
+        if not s.layout and Hud.selection(field).canFire then
+            modeChange(s)
+            Battle.cycle(field)
+        end
     elseif a=="hold" or a=="stop" then
         if not s.layout and not field.cleaning then
             modeChange(s)
@@ -1214,13 +1219,14 @@ local function uiAction(s,a)
         board(s,v,q.troops)
     elseif (a=="nearDriver" or a=="nearEmpty") and s.pointOrder=="HIJACK" then
         s.carSearch={squad=Battle.squad(field),driver=a=="nearDriver",next=s.age,deadline=s.age+10}
-    elseif a==32 or a=="advance" or a=="patrol" or a=="board" or a=="attack" or a=="parked" or a=="hijack" then
+    elseif a==32 or a=="advance" or a=="seek" or a=="patrol" or a=="board" or a=="attack" or a=="parked" or a=="hijack" then
         local q=Hud.selection(field)
         modeChange(s)
         if #q.troops>0 then
+            if a=="seek" and (not q.canSeek or s.layout) then return end
             if (a=="advance" or a=="patrol") and (q.foot==0 or q.seated or field.equip) then return end
             s.pointOrder=if a=="advance" then "ATTACK MOVE" elseif a=="attack" then "ATTACK" elseif a=="board" then "BOARD" elseif a=="parked" then "PARKED CAR"
-                elseif a=="patrol" then "PATROL"
+                elseif a=="patrol" then "PATROL" elseif a=="seek" then "SEEK"
                 elseif a=="hijack" then "HIJACK"
                 elseif q.vans>0 and q.foot==0 then "DRIVE" else "MOVE"
         end

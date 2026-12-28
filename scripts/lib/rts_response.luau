@@ -152,7 +152,7 @@ local function patrol(r,state)
     for _,u in r.units do
         if u.target and u.target.responder and (not u.rampage or not F.alive(u.target)
             or I.distance2(u.pos,u.target.pos)>65^2) and F.alive(u) and not u.ride and I.live(u) then I.hold(u) end
-        if not u.rampage or not F.alive(u) or Orders.paused(u) or u.move or u.advance or u.ride or u.vehicleWait or u.holstered or u.equipping or u.outSince
+        if not u.rampage or u.discipline or (u.order and u.order.seek) or not F.alive(u) or Orders.paused(u) or u.move or u.advance or u.ride or u.vehicleWait or u.holstered or u.equipping or u.outSince
             or (u.target and F.alive(u.target)) then continue end
         for _,officer in r.responders do
             if F.alive(officer) and I.distance2(u.pos,officer.pos)<=radius^2 and I.live(officer) and I.live(u)
@@ -178,7 +178,7 @@ function Response.tick(r)
         local u=r.units[state.cursor]
         if not u.rampage or not F.alive(u) then continue end
         active=true
-        if Orders.paused(u) or u.ride or u.vehicleWait or (u.move and not u.advance) or u.holstered or u.outSince or u.equipping or r.now<(u.streetCheck or 0) then continue end
+        if u.discipline or (u.order and u.order.seek) or Orders.paused(u) or u.ride or u.vehicleWait or (u.move and not u.advance) or u.holstered or u.outSince or u.equipping or r.now<(u.streetCheck or 0) then continue end
         state.next=r.now+0.045
         u.streetCheck=r.now+0.5
         local ok,err=pcall(scan,r,u)

@@ -9,17 +9,19 @@ import sys
 MARKER = "[RTS Trace] "
 ALIASES = dict(s="side", p="pos", f="dir", v="speed", o="order", m="move",
                a="target", n="native", b="peer", q="other", c="face", l="los",
-               k="combat", w="weapon", g="drawn", x="shot", y="reload", z="down")
-FIELDS = "t id side pos dir speed peer other d face los order move target native combat weapon drawn shot ammo reload down hp".split()
+               k="combat", w="weapon", g="drawn", x="shot", y="reload", z="down",
+               e="mode", j="permitted")
+FIELDS = "t id side pos dir speed peer other d face los order move target native combat weapon drawn shot ammo reload down hp mode permitted".split()
 LABELS = dict(other="peerPos", face="facingDot", target="assigned")
 NUMBER = r"[+-]?(?:[0-9]{1,10}(?:\.[0-9]{1,8})?|\.[0-9]{1,8})"
 PATTERNS = {
     **dict.fromkeys("id side peer target native weapon ammo hp samples incidents skipped".split(), r"[0-9]{1,10}"),
-    **dict.fromkeys("move los combat drawn shot reload down".split(), r"[01]"),
+    **dict.fromkeys("move los combat drawn shot reload down permitted".split(), r"[01]"),
     **dict.fromkeys("t since d speed face".split(), NUMBER),
     **dict.fromkeys(("pos", "other"), ",".join([NUMBER] * 3)),
     "dir": ",".join([NUMBER] * 2),
     "order": r"[A-Za-z0-9_-]{1,24}",
+    "mode": r"[WHR]",
     "kind": r"[A-Za-z][A-Za-z0-9_-]{0,31}",
     "reason": r"(?:toggle|reset|limit|fault)",
 }
