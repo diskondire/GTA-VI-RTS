@@ -140,7 +140,7 @@ local function snapshot(r,u)
     if xy>0.001 and s.x then s.face=(dx*s.x+dy*s.y)/xy end
     s.los=read("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",h,v.handle,false,false)
     s.combat=read("PED::IS_PED_IN_COMBAT","h,h->b",h,v.handle)
-    local law=(u.role==2 or u.role==3) and (v.role==2 or v.role==3)
+    local law=I.law(u.role) and I.law(v.role)
     local eligible=not law or read("PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",h,v.handle,false,false)==false
     s.permitted=T.allowed(r,u,v)==true
     s.watch=eligible and s.permitted and s.target~=nil and not (u.street or u.rampage or Orders.paused(u)) and

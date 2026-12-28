@@ -398,7 +398,7 @@ end
 -- even when a single detent is delivered in several high-resolution events.
 local function wheelHeight(height,notches)
     local u=height/80
-    local t=(if u>1 then u-1 else math.log(u))-0.07*notches
+    local t=(if u>1 then u-1 else math.log(u))+0.07*notches
     return 80*(if t>0 then 1+t else math.exp(t))
 end
 
@@ -424,7 +424,6 @@ local function pan(s, dt)
     if s.map then s.ramp=0 return false end
     local dx, dy = axis(0x44, 0x41), axis(0x57, 0x53) -- D/A, W/S
     local zoom = axis(0x22, 0x21) -- PgDn/PgUp
-    local elevation=axis(0x51,0x45) -- Q / E
     local yaw=-s.orbitX*0.0035
     local tilt=axis(0x46,0x52)*dt*1.05-s.orbitY*0.0035
     s.orbitX,s.orbitY=0,0
@@ -434,9 +433,9 @@ local function pan(s, dt)
     focus=(focus and not toggle) or s.focus
     s.focus,s.toggleTrack=nil,nil
     if reset or s.focusDoor or toggle then s.roomView=nil end
-    if reset or focus or s.focusDoor or toggle or (s.freeCamera and (dx~=0 or dy~=0 or zoom~=0 or elevation~=0
+    if reset or focus or s.focusDoor or toggle or (s.freeCamera and (dx~=0 or dy~=0 or zoom~=0
         or yaw~=0 or tilt~=0 or s.scroll~=0)) then Scout.resume(s) end
-    if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or elevation~=0 or #field.units==0 then
+    if reset or focus or s.focusDoor or s.scout or s.layout or field.cleaning or dx~=0 or dy~=0 or s.scroll~=0 or #field.units==0 then
         s.tracking=nil
     elseif toggle or s.tracking then
         local orbit=follow(s,dt,toggle)
@@ -470,7 +469,7 @@ local function pan(s, dt)
         s.east, s.north, s.height = 0, 0, 34
         s.yaw,s.pitch,s.focusZ=0,pitch,nil
         s.u, s.v, s.dragU, s.ping = 0.5, 0.5, nil, 0
-    elseif dx~=0 or dy~=0 or zoom~=0 or elevation~=0 or wheel~=0 or rotate or focus then
+    elseif dx~=0 or dy~=0 or zoom~=0 or wheel~=0 or rotate or focus then
         if focus and focusSelection(s) then
             s.scroll,wheel,rotate=0,0,true
         end
@@ -487,22 +486,17 @@ local function pan(s, dt)
             s.focusZ=(s.focusZ or s.z)+cz-z
         end
         if zoom~=0 then s.height=math.clamp(s.height+zoom*22*dt,if s.freeCamera then 0.65 else 16,if s.freeCamera then 240 else 60) end
-        if elevation~=0 then
-            local rate=math.max(2.5,s.height*0.57)*(if down(0x10) then 3 else 1)
-            s.focusZ=(s.focusZ or s.z)+elevation*dt*rate
-        end
         if wheel~=0 then
-            -- Account for the camera boom limit at shallow angles.
+            -- Move the eye vertically, even with a tilted view or off-centre
+            -- pointer. Keep the height used for pan speed and marker scale.
             local px,py,pz=cameraPosition(s)
+            local old=s.height
             local ceiling=if s.scout or s.freeCamera then 240 else math.min(180,65*-math.sin(pitch)/math.cos(s.pitch))
-            s.height=math.clamp(wheelHeight(math.min(ceiling,s.height),wheel),if s.freeCamera then 0.65 else math.min(3.5,s.height),ceiling)
-            if wheel~=0 and not rotate and not focus and not s.layout and not s.tracking and s.viewportWidth
-                and (s.debug or not Hud.hit(s,s.displayU,s.displayV)) then
-                local x,y,z=cameraPosition(s)
-                local ok,ex,ny=pcall(Terrain.zoomOffset,terrain,
-                    {u=s.u,v=s.v,w=s.viewportWidth,h=s.viewportHeight},x-px,y-py,z-pz)
-                if ok then s.east+=ex s.north+=ny end
-            end
+            s.height=math.clamp(wheelHeight(old,wheel),if s.freeCamera then 0.65 else math.min(3.5,old),ceiling)
+            local x,y,z=cameraPosition(s)
+            s.east+=px-x
+            s.north+=py-y
+            if s.pitch~=pitch then s.focusZ=(s.focusZ or s.z)+(s.height-old)+(pz-z) end
         end
         local speed=panSpeed(s,dx,dy,dt)
         local step=dt*speed/math.sqrt(math.max(1,dx*dx+dy*dy))
@@ -659,7 +653,8 @@ local function clicks(s)
         if not button then
             s.dragU,s.dragV=s.displayU or s.u,s.displayV or s.v
             s.dragSide,s.dragAdd=s.spawn,down(0x10)
-            s.dragKit=s.spawn and table.clone(s.kits[s.side])
+            s.dragKit=s.spawn and table.clone(Catalogue.kit(s.catalog,s.kits[s.side]))
+            if s.dragKit and s.fromDrawer and s.catalog.tab==2 then s.dragKit.role=s.catalog.role end
         end
         s.lefts += 1
     elseif not left and s.button~=nil then
@@ -966,10 +961,21 @@ end
 
 -- Team switches are explicit. The destination chip cycles independently so
 -- reinforcements can be placed without losing an existing command selection.
+local function destination(s,side)
+    local c=s.catalog
+    local armed=s.spawn and s.fromDrawer and c.tab==2 and s.placeIndex
+    if c.tab==2 and not c.library and not c.groupKit then
+        c.groupKit=table.clone(s.kits[c.side])
+    end
+    modeChange(s)
+    c.side=side
+    if armed then place(s,armed,side,true) end
+end
+
 local function switchTeam(s,side)
     if field.cleaning or s.layout or side>field.sides then return end
-    modeChange(s)
-    s.commandSide,s.catalog.side=side,side
+    destination(s,side)
+    s.commandSide=side
     Battle.roster(field,side)
     s.rosterBank=if side>2 then 3 else 1
     Roster.note(field,Factions.names[side].." selected")
@@ -1186,7 +1192,7 @@ local function uiAction(s,a)
     elseif a=="presets" or a=="saved" then
         if s.layout or c.tab~=2 then return end
         modeChange(s)
-        Catalogue.browse(c,2,nil,nil,a=="saved")
+        Catalogue.navigate(c,s.kits[c.side],2,nil,nil,a=="saved")
     elseif a=="build" then
         if c.tab==2 and not field.cleaning and not Factions.locked(field) then editSelection(s,"builder") end
     elseif a=="clearSearch" then c.query,c.offset,c.scroll="",0,0
@@ -1196,14 +1202,7 @@ local function uiAction(s,a)
         local current=Hud.selection(field).side or s.commandSide
         switchTeam(s,if a=="cycle" then current%field.sides+1 else tonumber(a:sub(5)))
     elseif a=="destination" then
-        if s.layout then return end
-        local armed=s.spawn and s.fromDrawer and c.tab==2 and s.placeIndex
-        modeChange(s)
-        c.side=c.side%field.sides+1
-        if armed then
-            if armed<=3 then s.kits[c.side].role=c.role end
-            place(s,armed,c.side,true)
-        end
+        if not s.layout and not field.cleaning then destination(s,c.side%field.sides+1) end
     elseif type(a)=="string" and (a:match("^tab[123]$") or a:match("^collection%d+$")
         or a=="personnel" or a=="vehicles") then
         if s.layout then return end
@@ -1211,7 +1210,7 @@ local function uiAction(s,a)
         local tab=tonumber(a:match("^tab(%d)$"))
         local collection=tonumber(a:match("^collection(%d+)$"))
         local vehicles=if a=="vehicles" then true elseif a=="personnel" then false else nil
-        Catalogue.browse(c,tab,collection,vehicles)
+        Catalogue.navigate(c,s.kits[c.side],tab,collection,vehicles)
     elseif type(a)=="string" and (a:match("^role%d+$") or a:match("^pick%d+$")) then
         if s.layout then return end
         if c.tab==3 then
@@ -1227,8 +1226,8 @@ local function uiAction(s,a)
             if item.action==a then
                 modeChange(s)
                 c.index,c.role=item.index,item.role or c.role
+                if item.role then c.groupKit=nil end
                 if c.tab==2 and not field.cleaning and not Factions.locked(field) then
-                    if c.index<=3 then s.kits[c.side].role=c.role end
                     place(s,c.index,c.side,true)
                 end
                 break
@@ -1238,7 +1237,7 @@ local function uiAction(s,a)
         if s.layout or field.cleaning or Factions.locked(field) or c.tab==3 then return end
         local _,item=Catalogue.rows(c,s.kits[c.side])
         if not item then return end
-        if c.index<=3 then s.kits[c.side].role=c.role end
+        if c.index==1 then s.kits[c.side].role=c.role end
         place(s,c.index,c.side,true)
     elseif a=="fire" then
         if not s.layout and Hud.selection(field).canFire then

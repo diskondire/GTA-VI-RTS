@@ -4,6 +4,7 @@ do
     local B,M=modules.rts_battle,modules.rts_transport
     local C,G=modules.rts_carbon,modules.rts_groups
     local f=modules.rts_roster.new()
+    local countSize
     local tiles,counts,rects={},{},0
     local ui={
         tile=function(key,x,y,w,h)
@@ -12,7 +13,7 @@ do
             return true
         end,
         draw_rect=function() rects+=1 end,
-        draw_text_px=function(_,_,text) table.insert(counts,text) return true end,
+        draw_text_px=function(_,_,text,size) table.insert(counts,text) countSize=size return true end,
     }
     local group={id=1,side=1,isTeam=true}
     f.groups[1]=3
@@ -25,15 +26,19 @@ do
     local car={id=6,transport=true,side=1,ready=true,pos={},u=0.5,v=0.5,seats={},aboard=0}
     car.box={vehicle=car,x=car.u,y=car.v,l=0.46,r=0.54,t=0.44,b=0.56}
     f.vehicles={car}
-    local previous
-    for _,height in {19,34,125} do
+    local previous,squad,number
+    for _,height in {19,34,125,240} do
         tiles,counts,rects={},{},0
         local before=calls
         local icons,_,_,_,_,vehicles=B.draw(f,nil,function() end,1280,720,ui,false,false,height)
         assert(before==calls and #icons==6 and #tiles==5 and #vehicles==1)
         assert(tiles[1].key=="mark1_0_car" and tiles[2].key=="mark1_1_team" and tiles[3].key=="mark1_0_5")
         assert(counts[1]=="0" and counts[2]=="2" and rects==2)
-        assert(not previous or previous>tiles[1].w)
+        assert(not previous or previous>=tiles[1].w)
+        assert(tiles[2].w<=0.701*tiles[3].w)
+        assert(not squad or (squad>tiles[2].w and number>countSize))
+        assert(math.abs(countSize*44/13-tiles[2].w)<0.001)
+        squad,number=tiles[2].w,countSize
         previous=tiles[1].w
         assert(M.hit({screen=icons,vehicles=vehicles,u=0.5,v=0.5,w=1280,h=720})==car)
         for _,hit in icons do

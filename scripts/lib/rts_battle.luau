@@ -337,7 +337,7 @@ end
 local policeNote="Police clash - mix in another role"
 local function policeConflict(r,u,v)
     if not r.automatic or not r.fighting or u.responder or v.responder
-        or (u.role~=2 and u.role~=3) or (v.role~=2 and v.role~=3)
+        or not I.law(u.role) or not I.law(v.role)
         or not u.claimed or not v.claimed or u.side==v.side then return false end
     local ok,friend=pcall(call,"PED::_IS_FRIENDLY_WITH_PED","h,h,b,b->b",u.handle,v.handle,false,false)
     if not ok or friend~=true then return false end

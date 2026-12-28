@@ -5,8 +5,8 @@ local L=require("rts_loadout")
 local Templates=require("rts_templates")
 local Catalogue={}
 Catalogue.collections={
-    {name="All factions",roles={1,9,10,2,3,7,8,4,6,5,11,12}},
-    {name="Police",roles={2,3}},
+    {name="All factions",roles={1,9,10,2,3,13,14,15,16,7,8,4,6,5,11,12}},
+    {name="Police",roles={2,3,13,14,15,16}},
     {name="Mafia",roles={4}},
     {name="Security",roles={1,9,10}},
     {name="Cartel",roles={6}},
@@ -31,7 +31,7 @@ for i,team in L.compositions do
 end
 Catalogue.templates=templates
 -- Presentation order only. Keep template IDs and saved slots stable.
-local presetOrder={11,12,14,15,16,20,21,17,18,19,13,23,22}
+local presetOrder={11,12,24,25,26,27,14,15,16,20,21,17,18,19,13,23,22}
 
 Catalogue.open=Templates.open
 Catalogue.slots=Templates.slots
@@ -72,7 +72,12 @@ end
 
 function Catalogue.role(c,role)
     if not supports(c,role) then c.collection=1 end
-    c.role=role
+    c.role,c.groupKit=role,nil
+end
+
+-- A group copied to another destination must not overwrite its team loadout.
+function Catalogue.kit(c,kit)
+    return (c.tab==2 and not c.library and c.groupKit) or kit
 end
 
 -- Search accepts letters, digits and spaces. Match PD90 to PD-90 and
@@ -84,6 +89,7 @@ end
 -- Values in the list include their exact placement identity. Search also
 -- considers the real equipment in mixed templates, including secondary roles.
 function Catalogue.rows(c,kit)
+    kit=Catalogue.kit(c,kit)
     local rows,chosen={},nil
     local query=searchKey(c.query)
     local function row(index,role)
@@ -128,6 +134,31 @@ function Catalogue.rows(c,kit)
         for _,role in Catalogue.collections[c.collection].roles do row(1,role) end
     end
     return rows,chosen
+end
+
+-- Remember each faction's preset and saved shelves independently. Only
+-- restore a visible choice. Never re-arm placement when changing filters.
+function Catalogue.navigate(c,kit,tab,collection,vehicles,library)
+    c.views=c.views or {}
+    local function key()
+        return (if c.library then "saved" else "preset")..c.collection
+    end
+    local personnel=c.tab==1 and not c.vehicles
+    local previous=c.tab==2 and c.index
+    if previous then
+        c.views[key()]={role=c.role,index=c.index,query=c.query,offset=c.offset}
+    end
+    Catalogue.browse(c,tab,collection,vehicles,library)
+    if c.tab~=2 then return end
+    local view=c.views[key()]
+    if view then
+        if not personnel and supports(c,view.role) then c.role=view.role end
+        c.index,c.query,c.offset=view.index,view.query,view.offset
+    elseif previous and (previous==2 or previous==3) and not c.library then
+        c.index=previous
+    end
+    local _,chosen=Catalogue.rows(c,kit)
+    if not chosen then c.index=0 end
 end
 
 -- Keep size searches (e.g. 5v5) while exposing just the two supported
@@ -175,6 +206,7 @@ end
 -- Copy the visible choice only. Search can hide a stale selection.
 -- Neither editing a draft nor replacing a slot mutates previous recipes.
 function Catalogue.draft(c,kit)
+    kit=Catalogue.kit(c,kit)
     local _,chosen=Catalogue.rows(c,kit)
     local item=chosen and Catalogue.template(c,chosen.index)
     local team=item and item.composition

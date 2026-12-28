@@ -35,7 +35,7 @@ function Editor.open(s,r,q,kind)
         e.minimum=2
         for _,list in {r.units,r.vehicles} do for _,unit in list do e.minimum=math.max(e.minimum,unit.side) end end
     elseif kind=="kit" then
-        snapshot(e,s.kits[e.side])
+        snapshot(e,Catalogue.kit(s.catalog,s.kits[e.side]))
         e.role=s.catalog.role or e.role
     else
         if not q.side or q.vans>1 or (q.vans>0 and q.foot>0) then return end
@@ -313,7 +313,7 @@ local function builder(g,e,s)
                 cell-7,42,name,selected==i,nil,16)
         end
     end
-    grid("APPEARANCE",72,I.roles,3,"Role",m.role)
+    grid("APPEARANCE",72,I.roles,4,"Role",m.role)
     grid("PRIMARY",311,L.guns,3,"Gun",m.gun)
     g.text("Armor varies by model",x+w-22,y+452,15,dim,2)
     grid("BODY ARMOR",452,{"STOCK","0%","25%","50%","75%","100%"},6,"Armor",if m.armor==nil then 1 else m.armor/25+2)

@@ -218,19 +218,24 @@ do
 
     hold(0x21,20)
     assert(camera.z==21,"Page Up should stop 16 m above origin")
-    motion({dx=0,dy=0,wheel=1080})
+    local eyeX,eyeY=camera.x,camera.y
+    motion({dx=0,dy=0,wheel=-1080})
     for _=1,5 do frame(0.1) end
     local closeZ=camera.z
     assert(closeZ>5 and closeZ<21,"wheel should move closer than Page Up")
+    assert(math.abs(camera.x-eyeX)+math.abs(camera.y-eyeY)<0.001)
+    local tx,ty=expected(0.5,0.5)
     turn(135)
-    centered()
+    local rx,ry=expected(0.5,0.5)
+    assert(math.abs(tx-rx)+math.abs(ty-ry)<0.001,"orbit shifted the new aim point")
+    eyeX,eyeY=camera.x,camera.y
     axes[U]={-0.6,0.75} frame(0.1) axes[U]=nil
     assert(cx<w/2-40 and cy>h/2+30)
     pick()
-    motion({dx=w/2-cx,dy=h/2-cy,wheel=-360})
+    motion({dx=w/2-cx,dy=h/2-cy,wheel=360})
     for _=1,5 do frame(0.1) end
     assert(camera.z>closeZ,"reverse wheel should increase camera distance")
-    centered()
+    assert(math.abs(camera.x-eyeX)+math.abs(camera.y-eyeY)<0.001,"wheel shifted the rotated eye")
     pick()
     tap(HOME) tap(0x2E)
     assert(world.yaw==0 and world.pitch==math.rad(-72) and camera.z==39)

@@ -68,6 +68,9 @@ end
 function M.draw(r,ui,w,h,altitude,budget,selectedCar)
     local screen,cars,teams={},{},{}
     local scale,place=layout(w,h,altitude)
+    -- Only squad tiles get smaller. Beyond the ordinary zoom floor keep
+    -- tapering the count, plate and health strip together on wide views.
+    local squadScale=scale*math.clamp(0.70-0.0005*math.max(0,(altitude or 34)-50),0.61,0.70)
     -- Keep body hits even when reinforcements exceed the draw allowance.
     -- A vehicle or squad needs the tile plus its count. Reserve selected
     -- badges first, then spend spare pieces on optional health strips.
@@ -134,7 +137,8 @@ function M.draw(r,ui,w,h,altitude,budget,selectedCar)
         local mark=place(b.u,b.v,b.kind=="car")
         b.hit.mark=mark
         local strip=b.strip and extra>=2
-        badge(ui,mark,scale,b.side,b.kind,b.selected,b.count,b.hp,strip)
+        -- Retain the generous pointer target around the smaller tile.
+        badge(ui,mark,if b.kind=="team" then squadScale else scale,b.side,b.kind,b.selected,b.count,b.hp,strip)
         budget-=b.cost
         if strip then extra-=2 budget-=2 end
     end

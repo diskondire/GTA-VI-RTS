@@ -783,9 +783,9 @@ do
     print("PASS failed rifle distance readback can recover on a later native combat task without a new approach")
 end
 
-do
+for _,pair in {{2,3},{13,14},{15,16}} do
     local u,v,a,b=field(2,1)
-    u.role,v.role=2,3
+    u.role,v.role=pair[1],pair[2]
     a.upright,b.upright=true,true
     step(6)
     assert(u.target==v)
@@ -798,8 +798,8 @@ do
     step(38)
     check("law conflict after reload",not u.target and a.order=="hold",true)
     clear()
-    print("PASS a prior reload cannot exempt a dropped non-firing Police/SWAT pair from the existing guard")
 end
+print("PASS reload cannot exempt a dropped Police/SWAT, traffic/beach or airport/tactical pair from the existing guard")
 
 do
     local u,v,a=field(2,1)

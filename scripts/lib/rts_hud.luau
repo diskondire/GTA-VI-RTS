@@ -201,7 +201,7 @@ local function catalogue(g,s,canPlace)
         return
     end
     local index=chosen.index
-    local kit=not modules and index<=3 and s.kits[c.side]
+    local kit=not modules and index<=3 and Catalogue.kit(c,s.kits[c.side])
     local mid=a+27
     g.icon(chosen.icon,a+11,foot+23,21,team)
     g.text(chosen.name,mid,foot+9,11,white,0,if kit then 189 else 266)
@@ -517,6 +517,19 @@ local function battles(g,s,r,which,canStage)
     local custom=which=="custom"
     local dev=which=="developer"
     local sides=if custom then s.battleSides or r.sides else 2
+    -- The full lineup covers the battle form. Skip its hidden controls so
+    -- nine long saved names still fit the 360-piece sprite budget.
+    if custom and s.popup then
+        for side=1,sides do
+            if s.popup=="army"..side then
+                local choices=Catalogue.lineups(s.catalog,side)
+                local h=68+math.ceil(#choices/2)*28
+                local x,y=dialog(g,string.upper(teams[side]).." LINEUP",432,h)
+                popup(g,s,s.popup,x+12,y+h-10,204,choices)
+                return
+            end
+        end
+    end
     local w,h=432,if custom then 378 elseif dev then 247 else 204
     local x,y=dialog(g,if custom then "CUSTOM BATTLE" elseif dev then "DEVELOPER TOOLS" else "QUICK BATTLE",w,h)
     local c=s.catalog
@@ -549,13 +562,6 @@ local function battles(g,s,r,which,canStage)
         local by=y+h-46
         g.text(if canStage then "At camera centre" else "Clear field first",x+13,by+9,11,if canStage then dim else C.warning,0,nil,true)
         g.btn(if canStage then "deploy" else 0,x+w-189,by,177,33,"STAGE BATTLE",canStage)
-    end
-    if custom and s.popup then
-        for side=1,sides do
-            if s.popup=="army"..side then
-                popup(g,s,s.popup,x+12,y+h-10,204,Catalogue.lineups(c,side))
-            end
-        end
     end
 end
 
@@ -602,7 +608,7 @@ end
 local function menus(g,s,r,canStage,q)
     local which=if s.help then "help" else s.menu
     if which=="help" then
-        local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Up / down",
+        local lines={"WASD    Fly     Shift    Fast","Wheel    Raise / lower camera","MMB    Look around","R F    Tilt down / up",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command",
             "Drag    Select     RMB    Order","RMB / Esc    Cancel placing","U    Unload     T    Map","G    Form squad     Shift G    Disband",
             "Ctrl G    Scan or enter","4 - 9    Battle presets","Backspace    Reset field","Shift H    Hide interface","F2 / End    Exit RTS",

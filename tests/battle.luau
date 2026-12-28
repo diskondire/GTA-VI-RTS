@@ -221,18 +221,18 @@ tap(FIGHT) frames(12) assert(rows[11]:find("20v20"),rows[11])
 tap(RESET) frames(5) empty() tap(END) stopped()
 print("PASS 20v20 staging and reset with no per-side cap")
 tap(F2)
-local beforeZoom=camera.z
-motion({dx=230,dy=70,wheel=120}) frames(4)
-assert(math.abs((beforeZoom-camera.z)-2.3)<0.02 and camera.x>10 and cx>1100)
-motion({dx=0,dy=0,wheel=-120}) frames(4)
+local beforeZoom,eyeX,eyeY=camera.z,camera.x,camera.y
+motion({dx=230,dy=70,wheel=-120}) frames(4)
+assert(math.abs((beforeZoom-camera.z)-2.3)<0.02 and math.abs(camera.x-eyeX)<0.01 and math.abs(camera.y-eyeY)<0.01 and cx>1100)
+motion({dx=0,dy=0,wheel=120}) frames(4)
 assert(math.abs(camera.z-beforeZoom)<0.01 and math.abs(camera.x-10)<0.01)
 motion({dx=0,dy=0,wheel=6120}) frames(3) assert(math.abs(camera.z-beforeZoom)<0.01)
-for _=1,3 do motion({dx=0,dy=0,wheel=1860}) frames(6) end
+for _=1,3 do motion({dx=0,dy=0,wheel=-1860}) frames(6) end
 assert(math.abs(camera.z-8.5)<0.01)
 motion({dx=0,dy=0,wheel=-2400}) tap(HOME) frames(6)
 assert(camera.z==beforeZoom and cx==960 and cy==540)
 tap(END) stopped()
-print("PASS pointer-anchored wheel zoom, inverse, close limit and Home cancellation")
+print("PASS vertical wheel travel away from centre, inverse, close limit and Home cancellation")
 tap(F2)
 local beforeMass=fake.attacks
 tap(0x39) frames(850)

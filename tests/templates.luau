@@ -61,7 +61,8 @@ do
         d.name,d.members[1].role="Watch 4",2
         assert(C.save(c,d))
         assert(kits[1].role==8 and C.battleKits(c,2,{})[1].role==2 and file.slots.India.name=="Air 9")
-        assert(C.lineups(c,2)[15][2]=="Watch 4" and C.lineups(c,2)[15][3])
+        local options=C.lineups(c,2)
+        assert(options[#options][2]=="Watch 4" and options[#options][3])
         print("PASS named squads survive a fresh storage read with sparse slots, stock and zero armor, independent kits and stable lineup IDs")
     end
 
@@ -78,7 +79,7 @@ do
             assert(db.squads.slots[label].name==d.name)
             assert(c.offset==math.max(0,i-C.pageSize) and c.index==#C.templates+i)
         end
-        assert(#C.slots==9 and #C.lineups(c,1)==23)
+        assert(#C.slots==9 and #C.lineups(c,1)==27)
         local function nodes(t,depth)
             assert(depth<=8)
             if type(t)~="table" then return 1 end

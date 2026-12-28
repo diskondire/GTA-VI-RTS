@@ -57,6 +57,18 @@ Loadout.compositions={
     {name="Kingfishers (3)",alias="River patrol",detail="2 Kingfishers + 1 Guard",members={
         {role=11,gun=2},{role=12,gun=6},{role=11,gun=1},
     }},
+    {name="Traffic pair (2)",detail="2 Traffic police",members={
+        {role=13,gun=1},{role=13,gun=1},
+    }},
+    {name="Beach patrol (3)",detail="2 Beach + 1 Police",members={
+        {role=14,gun=1},{role=14,gun=1},{role=2,gun=2},
+    }},
+    {name="Airport unit (4)",detail="3 Airport + 1 Tactical",members={
+        {role=15,gun=1},{role=15,gun=2},{role=15,gun=1},{role=16,gun=3,armor=25},
+    }},
+    {name="Tactical team (4)",detail="4 Tactical police",members={
+        {role=16,gun=3,armor=25},{role=16,gun=4,armor=25},{role=16,gun=2,armor=25},{role=16,gun=3,armor=25},
+    }},
 }
 
 local gunNatives={

@@ -130,13 +130,43 @@ do
     use("collection2")
     assert(has("Police") and has("SWAT") and not available("pick1") and available("role2") and not session.spawn)
     use("tab2") assert(has("SWAT raid (5)") and not has("Mixed gang (5)"))
+    do
+        local C=modules.rts_catalogue
+        local blue,red=session.kits[1],session.kits[2]
+        blue.gun,blue.armor=3,45
+        choose(3)
+        use("side2")
+        assert(session.commandSide==2 and c.side==2 and session.spawn==2 and session.placeIndex==3 and c.role==2)
+        local draft=C.draft(c,red)
+        assert(draft.count==5 and draft.members[1].role==2 and draft.members[1].gun==3 and draft.members[1].armor==45)
+        assert(red.gun==1 and not red.armor and red.role==1)
+        tap(0xBC)
+        assert(c.side==1 and session.spawn==1 and session.placeIndex==3)
+        use("collection3")
+        assert(not session.spawn and c.role==4 and c.index==3)
+        choose(2)
+        use("collection2")
+        assert(not session.spawn and c.index==3 and c.role==2)
+        choose(27)
+        local offset=c.offset
+        assert(offset>0)
+        use("side2")
+        assert(c.offset==offset and session.spawn==2 and session.placeIndex==27)
+        use("side1")
+        use("collection3")
+        assert(c.index==2 and not session.spawn)
+        use("collection2")
+        assert(c.index==27 and c.offset==offset and not session.spawn)
+        blue.gun,blue.armor=1,nil
+        print("PASS armed groups retain loadout and placement across teams, separate faction shelves restore safely")
+    end
     use("collection3")
     assert(not has("SWAT raid (5)") and has("Mixed gang (5)") and c.side==1)
     use("tab3") assert(has("Quick Battle") and has("Custom Battle") and not has("All factions") and not session.layout)
     use("tab1") use("collection1")
     assert(not session.spawn and c.side==1 and not next(fake.actors))
     do
-        local held={0x35,0x31,0xBC,0x2E,0x51}
+        local held={0x35,0x31,0xBC,0x2E,0x21,0x22}
         local z=camera.z
         use("teams") use("factions")
         for _,key in held do keys[key]=true end
@@ -182,32 +212,32 @@ do
     motion({dx=0,dy=0,wheel=-120}) frames(4)
     assert(c.offset>0 and camera.z==old)
     motion({dx=0,dy=0,wheel=360}) frames(4) assert(c.offset==0 and camera.z==old)
-    move(0.5,0.5) motion({dx=0,dy=0,wheel=120}) frames(5)
+    move(0.5,0.5) motion({dx=0,dy=0,wheel=-120}) frames(5)
     local function scroll(delta)
         motion({dx=0,dy=0,wheel=delta}) frames(5)
     end
     assert(old-camera.z>2.2 and old-camera.z<2.5,"normal wheel step should be about 2.3 m")
-    scroll(-120)
+    scroll(120)
     assert(math.abs(camera.z-old)<0.001)
-    scroll(30) scroll(90) scroll(-120)
+    scroll(-30) scroll(-90) scroll(120)
     assert(math.abs(camera.z-old)<0.001,"high-resolution wheel events failed to cancel")
-    scroll(-1800)
+    scroll(1800)
     local farZ=camera.z
     assert(farZ>85)
-    scroll(-120)
-    assert(math.abs(camera.z-farZ-5.6)<0.001,"survey wheel jump")
-    scroll(120) scroll(1800)
-    assert(math.abs(camera.z-old)<0.001,"wheel reversed through the speed limit")
-    scroll(2160) scroll(2160)
-    local nearZ=camera.z
     scroll(120)
+    assert(math.abs(camera.z-farZ-5.6)<0.001,"survey wheel jump")
+    scroll(-120) scroll(-1800)
+    assert(math.abs(camera.z-old)<0.001,"wheel reversed through the speed limit")
+    scroll(-2160) scroll(-2160)
+    local nearZ=camera.z
+    scroll(-120)
     assert(nearZ-camera.z>0.1 and nearZ-camera.z<0.2,"close zoom missed the fine adjustment")
-    scroll(2160) scroll(2160)
+    scroll(-2160) scroll(-2160)
     assert(math.abs(session.height-0.65)<0.001)
-    for _=1,8 do scroll(-2160) end
+    for _=1,8 do scroll(2160) end
     assert(session.height==240,"survey view no longer reachable")
     tap(HOME)
-    print("PASS fine wheel zoom, reversible partial steps, close view, survey cap and full flight range")
+    print("PASS fine wheel elevation, reversible partial steps, close view, survey cap and full flight range")
     local function travel(n,diagonal,shift)
         local x,y=camera.x,camera.y
         keys[0x44],keys[0x57],keys[0x10]=true,diagonal,shift
@@ -250,19 +280,24 @@ do
     assert(session.pitch>0 and math.abs(camera.x-x0)<0.001 and math.abs(camera.y-y0)<0.001 and math.abs(camera.z-old)<0.001)
     fake.ground=74
     local yaw0,pitch0=session.yaw,session.pitch
-    keys[0x45]=true frames(5) keys[0x45]=nil frames(5)
+    local fixedZ=camera.z
+    for _,key in {0x45,0x51,0xDB,0xDD} do
+        keys[key]=true frames(5) keys[key]=nil frames(5)
+        assert(camera.z==fixedZ)
+    end
+    scroll(-360)
     assert(camera.z<old-5 and math.abs(camera.x-x0)<0.001)
     local lowered=camera.z
     keys[0x57]=true frames(8) keys[0x57]=nil frames(4)
     assert(camera.z==lowered and session.surfaceZ>74)
     local x1,y1=camera.x,camera.y
-    keys[0x51]=true frames(5) keys[0x51]=nil frames(6)
-    assert(camera.x==x1 and camera.y==y1 and session.yaw==yaw0 and session.pitch==pitch0)
+    scroll(360)
+    assert(math.abs(camera.x-x1)<0.001 and math.abs(camera.y-y1)<0.001 and session.yaw==yaw0 and session.pitch==pitch0)
     assert(math.abs(camera.z-old)<0.001)
     tap(HOME) frames(2)
     fake.loaded,fake.ground=nil,nil
     assert(camera.z==old and not fake.focus)
-    print("PASS unbound Z/X, mouse rotation about a fixed eye, Q/E vertical flight and no terrain or roof lift")
+    print("PASS unbound Z/X, mouse rotation about a fixed eye, wheel elevation with Q/E free and no terrain or roof lift")
     local X,Y=camera.x,camera.y
     use("search")
     tap(0x57) tap(0x55) tap(0x20) tap(0x32) tap(8)
@@ -282,7 +317,7 @@ do
     keys[0x31]=nil frame() use("clearSearch")
     assert(c.query=="")
     use("search") click(0.45,0.43) assert(not session.typing and not t.point and not next(fake.actors))
-    print("PASS search, held-key release, category filtering, panel-only scrolling and world zoom")
+    print("PASS search, held-key release, category filtering, panel capture and world elevation")
 
     do
         assert(not r.trace)
@@ -1256,7 +1291,8 @@ do
         use("build") use("draftSize5") use("draftMember5") use("draftSize2")
         assert(session.edit.draft.at==2)
         tap(27) assert(not session.edit and not next(session.catalog.saved))
-        use("presets") use("pick11") assert(session.spawn)
+        use("presets") assert(session.catalog.index==27 and session.catalog.offset>0 and not session.spawn)
+        choose(11) assert(session.spawn)
         use("destination") assert(session.spawn==2 and session.placeIndex==11)
         use("destination") assert(session.spawn==1)
         use("build")
@@ -1541,6 +1577,9 @@ do
             end
             frames(2)
             assert(has("WWWWWWWWWWW9") and kit.n<=360,kit.n)
+            use("tab3") use("module2") use("configure") use("army2") frames(2)
+            assert(has("WWWWWWWWWWW9") and has("Tactical team (4)") and kit.n<=360,kit.n)
+            tap(27) use("closeMenu",true) use("tab2") use("saved")
             use("side1")
             for i=1,9 do
                 keys[17]=true tap(48+i) keys[17]=nil frame()

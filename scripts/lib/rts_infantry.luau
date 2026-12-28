@@ -13,11 +13,11 @@ Infantry.models = {
 -- these models through the tracked creator. Never adopt a local street ped.
 Infantry.roles={
     {name="Security",models=Infantry.models},
-    {name="Police",models={
+    {name="Police",law=true,models={
         "0x0BAF7D0D002F6FFE", -- vise-validate: model-hash (s_m_x_vb_policeambient_00)
         "0x104FC936332E200B", -- vise-validate: model-hash (s_f_x_vb_policeambient_00)
     }},
-    {name="SWAT",models={
+    {name="SWAT",law=true,models={
         "0xE30935864A8FDB5A", -- vise-validate: model-hash (s_m_x_aa_armoredswat_00)
         "0xF3DE794C9BFD8990", -- vise-validate: model-hash (s_m_x_aa_lightarmoredswat_00)
     }},
@@ -53,7 +53,28 @@ Infantry.roles={
     {name="Crew guard",models={
         "0x9BF5447492AEEFE2", -- vise-validate: model-hash (g_m_m_kingfishers_grd_00)
     }},
+    -- Append-only. Existing saved squads map appearance names to roles.
+    {name="Traffic police",law=true,models={
+        "0x7B01DF1013D9F4D7", -- vise-validate: model-hash (s_m_x_vb_policebike_00)
+        "0xEF6B3FFB9C2FC569", -- vise-validate: model-hash (s_f_x_vb_policebike_00)
+    }},
+    {name="Beach police",law=true,models={
+        "0x5E3EA50245DD7619", -- vise-validate: model-hash (s_m_x_vb_policebeach_00)
+        "0xF9F15F93B83EE75D", -- vise-validate: model-hash (s_f_x_vb_policebeach_00)
+    }},
+    {name="Airport police",law=true,models={
+        "0x0919D05FDCAF3819", -- vise-validate: model-hash (s_m_x_vd_policeairport_00)
+        "0x8D0AB576048238D2", -- vise-validate: model-hash (s_f_x_vd_policeairport_00)
+    }},
+    {name="Tactical police",law=true,models={
+        "0xC92A7B24E3281567", -- vise-validate: model-hash (s_m_x_lx_policelighttactical_00)
+        "0xA18BA334EBDA2C28", -- vise-validate: model-hash (s_m_x_vd_policeairporttacticallight_00)
+    }},
 }
+function Infantry.law(role)
+    local item=Infantry.roles[role]
+    return item~=nil and item.law==true
+end
 local names = {"VI_RTS_E03_BLUE","VI_RTS_E03_RED","VI_RTS_E03_GREEN","VI_RTS_E03_VIOLET"}
 
 function Infantry.relationships(groups,active,r)

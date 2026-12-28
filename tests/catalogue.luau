@@ -5,17 +5,17 @@ do
     for _,query in {"PD90","PD 90","PD-90"} do
         c.query=query
         local matches,chosen=C.rows(c,kit)
-        assert(#matches==12 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
+        assert(#matches==16 and chosen==matches[1] and chosen.gun=="PD-90" and c.query==query)
     end
     C.browse(c,2,2) -- Police groups, including secondary weapons
     kit.gun=1
     c.query="PD90"
     local matches,chosen=C.rows(c,kit)
-    assert(#matches==2 and not chosen and matches[1].index==11 and matches[2].index==12)
+    assert(#matches==5 and not chosen and matches[1].index==11 and matches[2].index==12)
     c.index=12
     c.query="DUKE556"
     matches,chosen=C.rows(c,kit)
-    assert(#matches==2 and chosen==matches[1] and chosen.name=="SWAT raid (5)" and matches[2].index==14)
+    assert(#matches==3 and chosen==matches[1] and chosen.name=="SWAT raid (5)" and matches[2].index==27 and matches[3].index==14)
     C.browse(c,2,3) -- The escort has a Duke. The street crew has a PD-90.
     c.query="DUKE 556"
     assert(#C.rows(c,kit)==1 and C.rows(c,kit)[1].index==17)
@@ -35,7 +35,7 @@ do
     local shelf={}
     local c,kit=C.new(shelf),{gun=1,armor=0}
     C.browse(c,2,1)
-    assert(#C.rows(c,kit)==15)
+    assert(#C.rows(c,kit)==19)
     c.index=11
     local d=C.draft(c,kit)
     assert(d.count==3 and d.members[2].role==3 and d.members[2].armor==25)
