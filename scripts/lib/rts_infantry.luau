@@ -278,6 +278,25 @@ function Infantry.remove(u)
     return call("ENTITY::DOES_ENTITY_EXIST","h->b",u.handle) == false
 end
 
+-- Small spawn-only adjustment. Preserve stronger defaults and never
+-- compound it when changing guns, retrying combat or leaving cover.
+local function tuneAccuracy(u)
+    local h=u.handle
+    local base=call("PED::GET_PED_ACCURACY","h->i32",h)
+    if type(base)~="number" or not (base>=0 and base<=100) or base%1~=0 then return end
+    local goal=if base<60 then math.min(base+5,60) else base
+    if goal>base then
+        call("PED::SET_PED_ACCURACY","h,i32->",h,goal)
+    end
+    local actual=if goal==base then base else call("PED::GET_PED_ACCURACY","h->i32",h)
+    if actual~=goal then return end
+    u.accuracy=actual
+    if u.id<=10 then
+        vise.log(string.format("[RTS AI] Accuracy #%d stock=%d readback=%d",u.id,base,actual))
+    end
+    return true
+end
+
 function Infantry.prepare(u,group,point)
     local h = u.handle
     local state,why=claim(u)
@@ -321,6 +340,8 @@ function Infantry.prepare(u,group,point)
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,19,false) -- CanCommandeerVehicles
     call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,28,false) -- CanShootWithoutLos
     if not u.responder then
+        local ok,verified=pcall(tuneAccuracy,u)
+        if not ok or not verified then vise.log("[RTS AI] Accuracy unconfirmed #"..u.id) end
         call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,85,false) -- PreferMelee
         call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,96,false) -- SwitchToAdvanceIfCantFindCover
     end

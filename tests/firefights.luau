@@ -1,4 +1,22 @@
 -- Shared field helpers in combat_field.luau.
+for _,case in {{0,5},{30,35},{58,60},{60,60},{90,90},{-1},{101},{35,nil,"fault"},{35,nil,"ignore"}} do
+    fake.baseAccuracy=case[1]
+    fake.accuracyFault=case[3]=="fault"
+    fake.ignoreAccuracy=case[3]=="ignore"
+    local u,v,a,b=field(2,1)
+    place(u,0) place(v,35)
+    B.target(r,{u},v)
+    step(80)
+    for _,p in {u,v} do
+        check("accuracy readback",p.accuracy,case[2])
+        local writes=if case[3]=="ignore" or (case[2] and case[2]>case[1]) then 1 else 0
+        check("accuracy writes",actor(p.handle).accuracyWrites or 0,writes)
+    end
+    clear()
+end
+fake.baseAccuracy,fake.accuracyFault,fake.ignoreAccuracy=nil,nil,nil
+print("PASS accuracy boost is bounded, preserves higher defaults and requires readback on both sides")
+
 -- The last two Red survivors had already fired in another wave. Move
 -- through the real order path before the explicit long-range assignment.
 for _,hz in {10,30,60} do

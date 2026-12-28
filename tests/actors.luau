@@ -174,6 +174,14 @@ setter("PED::SET_COMBAT_FLOAT","h,i32,f32->",function(a,index,value)
 end)
 ped("PED::GET_PED_COMBAT_MOVEMENT","h->i32",function(a) return a.combatMove end)
 ped("PED::GET_PED_COMBAT_RANGE","h->i32",function(a) return a.combatRange end)
+ped("PED::GET_PED_ACCURACY","h->i32",function(a)
+    if fake.accuracyFault then error("no accuracy read") end
+    return a.accuracy or fake.baseAccuracy or 30
+end)
+setter("PED::SET_PED_ACCURACY","h,i32->",function(a,n)
+    a.accuracyWrites=(a.accuracyWrites or 0)+1
+    if not fake.ignoreAccuracy then a.accuracy=n end
+end)
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->",function(a,value) a.ability=value end)
 ped("PED::IS_PED_RELOADING","h->b",function(a) return a.reloading==true end)
 setter("PED::SET_PED_FLEE_ATTRIBUTES","h,i32,b->")
