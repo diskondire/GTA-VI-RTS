@@ -4,7 +4,9 @@
 
 See [airport streaming and pedestrian observations](docs/research/airport-streaming.md). The owner tested normal free flight with `6ae830a` installed after the guarded `262888b` player test. Both one-shot census observers were removed. Check-in had live pedestrians in the collision interior despite a conflicting coordinate result.
 
-Candidate `912f0fb` on `experiment/issue-1-airport-camera` passed 371 Luau groups, 13 Python tests and strict checking of 30 scripts. Live acceptance remains pending. The field was repopulated after a clear, so recheck the latest deployment, cleanup and camera state before installation. Do not interrupt owner play. The saved production fallback is `6240516`. Use the private manifest-matched return helper for the actual installed build only after Field clear, trial restoration if applicable, focus release and RTS off. No merge or release.
+Installed offline at `17927d87535ffb9b2724031df4fb83ca44c5dbf8` on `experiment/issue-1-airport-camera`. This retains the focus change from `912f0fb` and removes the player trial from the installed runtime. The player remains in place on F2. Only Scout and the mouse entry differ from production `6240516`. No merge or release.
+
+The game process ended during owner testing of `6ae830a`. The final session has no logged Field clear, focus release or OFF confirmation. Cause unknown. No reload during the encounter and no relaunch. With the game closed, 454 installed files matched the manifest and saved squads were unchanged. The final build passed 371 Luau groups, 13 Python tests and strict checking of 30 sources and 26 installed scripts. Live acceptance is pending. For offline rollback with the game closed, the private `Back-17927d8.ps1 -From build-17927d8 -To build-6240516` passed its inventory dry run.
 
 ## Phase 4 · Six-card catalogue and HUD hotfix · 28 December 2026
 

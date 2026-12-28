@@ -10,6 +10,8 @@ The owner reported missing check-in detail and an apparently empty terminal. The
 
 ## Candidate and acceptance
 
+Runtime `17927d8` keeps the guarded player trial in experiments only. The trial and normal free flight produced no controlled evidence that relocating the player fixes missing interiors. Leave it disabled. Check the deck when looking for deployed units. One airport deployment on `6ae830a` registered all five visible near Z 9. A subsequent group at Z 19.34 registered five equipped and one on screen during deployment. This sample does not establish persistent invisibility.
+
 For free flight within 95 m horizontally of check-in and world Z between 3 and 21, use the camera eye instead of a potentially distant orbit target and its ground height. Give deliberate placement and order retries priority. Only pin a valid cold interior identified by collision, releasing the owned pin on a room change, departure, map travel, home or cleanup. Normal F2 does not relocate the player. No traffic or crowd overrides, forced spawns, interior identifiers or IPL names are used to populate the terminal.
 
 Test the identical shallow approach from outside the streaming area, then repeat warm. Check actual surfaces, signs and pedestrians on the same level, collision, floor placement, order recovery and exit. Record disagreement between interior IDs separately. Verify that going overhead restores normal ground focus and leaving releases focus and any acquired pin. Keep Issue #1 open until live acceptance. Never reload during an encounter or cleanup.
