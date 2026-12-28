@@ -34,8 +34,9 @@ Investigate supported faction-specific vehicle models: Police patrol cars/SUVs; 
 
 ## Phase 4 — Scenario editor
 
-Capture and Defend scoring stays in an isolated local prototype, excluded from P2B.
-Proposed implemented-only Modules: Capture Area, Defend Area, Patrol Route, Reinforcements (conditional triggers), Convoy, Deployment Zone, Scenario Save/Load. Define completion and cancellation, bounded activity, cleanup and compatibility with existing battle staging. No decorative nonfunctional controls.
+The [isolated offline scenario prototype](../testing/phase-4-scenarios.md) at `4851b61` covers Capture Area, Defend Area, conditional reinforcements, deployment zones, completion and a versioned draft format with mocked storage. Integration, native acceptance and persistent storage remain pending. Patrol Route and Convoy remain proposals. Keep all modules bounded, compatible with battle staging and cleanup, and expose only functional controls.
+
+**Research only, outside the approved implementation scope.** [Automatic area defence and securing](../research/automatic-area-defence.md) proposes two player orders independent of objective scoring. Establish Defence would assign posts and return soldiers after contact. Secure Area would search before handing off to defence. Neither is implemented or approved. Await the owner's decision before prototyping.
 
 ## Phase 5 — UI refinement and persistence
 **Carbon Compact Orders, 28 December 2026.** The [unchanged approved design](../ui-preview/phase-5-bottom-left/GTA_RTS_Carbon_Compact_Orders.html) was verified on GitHub at `b3813ac` before integration. [Implementation and test evidence](../testing/phase-5-carbon.md) covers `1000242` and installed build `e25def5`. Owner acceptance remains pending.

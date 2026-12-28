@@ -4,6 +4,12 @@
 
 The owner authorized offline scenario work on `develop/phase-4-scenarios` from `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. The [scenario test record](docs/testing/phase-4-scenarios.md) covers the area rules, conditional reinforcements, deployment, completion and versioned draft codec. The offline harness passed 294 groups. The experimental modules are outside the installed script set. The P2B runtime tree is unchanged. Keep the installed reference at `e25def5`. Live verification, installation and integration into the main development branch remain on hold.
 
+### Area tactics research · Awaiting owner decision
+
+[Automatic area defence and securing](docs/research/automatic-area-defence.md) reviews the isolated scenario checkpoint `4851b61d9dc7600fafc05f7c246515b98950af50`. Establish Defence and Secure Area are unapproved tactical orders. The proposed first experiment is outdoor post assignment and return for one squad. Two native cover indicators are recorded as constant-zero stubs in the 1.0.2.1 audit. Keep Garrison explicit and verify real movement and sightlines before judging cover.
+
+This update changes documentation only. The 294 groups above cover the existing scenario prototype. No tactical prototype, game access or live verification took place. Wait for explicit approval before proceeding.
+
 The following P2B handoff records the original baseline.
 
 ## P2B offline publication and development hold · 28 December 2026

@@ -2,6 +2,10 @@
 
 **Branch** `develop/phase-4-scenarios` starts at the published P2B checkpoint `d0af7ad304f4d30f184da348c48f9fcae5e0c2c1`. These [experimental modules](../../experiments/) are loaded solely by [the offline harness](../../tests/check.mjs). The runtime, Carbon controls and saved squads are unchanged. No scenario menu, game-side storage access or native trial is active. The last verified installed runtime remains `e25def5`.
 
+## Related research
+
+[Establish Defence and Secure Area](../research/automatic-area-defence.md) are proposed player commands awaiting approval. This prototype issues neither command. Capture Area and Defend Area continue scoring independently of a squad's observations. A completed sweep could still leave an unseen hostile in the circle, and indoor Garrison members do not count toward the outdoor quorum. Keep these commands outside the scenario file, triggers and result calculation.
+
 ## Working rules
 
 1. [Scenario.start](../../experiments/scenario.luau) accepts a staged field with automatic controls, an idle roster, matching team count and no other active scenario or placement. The definition is validated and copied. Observe after the existing roster and battle steps, on the same simulation clock and field.
