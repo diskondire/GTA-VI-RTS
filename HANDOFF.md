@@ -1,5 +1,9 @@
 # GTA VI RTS · Experiment 03 handoff
 
+## Main development baseline
+
+The public development baseline carries the same runtime, native sources and tests as `17927d8`. [Contributor instructions](CONTRIBUTING.md) describe the offline checks. The next airport check is a fresh approach to check-in, followed by a repeat visit at the same angle. Record the actual floor, visible pedestrians and deployment outcome. [Issue #1](https://github.com/diskondire/GTA-VI-RTS/issues/1) remains open. Earlier entries below describe the original worktrees and their installation history.
+
 ## Isolated airport worktree · 28 December 2026
 
 See [airport streaming and pedestrian observations](docs/research/airport-streaming.md). The owner tested normal free flight with `6ae830a` installed after the guarded `262888b` player test. Both one-shot census observers were removed. Check-in had live pedestrians in the collision interior despite a conflicting coordinate result.

@@ -2,7 +2,9 @@
 
 A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly across the map, deploy infantry, send squads into buildings or shuttles and watch Rockstar AI fight. [Evidence, issues and rollback](HANDOFF.md). The [Carbon Compact Orders guide](docs/ui-preview/phase-5-bottom-left/README.md) links the approved design and [focused native test results](docs/testing/phase-5-carbon.md).
 
-**Phase 4 development branch.** [Field checks](docs/testing/area-live.md) cover P2B and the [Area orders](docs/testing/area-orders.md). Automatic entry has not passed at either tested door. [Scenario scoring](docs/testing/phase-4-scenarios.md) still runs only in tests.
+**Development status.** The runtime on `main` matches [17927d8](https://github.com/diskondire/GTA-VI-RTS/commit/17927d87535ffb9b2724031df4fb83ca44c5dbf8). The [airport streaming change](docs/research/airport-streaming.md) passed offline tests and awaits in-game verification. [Field checks](docs/testing/area-live.md) cover P2B and the [Area orders](docs/testing/area-orders.md). Automatic entry has not passed at either tested door. [Scenario scoring](docs/testing/phase-4-scenarios.md) still runs only in tests.
+
+For installation, see [the development build instructions](#installation). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). Install only the runtime files described below. The player relocation experiment stays in `experiments/`.
 
 ## First battle
 
@@ -157,6 +159,10 @@ With the game closed after verified cleanup, copy the [scripts](scripts) tree in
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel input and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 
 The artwork ships with the source. On Windows, `native/build-hud.ps1` reads the [original icon pack](docs/ui-preview/compact-catalogue/README.md#artwork-and-rendering) and [approved HTML](docs/ui-preview/phase-5-bottom-left/GTA_RTS_Carbon_Compact_Orders.html). It uses Python's standard library and a private font collection to rasterise the embedded Inter faces for both rendering paths. See the [Inter licence](native/inter-OFL.txt). Run `tests/carbon-assets.ps1` to verify the HTML, atlas bounds and overlay pixels.
+
+## License and credits
+
+The original GTA VI RTS source code is available under the [MIT License](LICENSE). This grant excludes third-party materials, game content, artwork, fonts and survey data. [Inter](native/inter-OFL.txt) uses the SIL Open Font License. See the [artwork notes](docs/ui-preview/compact-catalogue/README.md#artwork-and-rendering) for the supplied design assets. GTA VI and VISE are separate dependencies.
 
 ## Survey credits
 
