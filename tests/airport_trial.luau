@@ -32,6 +32,13 @@ local function reset()
 end
 local function call(n,sig,h,a,b,c,d,e,f,g)
     if read[n]~=nil or n=="ENTITY::GET_ENTITY_COLLISION_DISABLED" then return read[n] end
+    if n=="INTERIOR::GET_INTERIOR_AT_COORDS" or n=="INTERIOR::GET_INTERIOR_FROM_COLLISION" then return 23 end
+    if n=="INTERIOR::IS_VALID_INTERIOR" or n=="INTERIOR::IS_INTERIOR_READY" then return true end
+    if n=="INTERIOR::GET_INTERIOR_FROM_ENTITY" then return if p.pos[1]<0 then 23 else 0 end
+    if n=="ITEMSETS::CREATE_ITEMSET" then return 7 end
+    if n=="ITEMSETS::DESTROY_ITEMSET" then assert(h==7) return end
+    if n=="ENTITY::_GET_ENTITIES_NEAR_POINT" then return end
+    if n=="ITEMSETS::GET_ITEMSET_SIZE" then return 0 end
     if n=="ENTITY::GET_ENTITY_COORDS" then return table.unpack(p.pos) end
     if n=="ENTITY::GET_ENTITY_VELOCITY" then return 0,0,0 end
     if n=="ENTITY::GET_ENTITY_HEADING" then return p.heading end

@@ -2126,4 +2126,4 @@ vise.on_tick(function(dt)
         elseif done then stop("exit") end
     end
 end)
-log("03 ready | airport trial | Ctrl Shift F2 from gameplay")
+log("03 ready | airport trial census | Ctrl Shift F2 from gameplay")

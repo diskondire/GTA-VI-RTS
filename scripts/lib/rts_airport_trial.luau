@@ -117,6 +117,49 @@ function Trial.arm(s,r)
     protect(t)
     log("Check airport protection")
 end
+-- Sample the terminal independently of the roster. Never task an ambient
+-- ped. Report the same 45 m sphere for A and B, including seated scenarios.
+local function population(set,room)
+    call("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",view.x,view.y,view.z,45,set,1)
+    local total=call("ITEMSETS::GET_ITEMSET_SIZE","i32->i32",set)
+    local seen={}
+    local live,inside,outside,riders,other,skipped=0,0,0,0,0,0
+    for i=0,math.min(64,total)-1 do
+        local item=call("ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET","i32,i32->u64",i,set)
+        local h=item and item~="0x0000000000000000" and call("MISC::_GET_ENTITY_FROM_ITEM","u64->h",item)
+        if not h or seen[h] or not vise.native.handle_valid(h)
+            or call("ENTITY::DOES_ENTITY_EXIST","h->b",h)~=true or call("ENTITY::IS_ENTITY_A_PED","h->b",h)~=true then
+            skipped+=1 continue
+        end
+        seen[h]=true
+        if call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::IS_PED_HUMAN","h->b",h)~=true
+            or call("ENTITY::IS_ENTITY_DEAD","h->b",h)~=false then continue end
+        live+=1
+        local id=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",h)
+        if call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false) then riders+=1
+        elseif room>0 and id==room then inside+=1
+        elseif id==0 then outside+=1
+        else other+=1 end
+    end
+    return string.format("items %d live %d same %d exterior %d rider %d other %d skipped %d",
+        total,live,inside,outside,riders,other,skipped+math.max(0,total-64))
+end
+local function observe(t,phase)
+    if t.observe and t.age<t.observe and t.phase==phase then return end
+    t.observe,t.phase=t.age+2,phase
+    local id=call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",view.x,view.y,view.z)
+    local col=call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",view.x,view.y,view.z)
+    local room=if id>0 then id else col
+    local ready=room>0 and call("INTERIOR::IS_VALID_INTERIOR","i32->b",room)
+        and call("INTERIOR::IS_INTERIOR_READY","i32->b",room)
+    local player=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",t.ped)
+    local set=call("ITEMSETS::CREATE_ITEMSET","b->i32",true)
+    if not set or set<0 then log("No itemset") return end
+    local ok,result=pcall(population,set,room)
+    call("ITEMSETS::DESTROY_ITEMSET","i32->",set)
+    log(string.format("%s room %d/%d ready %s player %d %s",phase,id,col,tostring(ready),player,
+        if ok then result else "count unavailable"))
+end
 local function look(s,p)
     call("CAMERA::SET_CAM_ROT","i32,v3,i32,b->",s.cam,pitch,0,heading,2,false)
     call("CAMERA::SET_CAM_COORD","i32,v3,b->",s.cam,p.x,p.y,p.z,false)
@@ -128,7 +171,10 @@ local function clear(t,q)
 end
 local function clearance(t,q)
     if not t.check then
-        assert(clear(t,q),"occupied camera or missing collision")
+        if not clear(t,q) then
+            error(string.format("occupied camera: collision %s ped %s car %s",tostring(loaded(q)),
+                tostring(I.near(q,1,2)),tostring(I.near(q,2,4))))
+        end
         local id=call("SHAPETEST::START_SHAPE_TEST_CAPSULE","v3,v3,f32,i32,h,i32->i32",
             q.x,q.y,q.z-0.74,q.x,q.y,q.z+0.80,0.43,-1,t.ped,4)
         assert(type(id)=="number" and id~=0 and id~=-1,"clearance refused")
@@ -140,7 +186,7 @@ local function clearance(t,q)
     local status=call("SHAPETEST::GET_SHAPE_TEST_RESULT","i32,buf,buf,buf,buf,b->u32",
         t.check.id,hit,buffer.create(16),buffer.create(16),buffer.create(16),false)
     if status==1 and t.age<t.check.expires then return false end
-    assert(status==2 and buffer.readi32(hit,0)==0 and clear(t,q),"blocked or unverified camera capsule")
+    assert(status==2 and buffer.readi32(hit,0)==0 and clear(t,q),"camera capsule status "..tostring(status).." hit "..tostring(buffer.readi32(hit,0)))
     t.check=nil
     return true
 end
@@ -254,6 +300,7 @@ function Trial.tick(s,r,dt)
             log("A airport settled, player at home")
         end
         assert(dist(eye,view)<0.03 and dist(position(h),t.home)<0.20,"baseline moved")
+        observe(t,"A")
         if t.age-t.baseline<10 then return end
         if not clearance(t,view) then return end
         t.moved,t.at,t.placed,t.nextRead,t.step=true,view,t.age,t.age,0
@@ -262,6 +309,7 @@ function Trial.tick(s,r,dt)
         log("B airport player at eye")
     end
     local elapsed=t.age-t.placed
+    observe(t,"B")
     assert(dist(eye,t.at)<0.12 and dist(position(h),t.at)<1.4,"camera or player displaced")
     assert(loaded(t.at),"eye collision lost")
     if elapsed>=0.45 then
