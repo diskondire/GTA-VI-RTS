@@ -1,5 +1,7 @@
 # Close Attack Move comparisons
 
+Later [return-fire trials](red-response.md) began about 210 m apart and tracked individual targets, shots, reserve changes and model profiles. Keep the short-distance results here separate from those approaches.
+
 28 December 2026 · Single-player · `develop/phase-4-scenarios`
 
 [The earlier report](area-live.md) documents a walk-past on `0eb2e80`. Both soldiers kept the right native target while facing away, lost sight and resumed walking. Both arrived before the first observed ammunition decrease at 24.4 m. On `082dbd8`, the detector flagged a second walk-past. Both teams also fired at close range in separate tests. The timing change remains a partial result.

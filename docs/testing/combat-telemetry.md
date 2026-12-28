@@ -6,6 +6,8 @@
 
 The original offline work used `e25def5` as a reference. All scenarios below drive real Luau callbacks with synthetic native observations. Task counts, bridge reads and simulated positions cannot establish native shooting, damage, frame time or pathfinding.
 
+See [Returning fire after a long approach](red-response.md) for the controlled two-survivor comparisons and the limits of the native sight and injury reads.
+
 ## Private combat capture
 
 Since `8b3a2eb` an armed capture also records up to 128 Area decision summaries independently of the combat sample budget. These cover observed post checks and reasons for route refusal. A noncombat defence can produce these events with zero combat samples.
@@ -19,6 +21,8 @@ python -B tools/combat_trace.py "path/to/private-copy.log" --list
 python -B tools/combat_trace.py "path/to/private-copy.log" --incident 1
 python -B tools/combat_trace.py "path/to/private-copy.log" --actor 22
 ```
+
+On newer builds a private `profile` record associates an owned soldier with the actual model variant, personality ID and native cop classification when available. Role and variant are also included in samples. A classification does not establish which behaviour is active. A logged `Response blocked` describes a guard at one decision, not a medical diagnosis or a continuous state. The reader accepts logs without these additions.
 
 Incident numbers are one-based. The incident view includes the soldier and peer from two seconds before the candidate interval to two seconds after it, subject to available samples. A sample carries the soldier's XYZ, horizontal forward vector, speed, HP, current order, route movement flag, kit index, drawn state, reserve, shooting, reload and ragdoll reads. It also carries the assigned opponent ID, native target match, peer ID and XYZ, distance, facing dot product, line of sight and native combat with that peer. A dot product of 1 means facing the peer, 0 means sideways and −1 means facing away. Body orientation cannot establish aim. The recorder prefers the assigned hostile. Without one, it starts with the nearest eligible tracked opponent, tries another after a blocked sightline and follows a visible close peer through a pass. It does not enumerate ambient actors. Zero means no target, and `?` marks unknowns, including an unmatched engine handle. Raw handles and player identifiers are never written.
 
@@ -35,6 +39,9 @@ These are candidates for review. The detector keeps up to 32 snapshots per soldi
 | `missed` | A visible peer passed within 10 m, the relative bearing reversed and separation grew without observed combat or fire from this soldier. Check the other soldier independently. |
 | `overrun` | The same crossing while walking on Attack Move with at least 2 m of forward progress towards the peer's earlier position. |
 | `inactive` | At least 2 s facing an unobstructed opponent within the contact band with no observed combat. |
+| `stationary` | A stationary, armed soldier remains quiet during a verified contact. Check posture, sight and the assigned target before interpreting it. |
+| `hurtquiet` | A surviving soldier remains quiet after observed health loss, with enough subsequent samples to assess a response. The hit alone cannot trigger it. |
+| `silentturn` | A mobile soldier sees an assigned peer, then turns away and loses sight during a silent native engagement. This can occur outside Attack Move. |
 | `dry` | At least 4.5 s facing a visible assigned opponent in native combat with no observed shooting or ammo decrease. |
 | `turnaway` | A close Attack Move soldier had forward sight, then faced away with lost sight for at least one second. The active native target still matched during that second. Requires an eligible opponent, unchanged ammunition and no sampled shot, reload or knockdown. This can precede either recovery or a missed exchange. |
 | `interruption` | An advancing route went from combat, shooting or reload to movement against the same peer within 0.75 s. Review the visibility transition. |

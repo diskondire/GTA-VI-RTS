@@ -25,6 +25,8 @@ Carbon Compact Orders is integrated on `develop/experiment-03` over Phase 2 base
 - [x] Exercise a bounded Seek sweep with visible targets, terrain checks, cancellation, deadlines and final Stop. See [offline results](../testing/p2b-orders.md).
 - [x] Observe firing, withholding, target readback, interrupted sweeps, resume, Stop and cleanup on `d0af7ad`. A Return fire window also expired without a shot.
 - [x] On the isolated Phase 4 branch, detect sustained loss of facing and sight during close Attack Move combat and bound the wait for the original target. [Matched trials](../testing/attack-move-live.md) show both close firing and a detected walk-past on `082dbd8`.
+- [x] On the isolated Phase 4 branch, add per-contact evidence, bounded recovery and model readbacks. [Long-approach trials](../testing/red-response.md) include mixed Police and SWAT against Street Crew, Security controls and a 5v5. The extra opening retry was reverted. `5328fd1` matches the tested `633b97f` runtime.
+- [ ] Consistent return fire through the last survivors remains open. Compare explicit Attack on both sides at matched distance and verify whether a safe change of angle actually restores fire. Keep Attack Move and the law-conflict guard available.
 - [ ] Resolve the remaining close walk-past. In the failed trial, sight stayed false through the turn. Both soldiers arrived before spending ammunition. Owner acceptance remains open. Stay Mounted remains separate.
 - Keep contextual controls compact and reuse the existing artwork. Verify the documented shortcuts when changing input handling.
 
