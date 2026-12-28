@@ -279,7 +279,7 @@ function Infantry.remove(u)
 end
 
 -- These values belong to the current RTS runtime, never the squad library.
-Infantry.defaults=table.freeze({bonus=5,extra=8,scan=320,retry=1100,lethal=true})
+Infantry.defaults=table.freeze({bonus=5,extra=0,scan=320,retry=1100,lethal=true})
 Infantry.knobs={
     {"bonus","Accuracy bonus",0,25,5," pts"},
     {"extra","Spotting bonus",0,10,2," m"},

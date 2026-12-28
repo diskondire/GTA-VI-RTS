@@ -20,6 +20,9 @@ print("PASS accuracy boost is bounded, preserves higher defaults and requires re
 
 for _,range in {42,50,65} do
     local u,v,a,b=field(2,1)
+    r.tuning=table.clone(require("rts_infantry").defaults)
+    assert(r.tuning.extra==0)
+    r.tuning.extra=8
     u.contact=range
     place(u,0) place(v,range+9)
     O.replace(v,"Stop")
