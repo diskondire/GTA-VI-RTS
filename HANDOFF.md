@@ -1,6 +1,16 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Phase 4 · Combat tuning hotfix · 28 December 2026
+## Phase 4 · Camera, groups and Police hotfix · 28 December 2026
+
+**Installed runtime** [`df5221f`](https://github.com/diskondire/GTA-VI-RTS/commit/df5221f48d67233fcec5226fe561ca8af1681eb9) (`df5221f48d67233fcec5226fe561ca8af1681eb9`) on `develop/phase-4-scenarios`. The documentation checkpoint directly above it has identical scripts. The previous installation was `45e2b80`. The published branch’s default spotting bonus of 0 m now applies. Combat tuning can still add up to 10 m.
+
+* **Camera** Scroll up to ascend and down to descend without lateral travel, including when tilted. Page Up and Page Down retain centred zoom. Q, E and brackets have no elevation binding. Map and catalogue wheel capture remains local. World squad badges and numbers are 30–39% smaller at matching heights. Individual markers and bottom control groups keep their sizes.
+* **Groups** Command cards, comma, period and the destination chip carry an armed group and its kit across teams without overwriting the other team's default kit. Plain number shortcuts keep their existing functions. Changing faction cancels placement and remembers the card, search and scroll position on each group shelf for this session. Click the card again before placing. See the [catalogue guide](docs/ui-preview/compact-catalogue/README.md#using-the-catalogue) for all 16 roles and 19 presets. Eight additional stock models cover Traffic, Beach, Airport and Tactical police. All four roles use the existing Police conflict guard.
+* **Offline** 359 Luau groups and 13 Python tests passed. Strict VISE checked 29 sources with zero errors and warnings. A full custom lineup with nine long squad names initially used 367 HUD pieces. Skipping the obscured battle form brought the 40v40 replay peak to 347/360. Native frame times remain unmeasured on this build.
+* **Installation** Field clear and streaming focus release preceded RTS off. Camera cleanup completed on its second attempt. Replaced nine tracked RTS files, verified all 454 installed hashes and unchanged squad storage, then confirmed strict validation of 26 installed scripts and the VISE ready event. No gameplay testing. Owner checks remain for wheel feel, badge readability, native model appearance and group placement after switching teams. Earlier firefight timing and Police limitations remain open.
+* **Rollback** Leave saved squads, saves, settings and other mods in place. With the game closed, verify the current files against the private `live-20261228-d/build-df5221f` manifest and restore only the nine differing tracked files from `build-45e2b80` in the same folder. Verify all hashes and run strict validation. Never reload during an encounter or pending cleanup.
+
+## Previous checkpoint · Combat tuning hotfix · 28 December 2026
 
 **Branch** `develop/phase-4-scenarios`. [Runtime source `2445d21`](https://github.com/diskondire/GTA-VI-RTS/commit/2445d21eddd025b2f8abe1bdcf0cdda9f7df3963) has all features and restores the default spotting bonus to 0 m. The documentation commit directly above it has the same scripts. The [installed build `45e2b80`](https://github.com/diskondire/GTA-VI-RTS/commit/45e2b80b3624485541cf620350f697a6259e7b71) differs only in the default bonus of +8 m. Confirmed all 454 installed hashes and unchanged saved squads. No changes to main, other development branches or releases.
 
