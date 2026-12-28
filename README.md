@@ -1,37 +1,37 @@
 # GTA VI RTS · Experiment 03
 
-A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly across the map, deploy infantry, send squads into buildings or shuttles and watch Rockstar AI fight. [Evidence, issues and rollback](HANDOFF.md).
+A single-player battlefield editor for **GTA VI 1.0.2.1 and VISE 1.0.0**. Fly across the map, deploy infantry, send squads into buildings or shuttles and watch Rockstar AI fight. [Evidence, issues and rollback](HANDOFF.md). The [Carbon Compact Orders guide](docs/ui-preview/phase-5-bottom-left/README.md) links the approved design and [focused native test results](docs/testing/phase-5-carbon.md).
 
 ## First battle
 
-Start on foot away from traffic. Press **F2**, then **T** and choose **Meadow**. Press **5** on an empty field for 5v5. Combat starts automatically when the preset finishes deploying. **Shift+C** orbits the fight, **Shift+H** toggles the panels, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
+Start on foot away from traffic. Press **F2**, open **Map** with **T** and choose **Meadow**. On an empty field press **5** for 5v5. To use the mouse, open **Modules → Quick Battle → Configure**, choose **5v5** and click **Stage Battle**. Combat starts automatically when deployment finishes. **Shift+C** orbits the fight, **Shift+H** toggles the panels, and WASD releases the camera. **Backspace** resets the field. Wait for **Field clear** before leaving with **End**.
 
 For large battles, try **9** at Meadow. Allow time for all 80 soldiers to load. The editor stages battle presets one soldier at a time and retries blocked slots. Manual placement has no fixed team cap. Game performance, free space, streaming and native request limits still apply. The player stays at the starting position and remains vulnerable.
 
 ## Build a squad
 
-1. Choose **Teams** to set up two to four ownership teams and their mutual relations. Click a coloured card at the top left to select that team's troops and set the default placement destination. **Comma** and **period** cycle through the active teams.
-2. In the right-hand **Catalogue**, open **Units → Personnel** or **Groups**. **Faction** filters the roster. Police includes Police and SWAT. Mafia, Security, Cartel, Dealer, Rangers and Kingfishers have their own collections. Browsing leaves team ownership and the current troop selection unchanged.
-3. Select a row to inspect its role and kit. Search accepts letters, digits and spaces, ignores case and can find a weapon such as K17. Press **Enter** to leave search. **Loadout** sets the appearance, weapon and armor for new infantry on the destination team.
-4. Check **Place on**. Click the destination to cycle teams without changing your command selection. Click **Place Unit**, **Place Group** or **Place Van**, then left-click clear terrain. Hold **Shift** while placing to repeat. Right-click or press **Esc** to cancel.
+1. Open **Teams → Diplomacy** to set up two to four teams and their relationships. Click a command card at the upper right to select that team's troops and set the default placement team. **Comma** and **period** cycle through teams.
+2. Open the bottom-left **Catalogue** using its header or **Units** in the top bar. Choose **Units → Personnel** or **Groups**. Use the faction sidebar to browse appearances. Police includes Police and SWAT. Mafia, Security, Cartel, Dealer, Rangers and Kingfishers have their own collections. Changing filters cancels armed placement and keeps team ownership and troop selection intact.
+3. Select a card to inspect its role and kit. Search accepts letters, digits and spaces, ignores case and can find a weapon such as K17. Press **Enter** to leave search. **Loadout** sets the appearance, weapon and armor for new infantry on the destination team.
+4. Check the coloured team button beside **Place**. Click it to cycle placement teams without changing your command selection. Click **Place Unit**, **Place Group** or **Place Van**, then left-click clear terrain. Hold **Shift** while placing to repeat. Right-click or press **Esc** to cancel.
 
-**Groups** can reinforce a live fight. The [catalogue](docs/ui-preview/compact-catalogue/README.md) now includes 12 personnel roles and 15 group presets. Infantry team (3) and Infantry squad (5) use the chosen role and team kit. The other 13, from SWAT pair to River crew, keep their assigned roles and weapons. **Units → Vehicles** offers a shared Vapid Shuttle.
+**Groups** can reinforce a live fight. The [catalogue](docs/ui-preview/compact-catalogue/README.md#using-the-catalogue) includes 12 personnel roles and 15 group presets. Infantry team (3) and Infantry squad (5) use the chosen role and team kit. The other 13, from SWAT pair to River crew, keep their assigned roles and weapons. **Units → Vehicles** offers a shared Vapid Shuttle.
 
-**Groups → Build** starts with a copy of the selected group. Choose two to five people. Select each member on the left, then set appearance, weapon and armor. Choose Block, Line, Column or Wedge. Use **Back** and **Next** to choose one of nine slots from **Alpha** through **India**. Click **Name** and type up to 12 letters, digits or spaces. Enter keeps the name, Esc cancels the text edit and an empty name uses the slot label. Saving over an occupied slot takes a second click. Find the squad in **Groups → Saved**, check **Place on**, then use **Place Group**. Editing a copy leaves deployed troops alone.
+**Groups → Build** starts with a copy of the selected group. Choose two to five people. Select each member on the left, then set appearance, weapon and armor. Choose Block, Line, Column or Wedge. Use **Back** and **Next** to choose one of nine slots from **Alpha** through **India**. Click **Name** and type up to 12 letters, digits or spaces. Enter keeps the name, Esc cancels the text edit and an empty name uses the slot label. Saving over an occupied slot takes a second click. Find the squad in **Groups → Saved**, check the placement team, then use **Place Group**. Editing a copy leaves deployed troops alone.
 
 VISE stores the squad name, formation and member kits in the `squads` key of `scripts/.data/rts_mouse.json`. Saves use the script storage API and disk writes are asynchronous. Keep that file when updating. Newer or malformed squad records prevent overwriting the library. Existing valid entries can still be used when readable. Builds with memory-only recipes require those squads to be entered once in the new builder.
 
-**Modules** lets you choose different Blue and Red lineups. Click each team row and pick a built-in or saved squad. Choose **Loadout** to return to the team's infantry kit. Select a battle size, then **Stage Battle** on a clear field. Each side cycles through its members in order until its ranks are full. A 3v3 uses only the first three members of a five-person squad. Staging keeps the battle's rank positions. Number keys and the **Battles** menu continue using team loadouts. The menu also supports three or four active teams.
+**Modules** contains two battle setups. Pick a card and click **Configure**. **Quick Battle** uses the two team loadouts and supports 3, 5, 10, 20, 30 or 40 per side. **Custom Battle** supports the same two-team sizes, plus three or four teams with 3, 5 or 10 each. Click a team row for a preset or saved squad. **Loadout** restores that team's default kit. Each lineup repeats or truncates to fill its ranks. A 3v3 uses the first three members of a five-person squad. Click **Stage Battle** on a clear field. Number-key presets keep their normal kits. **Menu → Developer Tools** contains the stress presets and diagnostics.
 
 The preview estimates each group member's position. Once the ground click resolves, each slot keeps its own world coordinates and kit while the camera moves. Terrain checks run one at a time. Up to five loading and tracked creation jobs can overlap, so soldiers can appear at different times. Blocked slots get bounded retries. If the group deploys with incomplete equipment, the HUD reports how many kits were verified. Try stock armor for models that cannot accept the requested percentage. **Cancel** keeps deployed soldiers and drains outstanding requests. Use **Backspace** to remove the whole field.
 
 ## Command selected troops
 
-Left-click a soldier, squad badge or shortcut. Drag a box for several units or Shift-click to adjust the selection. **G** groups teammates and **Shift+G** splits them. **Roster** provides individual access to squad members. Left-click empty ground to deselect. Right-click to move, attack a hostile unit, board a friendly shuttle or use a marked entrance.
+Left-click a soldier or a squad marker, drag a box for several units or Shift-click to adjust the selection. **Teams → Roster** gives access to individual members and squads. **G** forms a physical squad and **Shift+G** disbands it. To deselect, click empty ground or the **X** in Squad Info.
 
-The bottom-left dock shows the selection, health, orders and feedback. **Move** and **Attack Move** take a left-click destination. **Follow** tracks the selection with the camera. Double-click a unit or choose **Edit** to change equipment, speed or engagement rules. **Formation** can move a squad immediately when valid positions are available. Armor support varies by model.
+The bottom-right **Squad Info** panel appears beside **Orders** when you select a valid unit or vehicle. Click a member to select them. Right-click ground to **Move**, an eligible opponent to **Attack**, a friendly shuttle to board or a marked entrance to enter. **Attack Move** and **Patrol** take a left-click destination. **Follow** tracks the selection with the camera. Double-click a unit or choose **Edit** for equipment, speed and engagement rules. **Form** opens formation choices. **Hold** means hold position. **Fire** and **Seek** stay disabled pending native support.
 
-**Control groups** remember the selected soldiers in nine slots per team until Field clear or exit. Press **Ctrl+1–9** to assign and **Shift+1–9** to recall. **Ctrl+Shift+1–9** clears a slot. A recall skips unavailable soldiers and leaves current orders running. A vehicle requires the same full, verified crew. Place on and faction browsing do not move a group to another team.
+**Control groups** remember soldiers in nine slots per team until Field clear or exit. **Ctrl+1–9** assigns or replaces, **Shift+1–9** recalls and **Ctrl+Shift+1–9** clears a slot. The bottom-centre shields show the active team's assignments. Click to recall, double-click to centre or Ctrl+click to replace. **Group** assigns the next free slot. **Split** removes the selected members from their shortcuts. Both buttons preserve physical squads. Recall skips unavailable soldiers and keeps existing orders. A vehicle requires the same full, verified crew. Placement and faction changes leave the shortcut bank alone.
 
 **Waypoints** use **Shift+right-click** on clear ground or **Shift+left-click** on empty terrain with soldiers selected. Shift-clicking a soldier still adjusts selection. Start a route with Move, Attack Move, Patrol or Drive. Add up to eight destinations including the active one. Use **Attack Move** and Shift-click a destination to queue an attacking leg. Ordinary accepted orders replace the route. Stop cancels pending clicks and the remaining route. A failed leg ends that soldier's route. The camera can move while the ground check runs.
 
@@ -39,8 +39,8 @@ The bottom-left dock shows the selection, health, orders and feedback. **Move** 
 |---|---|
 | Move | Prioritises the destination over automatic combat. A new move replaces the old route. |
 | Attack Move | Pauses for visible enemies and resumes each formation slot after contact ends. A stalled soldier can try a short sidestep once. |
-| Stop (X or More → Stop) | Cancels the selected route and suppresses automatic targeting until a new order. A seated driver brakes with the crew aboard. Stopping during boarding uses the safe unload path. Wait for doorway, equipment or unconfirmed seat transitions to finish before retrying. |
-| Patrol (Z or More → Patrol) | Click a destination, then Shift-click additional points. Each soldier visits the points, returns to their original position and repeats. A visible hostile can interrupt the current leg. Patrol resumes it after contact ends. |
+| Stop (X or Orders → Stop) | Cancels the selected route and suppresses automatic targeting until a new order. A seated driver brakes with the crew aboard. Stopping during boarding uses the safe unload path. Wait for doorway, equipment or unconfirmed seat transitions to finish before retrying. |
+| Patrol (Z or Orders → Patrol) | Click a destination, then Shift-click additional points. Each soldier visits the points, returns to their original position and repeats. A visible hostile can interrupt the current leg. Patrol resumes it after contact ends. |
 | Hold | Stops eligible selected infantry and defends against visible enemies. Other troops keep fighting. Move, Attack Move or a manual attack replaces Hold. Boarding, equipment changes and doorway crossings take priority. |
 | Garrison | Uses a verified entrance. Occupants defend visible contacts from inside. |
 
@@ -69,7 +69,7 @@ Rampage is opt-in per selection. Attack Move may stop for a visible street targe
 | X / Z | Stop / arm Patrol for the selected troops |
 | Shift+ground click | Add a waypoint while commanding troops |
 | Ctrl / Shift / Ctrl+Shift with 1–9 | Assign / recall / clear a control group on this team |
-| G / Shift+G | Group / split |
+| G / Shift+G | Form / disband a physical squad |
 | Ctrl+G | Manual door search or use the marked entrance |
 | U | Unload selected crews, or all crews with no selection |
 | T | Travel chart. Drag or use WASD to pan, scroll to zoom. Click terrain to mark a point, then **Teleport to Waypoint** |
@@ -85,24 +85,24 @@ Use the top number row. Tab and Alt retain their game bindings. Panels capture c
 
 **F2 starts in free flight.** Fly directly to any streamed area, even with troops deployed. Shift immediately switches to fast travel and releasing it restores normal speed. Zoom out to cover more ground. Location shortcuts travel immediately. Chart marks are local to the open chart. Click **Teleport to Waypoint** or press **O** to travel to a mark. Close with T, Esc or right-click to discard it. **N** is an optional higher survey view. Press it again over dry, stable terrain to set a new local Home point, or just choose a deployment tool. A placement or order works directly from the survey view.
 
-**Using GTA's map.** Press **M** from the editor or the travel chart. Pan to a destination, press **Shift** to set it on the tested keyboard layout, then **R** to return. Click **Teleport to Waypoint** on the toolbar or chart, or press **O**. On the chart, **Use GTA GPS** replaces a temporary mark with the game's waypoint. Existing waypoints never move the camera automatically. GTA's full map pauses simulation. The RTS travel chart uses a separate location survey and keeps the simulation running.
+**Using GTA's map.** Press **M** from the editor or the travel chart. Pan to a destination, press **Shift** to set it on the tested keyboard layout, then **R** to return. Click **Waypoint** under Command Teams, choose **Teleport to Waypoint** on the chart or press **O**. On the chart, **Use GTA GPS** replaces a temporary mark with the game's waypoint. Existing waypoints never move the camera automatically. GTA's full map pauses simulation. The RTS travel chart uses a separate location survey and keeps the simulation running.
 
 Locations include West Lawn for infantry, North Field for a shuttle road, Motel for the office door and Meadow for large battles. The distance is measured from the player’s starting position. The editor leaves the player there.
 
-**Pin** remembers the current scout point or field centre for this F2 session. **Go** revisits it. **Home** on an empty field returns streaming focus to the player. Use the roster and **C** to revisit deployed units.
+**Map → Pin Here** remembers the scout point or field centre for this F2 session. **Go to Pin** revisits it. **Scout** and **Set Field** use the same ground checks as **N**. **Recenter** or **Home** on an empty field returns streaming focus to the player. Use **Teams → Roster** and **C** to revisit deployed units.
 
 If collision data disappears after travel, the editor can recheck the destination and missing formation slots for up to 2.4 seconds while it owns streaming focus. For a distant missing surface it can repeat the same ray twice. Only a verified hit can issue an order. A replacement click cancels the wait. A recovered distant order can keep its street loaded for up to 15 seconds if the view stays still. If you see **Ground unavailable - retry**, fly closer and choose a clear spot. An angled view can hit a roof or traffic before the intended street.
 
 ## Boarding and driving
 
-Place a shuttle on a clear road. Select up to six teammates and right-click the shuttle, or select an empty shuttle and choose **Pick Crew**. Right-click clear road ahead or choose **Drive** and left-click. You can queue a route during boarding. Shift-click clear road to extend it. Each leg waits for the previous stop to be confirmed and rechecks the crew and road. Use **X** to stop or **U** to unload. Give fresh foot orders once everyone is out. Park before changing the engine or driving style in **Edit**.
+Place a shuttle on a clear road. Select up to six teammates and right-click the shuttle, or select an empty shuttle and choose **Vehicle → Pick Crew**. Right-click clear road ahead or choose **Vehicle → Drive** and left-click. You can queue a route during boarding. Shift-click clear road to extend it. Each leg waits for the previous stop to be confirmed and rechecks the crew and road. Use **X** to stop or **U** to unload. Give fresh foot orders once everyone is out. Park before changing the engine or driving style in **Edit**.
 
-With infantry selected, open **Vehicles** in the squad dock.
+With infantry selected, open **Vehicle** in the Orders dock.
 
 - **Parked Car** requests entry to an empty, unlocked parked car. Click the vehicle directly in a crowded lot. A ground click works when only one car is within four metres.
 - **Hijack** attempts a stopped civilian car. **Nearest Driver** watches for stopped traffic within 32 metres for up to ten seconds. **Nearest Car** checks once for an empty vehicle. Esc or right-click cancels the search. An eligible locked, empty car allows one native break-in attempt and may stay unlocked. The player's last vehicle, mission vehicles and cars with unrelated passengers are excluded.
 
-The HUD shows confirmed seats over reserved crew. Distant passengers can walk closer and a stalled passenger can try one spare door. Once the driver is confirmed, squad members without a seat can split off on foot. A grouped passenger who times out safely on foot can also split off. The verified crew can then continue its queued drive. A failed driver, an ungrouped boarding failure or an unexpected passenger cancels that route. Borrowed cars stay unowned and survive reset.
+The shuttle marker counts confirmed riders. Squad Info shows riders against capacity for the shuttle and against reserved crew for a borrowed car. Distant passengers can walk closer and a stalled passenger can try one spare door. Once the driver is confirmed, squad members without a seat can split off on foot. A grouped passenger who times out safely on foot can also split off. The verified crew can then continue its queued drive. A failed driver, an ungrouped boarding failure or an unexpected passenger cancels that route. Borrowed cars stay unowned and survive reset.
 
 If a soldier appears to be in an unverified vehicle, orders to that soldier wait for confirmed footing. Other units can continue. The editor never adopts the unknown vehicle. A squadmate whose footing cannot be verified can remain grouped. Use the roster to select that soldier separately. A lost identity or uncertain seat can still block cleanup.
 
@@ -110,7 +110,7 @@ If a soldier appears to be in an unverified vehicle, orders to that soldier wait
 
 Select infantry and frame an entrance. Right-click a marked door or use **Garrison** to search nearby and send the original selection. Changing the selection cancels a pending search. **Ctrl+G** runs a manual search or uses the marker. The editor never unlocks building doors. A stalled crossing can retry through the middle once. Obstacles, unloaded rooms and the navmesh can block entry.
 
-GTA must confirm the interior and room. Select an occupant or squad and press **C** or choose **Room View** in the dock, under **More** when present. Press **C** again to restore the previous camera. Use **Exit** at the marked door or move outside. A holstered weapon can prevent combat. Near Starlet Motel, try West Lawn instead of the courtyard.
+GTA must confirm the interior and room. Select an occupant or squad and press **C** or choose **Menu → Room View**. Press **C** again to restore the previous camera. Use **Exit** at the marked door or move outside. A holstered weapon can prevent combat. Near Starlet Motel, try West Lawn instead of the courtyard.
 
 ## Camera and pointer controls
 
@@ -133,11 +133,11 @@ There is no fixed battlefield radius. The engine must provide ground, collision,
 
 ## Installation
 
-For this development checkpoint, copy the entire [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The set contains **20 Luau files and 48 PNGs**. Keep `rts_mouse.luau`, the 19 libraries, `lib/rts_symbols.png`, `lib/rts_chart.png` and all 46 files in `lib/rts_icons/` together. Keep VISE's bundled UI kit and atlas installed for the game-sprite renderer. There is no RydeME runtime dependency.
+When RTS is off and cleanup is complete, copy the [scripts](scripts) tree into the VISE scripts directory, preserving relative paths. The development set contains **22 Luau files and 417 PNGs**. Install `rts_mouse.luau`, its 21 libraries, `lib/rts_symbols.png`, `lib/rts_panels.png`, `lib/rts_chart.png` and all 414 files in `lib/rts_icons/` together. Preserve the squad data, other scripts and the bundled VISE UI kit and atlas. There is no RydeME runtime dependency.
 
 Keep the matching [RTS Pointer 0.4.0](native/rts_pointer.c) plugin for relative motion, wheel zoom and middle drag. For a new build, use Windows x64 with the VISE SDK, [GameInput headers](https://www.nuget.org/packages/Microsoft.GameInput/4.1.327) and Zig. Run `native/build.ps1 -ViseHeaders <sdk/include> -GameInputHeaders <native/include/v0> -OutputDir <build>`. Install `rts_pointer.asi` in the VISE plugins folder with the game closed. [GameInput](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/input/advanced/input-keyboard-mouse?view=gdk-2610) is read only during a foreground AUTO session with an active lease.
 
-The runtime artwork is included. On Windows, `native/build-hud.ps1` reads the [supplied artwork package](docs/ui-preview/compact-catalogue/README.md) and regenerates the combined atlas, Luau bounds and individual overlay icons. Keep the original ZIP in the repository for regeneration.
+The artwork ships with the source. On Windows, `native/build-hud.ps1` reads the [original icon pack](docs/ui-preview/compact-catalogue/README.md#artwork-and-rendering) and [approved HTML](docs/ui-preview/phase-5-bottom-left/GTA_RTS_Carbon_Compact_Orders.html). It uses Python's standard library and a private font collection to rasterise the embedded Inter faces for both rendering paths. See the [Inter licence](native/inter-OFL.txt). Run `tests/carbon-assets.ps1` to verify the HTML, atlas bounds and overlay pixels.
 
 ## Survey credits
 
@@ -155,4 +155,4 @@ Camera cleanup checks which camera is rendering before switching back to gamepla
 
 ## Offline checks
 
-With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. The [integrated test record](docs/testing/integrated-milestone.md) covers live orders, city recovery, transport limitations and the 40v40 comparison. See [HANDOFF.md](HANDOFF.md) for the installed revision and rollback.
+With Node and luau-web 1.5.1 available, run `node tests/check.mjs` from the repository root. Pass an existing luau-web module path as the first argument if needed. The tests run actual Luau callbacks against fake native results. The [Phase 5 test record](docs/testing/phase-5-carbon.md) covers the updated HUD, controls and renderer limits. The earlier [integrated test record](docs/testing/integrated-milestone.md) covers live orders, city recovery, transport limitations and the 40v40 comparison. See [HANDOFF.md](HANDOFF.md) for the installed revision and rollback.
