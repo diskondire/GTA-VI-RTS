@@ -1,12 +1,40 @@
 # GTA VI RTS · Experiment 03 handoff
 
-## Offline combat work · 28 December 2026
+## P2B offline publication and development hold · 28 December 2026
 
-**The owner authorized local combat telemetry, incident detection and offline firefight improvements only.** Keep game changes, live testing and publication on hold. Leave RydeME Partner, saves, settings, squads, unrelated mods and rollback packages untouched.
+**Development is paused for RydeME testing. Resume P2B live verification only with explicit owner authorization.** The published branch is `develop/experiment-03`. No game launch, input, reload, installation or live state check accompanied publication.
 
-* The last installed runtime remains `e25def53a70fe42a0ac7eb6b295418726ebe9382`. The published hold checkpoint was [`04ef1d7`](https://github.com/diskondire/GTA-VI-RTS/commit/04ef1d726f846b0aee75e02e70bf172cc125a906). There was no installation, live state check, reload, push or game input in this pass.
+| Checkpoint | Exact revision |
+| --- | --- |
+| Last verified installed Carbon runtime, unchanged | `e25def53a70fe42a0ac7eb6b295418726ebe9382` |
+| Previous published hold | `04ef1d726f846b0aee75e02e70bf172cc125a906` |
+| Private capture and incident detection code | `cfb8b7be3ddf0a33da547f18f52277160f73c4be` |
+| Combat recovery | `38770275e416777f417671322621c7eee8392fc3` |
+| P2B implementation, tests and Carbon assets | `c99695ae6f78f1c17f6551d263651af3cc04058c` |
+| Published P2B results and research | `a0939e32132dee612dc662ff9c3a591021572208` |
+
+The handoff follows the research checkpoint without runtime changes. Phase 3 and 4 remain on the local-only branch `local/isolated-p3-p4` at `463d37b8e889d3eca51f9fb4dd7dbd6dd5e1748f`. Their source, tests and commits are excluded from this publication.
+
+**Offline evidence.** The [P2B-only export](docs/testing/p2b-orders.md) passed 281 Luau groups, eight Python reader tests and strict VISE validation of 24 scripts with zero errors or warnings. Both atlases, 1,507 cells and 425 overlay files passed. Peak HUD usage was 316/360. The paired 40v40 replay produced 40 correct retaliation tasks and identical gameplay writes with tracing off and on. Mean mocked actor calls per tick were 57.87 and 68.20 respectively. These figures cannot establish game frame time, native fire, damage or pathfinding.
+
+**Known limits.** Hold fire controls RTS tasks. The engine may act independently. Return fire can miss short bursts or unmatched targets. Seek boundaries take effect on staggered observations. The original walk-past incident remains unconfirmed. The Police/SWAT guard handles conflicts without establishing police-only firing. Issue #1, long-range consistency and Parked Car remain open. [Automatic passenger fire](docs/research/automatic-passenger-fire.md) remains research only because argument types, seat behaviour and cancellation are unverified.
+
+### Focused live acceptance after authorization only
+
+1. Confirm the actual installed revision, rollback checksums, saved squads, RTS off and Field clear before any change. A later owner exit lacked Field clear evidence. Never reload during an encounter or pending cleanup. Preserve the installed reference and all unrelated files.
+2. Compare the same clear and obstructed scene against `e25def5`. Check opposing Attack Move crossings, first observed shots, same-weapon ammo changes, matching targets, post-contact movement and order recovery. Verify deliberate silence, unrelated gunfire, valid retaliation, five-second expiry, mixed selections and team isolation with the [private recorder](docs/testing/combat-telemetry.md).
+3. Observe actual Seek movement through the slot and flanks, visible engagement, blocked ground, corridor and time limits, final Stop, cancellation and replacement. Check Patrol and queues, boarding, unloading and post-exit movement.
+4. Confirm Carbon controls and owner acceptance. Compare frame time with tracing off and on. Confirm Field clear, restored gameplay camera, released streaming focus and RTS off. Record failures against the exact build. Keep raw captures private.
+
+No rollback is needed for this publication. The older rollback procedure below is historical and targets the pre-Carbon build. Preserve `e25def5` as the live baseline.
+
+## Earlier offline combat work · 28 December 2026
+
+**This earlier pass covered local combat telemetry, incident detection and offline firefight improvements.** Keep game changes, live testing and publication on hold. Leave RydeME Partner, saves, settings, squads, unrelated mods and rollback packages untouched.
+
+* The last installed runtime remains `e25def53a70fe42a0ac7eb6b295418726ebe9382`. The previous published hold checkpoint was [`04ef1d7`](https://github.com/diskondire/GTA-VI-RTS/commit/04ef1d726f846b0aee75e02e70bf172cc125a906). There was no installation, live state check, reload, push or game input in this pass.
 * Local recorder checkpoint `cfb8b7b` and [offline combat results](docs/testing/combat-telemetry.md) cover the optional Ctrl+Shift+B capture and the local reader. Candidate **`38770275e416777f417671322621c7eee8392fc3`** includes the combat changes and refined sampling. The exact offline export passed 263 Luau groups, seven reader tests and strict VISE checks of 23 scripts.
-* The candidate searches beyond blocked contacts, keeps firing and reload activity through brief occlusion, preserves attacking routes during an active fight and checks for dropped close-range tasks. The simulated crossing improved. Live firing, damage, pathing, frame time and owner acceptance remain unverified. Fire Cycle and Seek & Destroy remain disabled.
+* The candidate searches beyond blocked contacts, keeps firing and reload activity through brief occlusion, preserves attacking routes during an active fight and checks for dropped close-range tasks. The simulated crossing improved. Live firing, damage, pathing, frame time and owner acceptance remain unverified. Fire Cycle and Seek & Destroy were still disabled at that checkpoint.
 * A later log review showed focus released and RTS off for a subsequent owner session. That exit had no corresponding Field clear entry. Entity cleanup for that later exit is unconfirmed. Verify it separately before any future authorized reload. No live rollback is needed for local-only work.
 
 ## Original development hold · 28 December 2026
