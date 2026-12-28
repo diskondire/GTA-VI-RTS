@@ -94,7 +94,10 @@ do
             use("side2") choose(4)
             assert(session.spawn==4 and has("CANCEL") and not has("PLACE UNIT") and not has("PLACE GROUP"))
             use(3,true) assert(not session.spawn)
-            use("menu") use(16) assert(has("CONTROLS")) tap(0x48)
+            use("menu") use(16) assert(has("CONTROLS"))
+            keys[0x35]=true frames(2) tap(0x48) frames(2)
+            assert(not session.layout and not session.help,"closing Controls must keep a held preset captured")
+            keys[0x35]=nil frame()
             tap(END) stopped()
         end
     end
@@ -1079,7 +1082,9 @@ do
     click(driver.x,driver.y) use("cars") use("board") click(van.u,van.v) frames(2)
     assert(driver.ride and driver.selected and region("cars"))
     assert(has("Boarding    /    RMB to queue drive"))
-    use("cars") assert(has("DRIVE") and has("UNLOAD")) tap(27)
+    use("cars") assert(has("DRIVE") and has("UNLOAD"))
+    assert(region(15)[4]<(720-174)/720,"vehicle popup covers the dock header")
+    tap(27)
     assert(driver.ride and driver.selected)
     click(0.69,0.27) frames(4)
     assert(not van.pending and not driver.selected and not van.selected)

@@ -101,7 +101,7 @@ local function chooseHud()
     if not hasKit then return false end
     spriteScreen()
     if kit.picture and kit.image then
-        atlas=kit.picture("lib/rts_symbols.png","rts05_carbon1")
+        atlas=kit.picture("lib/rts_symbols.png","rts05_carbon2")
         panels=kit.picture("lib/rts_panels.png","rts05_panels1")
         chart=kit.picture("lib/rts_chart.png","rts03_chart2")
     end
@@ -1653,8 +1653,10 @@ local function tick(dt)
     if not (s.map or s.debug or s.edit or s.typing or s.hide) then Map.navigation(s) end
     if not s.map and not s.edit and pressed(0x48) then
         releasePress(s)
+        local captured=s.menu or s.help
         if down(0x10) then modeChange(s) s.hide=not s.hide else s.help=not s.help s.hide=false end
         s.menu=nil
+        if captured then latchHeld(s) end
     end
     local chartKey=pressed(if s.debug then 0x4D else 0x54)
     if chartKey and s.debug then -- M, diagnostic input source only

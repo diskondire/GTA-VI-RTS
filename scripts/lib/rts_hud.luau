@@ -552,7 +552,7 @@ local function menus(g,s,r,canStage,q)
     if which=="help" then
         local lines={"WASD    Fly     Shift    Fast","Wheel    Zoom to cursor","MMB    Look around","R F    Tilt     Q E    Down / up",
             "Home    Recenter     C    Focus","Shift C    Follow or orbit","1  2    Place Blue or Red","0    Shuttle     3    Command",
-            "Drag    Select     RMB    Order","RMB / Esc    Cancel placing","U    Unload     T    Map","G    Group     Shift G    Split",
+            "Drag    Select     RMB    Order","RMB / Esc    Cancel placing","U    Unload     T    Map","G    Form squad     Shift G    Disband",
             "Ctrl G    Scan or enter","4 - 9    Battle presets","Backspace    Reset field","Shift H    Hide interface","F2 / End    Exit RTS",
             "Shift + click    Queue","Ctrl / Shift + 1-9    Set / recall","Ctrl + Shift + 1-9    Clear","X    Stop      Z    Patrol"}
         local x,y=dialog(g,"CONTROLS",304,507)
@@ -616,12 +616,12 @@ local function inspector(g,s,q,x,y)
     local n=#q.troops
     local van=if q.vans==1 and q.foot==0 then q.van else nil
     local color=marks[q.side]
-    g.text("SQUAD INFO",x,y+3,9,dim,0,nil,true)
+    g.text("SQUAD INFO",x,y+3,9,white,0)
     if not s.layout and g.hit(x+152,y,20,18,"deselect") then g.box(x+152,y,20,18,C.hover) end
     g.text("X",x+162,y+2,12,dim)
     local title=if van then (if van.borrowed then "CAR" else "Vapid Shuttle")
         elseif q.team then q.team.name or "SQUAD" elseif q.role then I.roles[q.role].name else "INFANTRY"
-    g.text(title,x,y+24,13,white,0,117)
+    g.text(string.upper(title),x,y+24,13,white,0,117)
     if q.team and not q.team.name and not van then g.text(tostring(q.team.id),x+55,y+24,13,white,0,45) end
     local count=if van then (van.aboard or 0).." / "..(van.crew or math.min(6,(van.capacity or 5)+1)) else tostring(n)
     g.text(count,x+171,y+24,12,color,2,50)
@@ -746,7 +746,7 @@ local function orders(g,s,r,q,cards)
     cmd(11,"group","assignGroup",n>0 and Groups.free(r,q.side)~=nil,false,"Assign next free control group")
     cmd(12,"split","splitGroup",assigned,false,"Remove control group assignments")
     route(g,q,left,y+140)
-    popup(g,s,"cars",left,y+24,157,cars)
+    popup(g,s,"cars",left,y-4,157,cars)
 end
 
 local function notices(g,s,r,t,q)

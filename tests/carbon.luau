@@ -46,6 +46,35 @@ do
         assert(not car.box.mark and car.box.b==0.56)
     end
     print("PASS presented marker hit targets, overlapping vehicle bodies, squad counts, health, zoom and unchanged projections")
+    do
+        local f=modules.rts_roster.new()
+        for i=1,96 do
+            local selected=i>92
+            table.insert(f.units,{id=i,side=if selected then 1 else 2,hp=100,maxHp=100,
+                ready=true,pos={},x=0.1+((i-1)%12)*0.07,y=0.1+math.floor((i-1)/12)*0.10,selected=selected})
+        end
+        for i=1,6 do
+            local v=table.clone(car)
+            v.id=96+i v.selected=i==6
+            v.box=table.clone(car.box)
+            v.box.vehicle=v
+            table.insert(f.vehicles,v)
+        end
+        ui.budget=function() return 88 end
+        tiles,counts,rects={},{},0
+        local hits,_,_,_,_,cars=B.draw(f,nil,function() end,1280,720,ui,false,false,34)
+        assert(#hits==96 and #cars==6 and cars[6].mark)
+        local n=0
+        for _,hit in hits do
+            if hit.unit.selected then assert(hit.mark,"prioritize active selection") end
+            if hit.mark then n+=1 end
+        end
+        local pieces=#tiles+rects
+        for _,count in counts do pieces+=#count end
+        assert(pieces<=88 and n>=76,"respect the marker share while retaining every body hit, got "..pieces)
+        ui.budget=nil
+        print("PASS excess markers reserve the selected units and vehicle without discarding actor hit records")
+    end
     local u=f.units[3]
     local ref={id=u.id,unit=u,model=u.model,handle=u.handle}
     f.controlGroups={[1]={[9]={ref}}}

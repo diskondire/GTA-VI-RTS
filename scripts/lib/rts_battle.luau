@@ -1287,7 +1287,7 @@ function Battle.draw(r,mode,row,w,h,ui,diagnostics,clean,altitude)
     local budget=if ui.budget then ui.budget() else math.huge
     local population=blue+red+totals[3]+totals[4]
     if not diagnostics then
-        local hits,cars=Markers.draw(r,ui,w,h,altitude,budget,population,Motor.selected)
+        local hits,cars=Markers.draw(r,ui,w,h,altitude,budget,Motor.selected)
         return hits,blue,red,selected,totals,cars
     end
     -- Retain the B-mode diagnostic test of raw primitives and projections.

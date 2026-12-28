@@ -140,12 +140,17 @@ function Map.draw(g,s,r,colors,teams,totals)
         if X>x+pad and X<x+w-pad and Y>y+pad and Y<y+h-pad then return X,Y end
     end
     local labels={}
+    local cameraX,cameraY=pos({x=s.x+s.east,y=s.y+s.north},16)
     local function label(p,name,color,action)
         local X,Y=pos(p,14)
         if not X then return end
         g.box(X-3,Y-3,6,6,color)
-        local size=math.min(w-2,16+#name*10)
+        local size=math.min(w-2,16+math.ceil(C.measure(name,15)))
         local l=math.clamp(X+8,x+1,x+w-size-1)
+        -- At a saved location the camera reticle can cover its initial.
+        if cameraX and math.abs(cameraY-Y)<30 and l<cameraX+19 and l+size>cameraX-19 then
+            l=if cameraX+19+size<x+w then cameraX+19 else cameraX-19-size
+        end
         for _,item in labels do if math.abs(item.y-Y)<24 and l<item.r and item.l<l+size then return end end
         table.insert(labels,{y=Y,l=l,r=l+size})
         local hover=g.hit(l,Y-13,size,25,action)
@@ -182,8 +187,7 @@ function Map.draw(g,s,r,colors,teams,totals)
         end
     end
     for team,p in groups do dot({x=p.x/p.count,y=p.y/p.count},team.side) end
-    local X,Y=pos({x=s.x+s.east,y=s.y+s.north},16)
-    if X then g.icon("target",X,Y,34,accent,"+") end
+    if cameraX then g.icon("target",cameraX,cameraY,34,accent,"+") end
     g.text("N",x+w-18,y+10,17,white)
     g.card(left,y,299,h)
     g.text("REGIONS",left+19,y+16,19,white,0)

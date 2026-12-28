@@ -65,26 +65,32 @@ local function badge(ui,m,scale,side,kind,selected,count,hp,strip)
     end
 end
 
-function M.draw(r,ui,w,h,altitude,budget,population,selectedCar)
+function M.draw(r,ui,w,h,altitude,budget,selectedCar)
     local screen,cars,teams={},{},{}
     local scale,place=layout(w,h,altitude)
-    local extra=math.max(0,budget-population)
+    -- Keep body hits even when reinforcements exceed the draw allowance.
+    -- A vehicle or squad needs the tile plus its count. Reserve selected
+    -- badges first, then spend spare pieces on optional health strips.
+    local pending,required,priority={},0,0
+    local function queue(hit,u,v,side,kind,selected,count,hp,strip)
+        if u<0 or u>1 or v<0 or v>1 then return end
+        local cost=if kind=="car" or kind=="team" then 1+#tostring(count) else 1
+        required+=cost
+        if selected then priority+=cost end
+        table.insert(pending,{hit=hit,u=u,v=v,side=side,kind=kind,selected=selected,count=count,hp=hp,strip=strip,cost=cost})
+    end
     for _,v in r.vehicles do
         if not F.alive(v) or not v.box or not v.u then continue end
         local box=table.clone(v.box)
         table.insert(cars,box)
-        local mark=place(v.u,v.v,true)
-        box.mark=mark
-        if not mark then continue end
+        box.mark=nil
         local selected=selectedCar(v)
         local health,max=0,0
         for _,u in v.seats do
             if F.alive(u) then health+=u.hp or 0 max+=u.maxHp or 0 end
         end
         local hp=math.clamp(health/math.max(max,1),0,1)
-        local strip=max>0 and (hp<1 or selected) and extra>=2
-        badge(ui,mark,scale,v.side,"car",selected,v.aboard or 0,hp,strip)
-        if strip then extra-=2 end
+        queue(box,v.u,v.v,v.side,"car",selected,v.aboard or 0,hp,max>0 and (hp<1 or selected))
     end
     for _,u in r.units do
         if not u.team or not F.alive(u) then continue end
@@ -112,27 +118,35 @@ function M.draw(r,ui,w,h,altitude,budget,population,selectedCar)
             hit={u=group.x/group.visible,v=group.y/group.visible,unit=u,squad=true}
             table.insert(screen,hit)
         end
-        hit.mark=place(hit.u,hit.v,false)
-        if not hit.mark then continue end
         local hp=math.clamp((if group then group.hp else u.hp or 0)/math.max(1,if group then group.max else u.maxHp or 0),0,1)
         if group then
-            extra+=group.n-2
-            local strip=(group.selected or hp<1) and extra>=2
-            badge(ui,hit.mark,scale,u.side,"team",group.selected,group.n,hp,strip)
-            if strip then extra-=2 end
+            queue(hit,hit.u,hit.v,u.side,"team",group.selected,group.n,hp,group.selected or hp<1)
         else
             local level=if hp>=1 then 10 else math.min(9,math.floor(hp*10+0.5))
-            badge(ui,hit.mark,scale,u.side,level,u.selected,1,hp,false)
+            queue(hit,hit.u,hit.v,u.side,level,u.selected,1,hp,false)
         end
+    end
+    local extra=math.max(0,budget-required)
+    for _,b in pending do
+        if b.selected then priority-=b.cost
+        elseif budget-b.cost<priority then continue end
+        if b.cost>budget then continue end
+        local mark=place(b.u,b.v,b.kind=="car")
+        b.hit.mark=mark
+        local strip=b.strip and extra>=2
+        badge(ui,mark,scale,b.side,b.kind,b.selected,b.count,b.hp,strip)
+        budget-=b.cost
+        if strip then extra-=2 budget-=2 end
     end
     local wounded={}
     for _,u in r.units do
+        if budget<1 then break end
         if not u.incapacitated or not u.x or u.gone then continue end
         if u.team then
             if teams[u.team] or wounded[u.team] then continue end
             wounded[u.team]=true
         end
-        if ui.badge then ui.badge("down"..u.side,u.x*w,u.y*h,20*scale) end
+        if ui.badge then ui.badge("down"..u.side,u.x*w,u.y*h,20*scale) budget-=1 end
     end
     return screen,cars
 end
