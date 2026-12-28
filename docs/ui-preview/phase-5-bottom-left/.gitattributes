@@ -1,0 +1,2 @@
+# Preserve the owner-supplied reference, including whitespace in the embedded license.
+GTA_RTS_Carbon_Compact_Orders.html -text -whitespace
