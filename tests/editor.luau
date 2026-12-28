@@ -77,7 +77,7 @@ do
             assert(has("MENU") and has("MAP") and has("TEAMS") and not has("BATTLES") and not has("LOCATIONS") and has("UNITS") and not has("COMMAND") and not has("PLACE"))
             use("menu") assert(has("EXIT RTS")) use("menu") assert(not session.menu and not has("EXIT RTS"))
             local bounds=session.drawnDrawer
-            assert(math.abs((bounds[3]-bounds[1])*w/h*416/0.30-310)<0.001)
+            assert(math.abs((bounds[3]-bounds[1])*w/h*416/0.36-310)<0.001)
             assert(not Hud.hit(session,0.5,0.5))
             for _,a in session.regions do
                 assert(a[1]>=0 and a[2]>=0 and a[3]<=1 and a[4]<=1 and a[1]<a[3] and a[2]<a[4])
@@ -846,7 +846,7 @@ do
     local team=assert(r.units[1].team)
     assert(r.controlGroups and #r.controlGroups[1][1]==5 and available(r.controlGroups[1][1]))
     assert(available("area") and not available("home"))
-    assert(math.abs(session.drawnDrawer[4]-session.drawnDrawer[2]-0.30)<0.001)
+    assert(math.abs(session.drawnDrawer[4]-session.drawnDrawer[2]-0.36)<0.001)
     for _,u in r.units do assert(u.side==1 and u.ready and u.selected and u.team==team) end
     local member=r.units[1]
     local rx,ry,rz=camera.x,camera.y,camera.z

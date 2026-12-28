@@ -1,15 +1,16 @@
 -- Shared field helpers in combat_field.luau.
-for _,case in {{0,5},{30,35},{58,60},{60,60},{90,90},{-1},{101},{35,nil,"fault"},{35,nil,"ignore"}} do
+for _,case in {{0,5},{30,35},{58,60},{60,60},{90,90},{-1},{101},{35,nil,"fault"},{35,nil,"ignore"},{35,39,-1},{35,nil,-2},{35,nil,1},{59,nil,-1},{45,50}} do
     fake.baseAccuracy=case[1]
     fake.accuracyFault=case[3]=="fault"
     fake.ignoreAccuracy=case[3]=="ignore"
+    fake.accuracyDelta=if type(case[3])=="number" then case[3] else nil
     local u,v,a,b=field(2,1)
     place(u,0) place(v,35)
     B.target(r,{u},v)
     step(80)
     for _,p in {u,v} do
         check("accuracy readback",p.accuracy,case[2])
-        local writes=if case[3]=="ignore" or (case[2] and case[2]>case[1]) then 1 else 0
+        local writes=if case[3]=="ignore" or fake.accuracyDelta or (case[2] and case[2]>case[1]) then 1 else 0
         check("accuracy writes",actor(p.handle).accuracyWrites or 0,writes)
     end
     clear()

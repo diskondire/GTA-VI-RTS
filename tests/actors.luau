@@ -180,7 +180,7 @@ ped("PED::GET_PED_ACCURACY","h->i32",function(a)
 end)
 setter("PED::SET_PED_ACCURACY","h,i32->",function(a,n)
     a.accuracyWrites=(a.accuracyWrites or 0)+1
-    if not fake.ignoreAccuracy then a.accuracy=n end
+    if not fake.ignoreAccuracy then a.accuracy=n+(fake.accuracyDelta or 0) end
 end)
 setter("PED::SET_PED_COMBAT_ABILITY","h,i32->",function(a,value) a.ability=value end)
 ped("PED::IS_PED_RELOADING","h->b",function(a) return a.reloading==true end)

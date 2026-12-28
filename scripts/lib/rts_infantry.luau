@@ -289,10 +289,14 @@ local function tuneAccuracy(u)
         call("PED::SET_PED_ACCURACY","h,i32->",h,goal)
     end
     local actual=if goal==base then base else call("PED::GET_PED_ACCURACY","h->i32",h)
-    if actual~=goal then return string.format("stock=%d requested=%d readback=%s",base,goal,tostring(actual)) end
+    -- In game 35 -> 40 reads back 39 while 45 -> 50 reads back 50.
+    -- Keep the observed improvement. Do not chase rounding with more writes.
+    if actual~=goal and not (actual==goal-1 and actual>base) then
+        return string.format("stock=%d requested=%d readback=%s",base,goal,tostring(actual))
+    end
     u.accuracy=actual
     if u.id<=10 then
-        vise.log(string.format("[RTS AI] Accuracy #%d stock=%d readback=%d",u.id,base,actual))
+        vise.log(string.format("[RTS AI] Accuracy #%d stock=%d requested=%d readback=%d",u.id,base,goal,actual))
     end
     return true
 end
